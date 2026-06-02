@@ -74,10 +74,10 @@ export async function issueEmailVerificationOtp(user: VerificationUser): Promise
   return debugCodesEnabled() ? { ...result, debugCode: code } : result;
 }
 
-export async function verifyEmailOtp(email: string, code: string) {
+export async function verifyEmailOtp(email: string, code: string, options: { allowAlreadyVerified?: boolean } = {}) {
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
   if (!user || !user.is_active) return { ok: false, error: "Invalid verification code." };
-  if (user.email_verified_at) return { ok: true, user };
+  if (user.email_verified_at && options.allowAlreadyVerified !== false) return { ok: true, user };
   if (!user.email_otp_hash || !user.email_otp_expires_at) return { ok: false, error: "Request a new verification code." };
   if (user.email_otp_attempts >= maxOtpAttempts) return { ok: false, error: "Too many attempts. Request a new verification code." };
   if (user.email_otp_expires_at.getTime() < Date.now()) return { ok: false, error: "Verification code expired." };

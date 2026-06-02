@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     const body = loginSchema.parse(await request.json());
     const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
     if (!user || !user.is_active) return apiError("Invalid credentials", 401);
+    if (!user.signup_completed_at) return apiError("Complete email verification signup before signing in.", 403);
 
     const valid = await verifyPassword(body.password, user.password_hash);
     if (!valid) return apiError("Invalid credentials", 401);

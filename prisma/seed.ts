@@ -23,6 +23,7 @@ async function upsertUser({
       full_name: fullName,
       role,
       is_active: true,
+      signup_completed_at: new Date(),
       email_verified_at: new Date(),
       email_otp_hash: null,
       email_otp_expires_at: null,
@@ -38,6 +39,7 @@ async function upsertUser({
       password_hash,
       full_name: fullName,
       role,
+      signup_completed_at: new Date(),
       email_verified_at: new Date()
     }
   });

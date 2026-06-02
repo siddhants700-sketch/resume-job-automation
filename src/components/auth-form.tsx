@@ -9,6 +9,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [notice, setNotice] = useState("");
   const [verificationEmail, setVerificationEmail] = useState("");
   const [debugCode, setDebugCode] = useState("");
+  const [signupOtpStep, setSignupOtpStep] = useState(false);
   const [loading, setLoading] = useState(false);
 
   function messageFrom(data: { error?: unknown; details?: unknown }, fallback: string) {
@@ -19,6 +20,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     setVerificationEmail(data.email ?? "");
     setNotice(data.warning ?? "Enter the 6-digit code sent to your email.");
     setDebugCode(data.debugCode ?? "");
+    setSignupOtpStep(mode === "signup");
   }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -31,8 +33,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       mode === "signup"
         ? {
             full_name: String(form.get("full_name") ?? ""),
-            email: String(form.get("email") ?? ""),
-            password: String(form.get("password") ?? "")
+            email: String(form.get("email") ?? "")
           }
         : {
             email: String(form.get("email") ?? ""),
@@ -67,12 +68,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     setError("");
     setNotice("");
     const form = new FormData(event.currentTarget);
-    const response = await fetch("/api/auth/verify-email", {
+    const response = await fetch(signupOtpStep ? "/api/auth/complete-signup" : "/api/auth/verify-email", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email: verificationEmail,
-        code: String(form.get("code") ?? "")
+        code: String(form.get("code") ?? ""),
+        ...(signupOtpStep ? { password: String(form.get("password") ?? "") } : {})
       })
     });
     const data = await response.json().catch(() => ({}));
@@ -112,16 +114,22 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <div className="rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-700">
           <p className="font-semibold text-ink">Verify {verificationEmail}</p>
           <p className="mt-1">{notice}</p>
-          <p className="mt-1">Your password is never sent by email.</p>
+          <p className="mt-1">{signupOtpStep ? "Create your password after the email code is confirmed." : "Your password is never sent by email."}</p>
           {debugCode ? <p className="mt-2 font-semibold text-brand">Local test code: {debugCode}</p> : null}
         </div>
         <label className="block">
           <span className="text-sm font-semibold text-slate-700">Verification code</span>
           <input key="verification-code" name="code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
         </label>
+        {signupOtpStep ? (
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">Create password</span>
+            <input name="password" type="password" required minLength={10} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+          </label>
+        ) : null}
         {error ? <p className="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-red-700">{error}</p> : null}
         <button disabled={loading} className="focus-ring w-full rounded-md bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand/90 disabled:opacity-60">
-          {loading ? "Working..." : "Verify Email"}
+          {loading ? "Working..." : signupOtpStep ? "Verify & Create Account" : "Verify Email"}
         </button>
         <button type="button" onClick={resend} disabled={loading} className="focus-ring w-full rounded-md border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink hover:bg-field disabled:opacity-60">
           Resend Code
@@ -142,14 +150,16 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <span className="text-sm font-semibold text-slate-700">Email</span>
         <input name="email" type="email" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
       </label>
-      <label className="block">
-        <span className="text-sm font-semibold text-slate-700">Password</span>
-        <input name="password" type="password" required minLength={mode === "signup" ? 10 : 1} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
-      </label>
+      {mode === "login" ? (
+        <label className="block">
+          <span className="text-sm font-semibold text-slate-700">Password</span>
+          <input name="password" type="password" required minLength={1} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+        </label>
+      ) : null}
       {notice ? <p className="rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-700">{notice}</p> : null}
       {error ? <p className="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       <button disabled={loading} className="focus-ring w-full rounded-md bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand/90 disabled:opacity-60">
-        {loading ? "Working..." : mode === "signup" ? "Create Account" : "Sign In"}
+        {loading ? "Working..." : mode === "signup" ? "Send Email Code" : "Sign In"}
       </button>
     </form>
   );

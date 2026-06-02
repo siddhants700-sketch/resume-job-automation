@@ -2,8 +2,13 @@ import { z } from "zod";
 
 export const signupSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(10),
   full_name: z.string().min(2)
+});
+
+export const completeSignupSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/),
+  password: z.string().min(10)
 });
 
 export const loginSchema = z.object({

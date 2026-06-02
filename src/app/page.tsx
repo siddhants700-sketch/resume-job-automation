@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, FileText, Lock, Radar, ShieldCheck, Sparkles } from "lucide-react";
 import { CareerOrbitScene } from "@/components/career-orbit-scene";
+import { Hero3DScrollStack } from "@/components/hero-3d-scroll-stack";
 
 const productMoments = [
   {
@@ -39,50 +40,7 @@ export default function LandingPage() {
         <div className="absolute inset-x-0 bottom-0 h-52 bg-[linear-gradient(180deg,rgba(247,250,246,0)_0%,rgba(16,23,22,0.1)_48%,rgba(16,23,22,0.34)_100%)]" />
         <div className="relative h-screen overflow-hidden">
           <CareerOrbitScene />
-          <div aria-hidden="true" className="pointer-events-none absolute right-8 top-[18%] z-[6] hidden h-[430px] w-[48vw] max-w-[720px] [perspective:1400px] lg:block">
-            <div className="absolute inset-0 [transform-style:preserve-3d]">
-              <div
-                className="absolute right-[18%] top-4 h-56 w-[390px] rounded-lg border border-white/70 bg-white/82 p-5 shadow-[0_42px_120px_rgba(18,27,26,0.2)] backdrop-blur-xl"
-                style={{ transform: "rotateX(8deg) rotateY(-22deg) translateZ(74px)" }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-[0.18em] text-brand">ATS profile</span>
-                  <Radar className="h-5 w-5 text-brand" />
-                </div>
-                <div className="mt-10 h-3 w-3/4 rounded-full bg-[#dce5df]" />
-                <div className="mt-4 h-3 w-11/12 rounded-full bg-[#dce5df]" />
-                <div className="mt-4 h-3 w-2/3 rounded-full bg-[#dce5df]" />
-                <div className="mt-8 grid grid-cols-3 gap-3">
-                  <div className="h-12 rounded-md bg-[#101716] shadow-inner" />
-                  <div className="h-12 rounded-md bg-[#70f0c7]" />
-                  <div className="h-12 rounded-md bg-[#e5a23b]" />
-                </div>
-              </div>
-              <div
-                className="absolute right-0 top-36 h-48 w-[350px] rounded-lg border border-white/58 bg-[#101716] p-5 text-white shadow-[0_38px_110px_rgba(0,0,0,0.36)]"
-                style={{ transform: "rotateX(5deg) rotateY(-14deg) translateZ(118px)" }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#a7f5dc]">Resume draft</span>
-                  <FileText className="h-5 w-5 text-[#a7f5dc]" />
-                </div>
-                <p className="mt-10 text-5xl font-semibold tracking-normal">92%</p>
-                <p className="mt-3 text-sm leading-6 text-white/68">Matched keywords and review-ready PDF generated from verified profile facts.</p>
-              </div>
-              <div
-                className="absolute right-[42%] top-48 h-40 w-[300px] rounded-lg border border-white/68 bg-white/74 p-5 shadow-[0_32px_90px_rgba(18,27,26,0.16)] backdrop-blur-xl"
-                style={{ transform: "rotateX(10deg) rotateY(18deg) translateZ(34px)" }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#60706c]">Human gate</span>
-                  <ShieldCheck className="h-5 w-5 text-brand" />
-                </div>
-                <div className="mt-9 h-2 w-full rounded-full bg-[#dce5df]" />
-                <div className="mt-3 h-2 w-4/5 rounded-full bg-[#dce5df]" />
-                <div className="mt-7 h-10 w-32 rounded-full bg-[#101716]" />
-              </div>
-            </div>
-          </div>
+          <Hero3DScrollStack />
 
           <nav className="absolute left-0 right-0 top-0 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
             <Link href="/" className="text-sm font-semibold tracking-[0.16em] text-ink">

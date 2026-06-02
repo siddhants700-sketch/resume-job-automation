@@ -233,26 +233,29 @@ export function CareerOrbitScene() {
     };
 
     const updateScroll = () => {
-      const rect = host.getBoundingClientRect();
-      const total = rect.height - window.innerHeight;
-      scrollProgress = Math.min(1, Math.max(0, -rect.top / Math.max(total, 1)));
+      scrollProgress = Math.min(1, Math.max(0, window.scrollY / Math.max(window.innerHeight * 0.92, 1)));
     };
 
     const animate = () => {
       frame = requestAnimationFrame(animate);
       updateScroll();
       const time = performance.now() * 0.001;
-      root.rotation.y = -0.2 + scrollProgress * 0.82 + Math.sin(time * 0.32) * 0.035;
-      root.rotation.x = -0.06 + scrollProgress * 0.14;
+      root.rotation.y = -0.62 + scrollProgress * 1.72 + Math.sin(time * 0.32) * 0.04;
+      root.rotation.x = -0.2 + scrollProgress * 0.42;
+      root.rotation.z = -0.08 + scrollProgress * 0.18;
       const compact = host.clientWidth < 720;
-      root.position.x = compact ? 0.86 : 1.55;
-      root.position.y = (compact ? -1.16 : -0.18) + scrollProgress * 0.16;
-      orbit.rotation.z = -0.12 + time * 0.09 + scrollProgress * 0.65;
+      root.position.x = (compact ? 0.55 : 0.95) - scrollProgress * (compact ? 0.32 : 0.72);
+      root.position.y = (compact ? -1.04 : -0.18) + scrollProgress * (compact ? 0.46 : 0.22);
+      panels[0].position.z = 0.15 + scrollProgress * 0.48;
+      panels[1].position.z = 0.72 - scrollProgress * 0.28;
+      panels[2].position.z = -0.08 + scrollProgress * 0.72;
+      orbit.rotation.z = -0.12 + time * 0.09 + scrollProgress * 1.7;
       glassRing.rotation.z = time * 0.045;
       panels.forEach((panel, index) => {
         panel.position.y += Math.sin(time * 0.9 + index * 1.3) * 0.0018;
       });
-      camera.position.x = (scrollProgress - 0.5) * 0.55;
+      camera.position.x = (scrollProgress - 0.5) * 1.05;
+      camera.position.y = 0.18 + scrollProgress * 0.22;
       camera.lookAt(0, 0.05, 0);
       renderer.render(scene, camera);
     };
@@ -279,7 +282,7 @@ export function CareerOrbitScene() {
   }, []);
 
   return (
-    <div ref={hostRef} className="pointer-events-none absolute inset-y-14 right-[-44%] w-[122%] opacity-60 sm:inset-y-10 sm:right-0 sm:w-[66%] sm:opacity-100">
+    <div ref={hostRef} className="pointer-events-none absolute inset-y-0 right-[-32%] z-[5] w-[132%] opacity-70 sm:right-[-10%] sm:w-[76%] sm:opacity-100">
       <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
     </div>
   );

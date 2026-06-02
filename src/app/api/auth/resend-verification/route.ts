@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     const body = resendVerificationSchema.parse(await request.json());
     const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
     if (!user || !user.is_active) return apiError("Account not found", 404);
-    if (user.email_verified_at) return NextResponse.json({ alreadyVerified: true });
+    if (user.email_verified_at && user.signup_completed_at) return NextResponse.json({ alreadyVerified: true });
 
     const emailResult = await issueEmailVerificationOtp(user);
     return NextResponse.json({

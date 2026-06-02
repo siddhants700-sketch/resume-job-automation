@@ -493,6 +493,67 @@ async function fetchGoogleDirectCrawlerJobs(input: JobSearchInput): Promise<Sear
     });
 }
 
+function linkedinCode(value: string | null | undefined, map: Record<string, string>) {
+  if (!value) return "";
+  return map[value.toLowerCase()] ?? "";
+}
+
+async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+
+  const target = discoveryTargetCount(input);
+  const baseUrl = new URL("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search");
+  baseUrl.searchParams.set("keywords", input.target_job_title);
+  if (input.location) baseUrl.searchParams.set("location", input.location);
+  const remoteCode = linkedinCode(input.remote_type, { remote: "2", hybrid: "3", onsite: "1", "on site": "1", "on-site": "1" });
+  const experienceCode = linkedinCode(input.experience_level, { internship: "1", "entry level": "2", associate: "3", senior: "4", director: "5", executive: "6" });
+  if (remoteCode) baseUrl.searchParams.set("f_WT", remoteCode);
+  if (experienceCode) baseUrl.searchParams.set("f_E", experienceCode);
+  baseUrl.searchParams.set("f_TPR", "r604800");
+  baseUrl.searchParams.set("start", "0");
+
+  const html = await fetch(baseUrl, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9",
+      Referer: "https://www.linkedin.com/jobs"
+    }
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(`LinkedIn guest jobs API failed: ${response.status}`);
+    return response.text();
+  });
+
+  const cards = html.match(/<li[\s\S]*?<\/li>/gi) ?? [];
+  return cards
+    .map((card): SearchJobCandidate | null => {
+      const title = htmlToText(card.match(/base-search-card__title[^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? "");
+      const company = htmlToText(card.match(/base-search-card__subtitle[^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? "");
+      const location = htmlToText(card.match(/job-search-card__location[^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? "");
+      const date = card.match(/<time[^>]+datetime=["']([^"']+)["']/i)?.[1] ?? "";
+      const salary = htmlToText(card.match(/job-search-card__salary-info[^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? "");
+      const jobUrl = card.match(/base-card__full-link[^>]+href=["']([^"']+)["']/i)?.[1] ?? "";
+      if (!title || !company || !jobUrl) return null;
+
+      return {
+        source: "LinkedIn guest jobs API",
+        company_name: company,
+        job_title: title,
+        location: location || input.location || null,
+        job_url: jobUrl,
+        description: `${title} posting found through LinkedIn's public guest jobs endpoint. Review the source page before selecting.`,
+        requirements: input.keywords.slice(0, 8),
+        preferred_qualifications: input.industry ? [input.industry] : [],
+        salary_range: salary || input.salary_range || null,
+        employment_type: null,
+        remote_type: input.remote_type || null,
+        date_posted: normalizeDate(date),
+        application_method: methodFromUrl(jobUrl)
+      };
+    })
+    .filter((job): job is SearchJobCandidate => Boolean(job))
+    .slice(0, target);
+}
+
 async function fetchGoogleCustomSearchJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
   const key = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
   const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
@@ -589,6 +650,7 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchArbeitnowJobs(input),
     () => fetchJobicyJobs(input),
     () => fetchMuseJobs(input),
+    () => fetchLinkedInGuestJobs(input),
     () => fetchGoogleDirectCrawlerJobs(input),
     () => fetchDirectHtmlCrawlerJobs(input, "Indeed"),
     () => fetchDirectHtmlCrawlerJobs(input, "LinkedIn"),

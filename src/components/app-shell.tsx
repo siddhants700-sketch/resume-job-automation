@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, Search, Settings, Shield, UserRound } from "lucide-react";
+import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, MessageCircle, Search, Settings, Shield, UserRound } from "lucide-react";
 import { LogoutButton } from "@/components/logout-button";
 
 type ShellUser = {
@@ -14,6 +14,7 @@ const userNav = [
   { href: "/jobs/search", label: "Job Search", icon: Search },
   { href: "/jobs/selected", label: "Selected Jobs", icon: ClipboardList },
   { href: "/resumes", label: "Resumes", icon: FileText },
+  { href: "/assistant", label: "ChatGPT", icon: MessageCircle },
   { href: "/applications/review", label: "Review", icon: Gauge },
   { href: "/drafts", label: "Drafts", icon: Briefcase },
   { href: "/applications/applied", label: "Applied Jobs", icon: Briefcase },

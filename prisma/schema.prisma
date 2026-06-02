@@ -238,22 +238,26 @@ model JobListing {
 }
 
 model GeneratedResume {
-  id                  String        @id @default(cuid())
-  user_id             String
-  job_listing_id      String
-  resume_title        String
-  resume_content_json Json
-  resume_pdf_url      String?
-  ats_score           Int
-  match_summary       String
-  matched_keywords    String[]      @default([])
-  missing_keywords    String[]      @default([])
-  added_keywords      String[]      @default([])
-  recommendations     String[]      @default([])
-  created_at          DateTime      @default(now())
-  user                User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  job_listing         JobListing    @relation(fields: [job_listing_id], references: [id], onDelete: Cascade)
-  applications        Application[]
+  id                      String        @id @default(cuid())
+  user_id                 String
+  job_listing_id          String
+  resume_title            String
+  resume_content_json     Json
+  resume_pdf_url          String?
+  cover_letter_title      String?
+  cover_letter_json       Json?
+  cover_letter_pdf_url    String?
+  cover_letter_created_at DateTime?
+  ats_score               Int
+  match_summary           String
+  matched_keywords        String[]      @default([])
+  missing_keywords        String[]      @default([])
+  added_keywords          String[]      @default([])
+  recommendations         String[]      @default([])
+  created_at              DateTime      @default(now())
+  user                    User          @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_listing             JobListing    @relation(fields: [job_listing_id], references: [id], onDelete: Cascade)
+  applications            Application[]
 
   @@index([user_id])
   @@index([job_listing_id])

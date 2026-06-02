@@ -1,4 +1,5 @@
 import { type AtsProfile, scoreAtsMatch } from "@/lib/ats";
+import { unique } from "@/lib/text";
 
 export type JobSearchInput = {
   target_job_title: string;
@@ -208,6 +209,177 @@ function extractItems(data: unknown): unknown[] {
   return [];
 }
 
+function htmlToText(value: string) {
+  return value
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchRemoteOkJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const url = new URL("https://remoteok.com/api");
+  const data = await fetchJson(url, { headers: { Accept: "application/json" } });
+  return extractItems(data)
+    .filter(isRecord)
+    .map((item) =>
+      fromProviderItem(
+        {
+          title: firstString(item, ["position"]),
+          company_name: firstString(item, ["company"]),
+          location: firstString(item, ["location"]),
+          job_url: firstString(item, ["url"]),
+          description: htmlToText(firstString(item, ["description"])),
+          requirements: stringList(item.tags),
+          salary_range: firstString(item, ["salary"]),
+          date_posted: firstString(item, ["date"])
+        },
+        input,
+        "RemoteOK no-key crawler"
+      )
+    )
+    .filter((job): job is SearchJobCandidate => Boolean(job))
+    .filter((job) => `${job.job_title} ${job.description}`.toLowerCase().includes(input.target_job_title.toLowerCase().split(/\s+/)[0] ?? ""));
+}
+
+async function fetchRemotiveJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const url = new URL("https://remotive.com/api/remote-jobs");
+  url.searchParams.set("search", input.target_job_title);
+  const data = await fetchJson(url);
+  return extractItems(isRecord(data) ? data.jobs : data)
+    .filter(isRecord)
+    .map((item) =>
+      fromProviderItem(
+        {
+          title: firstString(item, ["title"]),
+          company_name: firstString(item, ["company_name"]),
+          location: firstString(item, ["candidate_required_location"]),
+          job_url: firstString(item, ["url"]),
+          description: htmlToText(firstString(item, ["description"])),
+          requirements: stringList(item.tags),
+          salary_range: firstString(item, ["salary"]),
+          date_posted: firstString(item, ["publication_date"]),
+          remote_type: "remote"
+        },
+        input,
+        "Remotive no-key crawler"
+      )
+    )
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function fetchArbeitnowJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const url = new URL("https://www.arbeitnow.com/api/job-board-api");
+  const data = await fetchJson(url);
+  const target = input.target_job_title.toLowerCase();
+  return extractItems(isRecord(data) ? data.data : data)
+    .filter(isRecord)
+    .map((item) =>
+      fromProviderItem(
+        {
+          title: firstString(item, ["title"]),
+          company_name: firstString(item, ["company_name"]),
+          location: firstString(item, ["location"]),
+          job_url: firstString(item, ["url"]),
+          description: htmlToText(firstString(item, ["description"])),
+          requirements: stringList(item.tags),
+          date_posted: firstString(item, ["created_at"]),
+          remote_type: item.remote ? "remote" : undefined
+        },
+        input,
+        "Arbeitnow no-key crawler"
+      )
+    )
+    .filter((job): job is SearchJobCandidate => Boolean(job))
+    .filter((job) => `${job.job_title} ${job.description}`.toLowerCase().includes(target.split(/\s+/)[0] ?? ""));
+}
+
+async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "Indeed" | "LinkedIn"): Promise<SearchJobCandidate[]> {
+  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+
+  const url =
+    source === "Indeed"
+      ? new URL("https://www.indeed.com/jobs")
+      : new URL("https://www.linkedin.com/jobs/search");
+  url.searchParams.set(source === "Indeed" ? "q" : "keywords", input.target_job_title);
+  if (input.location) url.searchParams.set(source === "Indeed" ? "l" : "location", input.location);
+
+  const html = await fetch(url, { headers: { Accept: "text/html" } }).then(async (response) => {
+    if (!response.ok) throw new Error(`${source} direct crawler failed: ${response.status}`);
+    return response.text();
+  });
+  const anchors = [...html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  return anchors
+    .map((match): SearchJobCandidate | null => {
+      const href = match[1];
+      const text = htmlToText(match[2]);
+      if (!href || !text || !/job|view|jobs/i.test(href)) return null;
+      const jobUrl = href.startsWith("http") ? href : new URL(href, url.origin).toString();
+      const parsed = parseTitleAndCompany(text, input.target_job_title, source);
+      return {
+        source: `${source} direct public crawler`,
+        company_name: parsed.company_name,
+        job_title: parsed.job_title,
+        location: input.location || null,
+        job_url: jobUrl,
+        description: `${parsed.job_title} posting found on ${source}. Review the public source page before selecting.`,
+        requirements: input.keywords.slice(0, 8),
+        preferred_qualifications: [],
+        salary_range: input.salary_range || null,
+        employment_type: null,
+        remote_type: input.remote_type || null,
+        date_posted: null,
+        application_method: methodFromUrl(jobUrl)
+      };
+    })
+    .filter((job): job is SearchJobCandidate => Boolean(job))
+    .slice(0, Math.min(input.requested_count, 10));
+}
+
+async function fetchGoogleDirectCrawlerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+
+  const url = new URL("https://www.google.com/search");
+  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:indeed.com/jobs"));
+  const html = await fetch(url, { headers: { Accept: "text/html" } }).then(async (response) => {
+    if (!response.ok) throw new Error(`Google direct crawler failed: ${response.status}`);
+    return response.text();
+  });
+  const links = [...html.matchAll(/href="(?:\/url\?q=)?(https?:\/\/[^"&]+)[^"]*"/gi)]
+    .map((match) => {
+      try {
+        return decodeURIComponent(match[1]);
+      } catch {
+        return match[1];
+      }
+    })
+    .filter((href) => /linkedin\.com\/jobs|indeed\.com\/jobs|indeed\.com\/viewjob/i.test(href));
+
+  return unique(links)
+    .slice(0, Math.min(input.requested_count, 10))
+    .map((jobUrl): SearchJobCandidate => {
+      const parsed = parseTitleAndCompany(hostSource(jobUrl), input.target_job_title, hostSource(jobUrl));
+      return {
+        source: "Google direct public crawler",
+        company_name: parsed.company_name,
+        job_title: parsed.job_title,
+        location: input.location || null,
+        job_url: jobUrl,
+        description: `${parsed.job_title} posting found through Google public results. Review the source page before selecting.`,
+        requirements: input.keywords.slice(0, 8),
+        preferred_qualifications: [],
+        salary_range: input.salary_range || null,
+        employment_type: null,
+        remote_type: input.remote_type || null,
+        date_posted: null,
+        application_method: methodFromUrl(jobUrl)
+      };
+    });
+}
+
 async function fetchGoogleCustomSearchJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
   const key = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
   const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
@@ -299,6 +471,12 @@ async function fetchApprovedEndpoint(input: JobSearchInput, provider: string, ur
 
 async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
   const providers = [
+    () => fetchRemoteOkJobs(input),
+    () => fetchRemotiveJobs(input),
+    () => fetchArbeitnowJobs(input),
+    () => fetchGoogleDirectCrawlerJobs(input),
+    () => fetchDirectHtmlCrawlerJobs(input, "Indeed"),
+    () => fetchDirectHtmlCrawlerJobs(input, "LinkedIn"),
     () => fetchSerpApiJobs(input),
     () => fetchGoogleCustomSearchJobs(input),
     () => fetchBingJobs(input),

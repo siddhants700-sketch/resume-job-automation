@@ -29,6 +29,12 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           <Link href={`/api/resume/${resume.id}/download`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
             Download PDF
           </Link>
+          {resume.cover_letter_json ? (
+            <Link href={`/api/resume/${resume.id}/cover-letter/download`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
+              Download Cover Letter
+            </Link>
+          ) : null}
+          <ClientActionButton endpoint={`/api/resume/${resume.id}/cover-letter/generate`} label={resume.cover_letter_json ? "Regenerate Cover Letter" : "Generate Cover Letter"} className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
           <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" />
           {hasReview ? (
             <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
@@ -39,6 +45,12 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           )}
         </div>
       </div>
+      {resume.cover_letter_json ? (
+        <section className="rounded-lg border border-line bg-white p-4 shadow-sm">
+          <h2 className="font-semibold text-ink">Cover Letter Ready</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">Optional cover letter generated from this job description and the tailored resume.</p>
+        </section>
+      ) : null}
       <ResumePreview content={resume.resume_content_json as unknown as ResumePreviewContent} score={resume.ats_score} />
     </div>
   );

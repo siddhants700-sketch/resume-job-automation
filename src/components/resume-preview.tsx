@@ -1,7 +1,9 @@
 import { AtsMeter } from "@/components/ats-meter";
 
 export type ResumePreviewContent = {
-  contact?: { name?: string; email?: string; phone?: string; location?: string };
+  contact?: { name?: string; email?: string; phone?: string; location?: string; linkedin_url?: string | null; github_url?: string | null; portfolio_url?: string | null };
+  headline?: string;
+  targetRole?: string;
   professionalSummary?: string;
   coreSkills?: string[];
   workExperience?: { company_name: string; job_title: string; bullets: string[]; tools: string[] }[];
@@ -15,7 +17,8 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
         <div>
           <h2 className="text-xl font-semibold text-ink">{content.contact?.name}</h2>
-          <p className="text-sm text-slate-600">{[content.contact?.email, content.contact?.phone, content.contact?.location].filter(Boolean).join(" | ")}</p>
+          <p className="mt-1 text-sm font-semibold text-slate-700">{content.headline ?? content.targetRole}</p>
+          <p className="mt-1 text-sm text-slate-600">{[content.contact?.phone, content.contact?.email, content.contact?.linkedin_url ?? content.contact?.github_url ?? content.contact?.portfolio_url].filter(Boolean).join(" - ")}</p>
         </div>
         <div className="grid gap-2 sm:justify-items-end">
           <AtsMeter score={score} />

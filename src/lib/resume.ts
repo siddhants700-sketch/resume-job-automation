@@ -1,4 +1,5 @@
-import { escapePdfText, unique } from "@/lib/text";
+import { type PdfTextRun, renderPdf, wrapText } from "@/lib/pdf";
+import { unique } from "@/lib/text";
 import { scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
 export type ResumeContent = {
@@ -12,6 +13,7 @@ export type ResumeContent = {
     github_url?: string | null;
   };
   targetRole: string;
+  headline: string;
   professionalSummary: string;
   coreSkills: string[];
   workExperience: {
@@ -101,8 +103,8 @@ function formatReason(profile: ProfileBundle) {
 
 function pageLimits(pages: 1 | 2) {
   return pages === 1
-    ? { skills: 12, experiences: 2, bullets: 3, projects: 1, certifications: 2 }
-    : { skills: 18, experiences: 4, bullets: 5, projects: 3, certifications: 5 };
+    ? { skills: 34, experiences: 2, bullets: 4, projects: 0, certifications: 0 }
+    : { skills: 46, experiences: 4, bullets: 5, projects: 0, certifications: 0 };
 }
 
 function relevantBullets(experience: ProfileBundle["workExperience"][number], keywords: string[], limit: number) {
@@ -125,7 +127,7 @@ function buildSummary(profile: ProfileBundle, job: AtsJob, score: ReturnType<typ
     profile.profile?.summary ??
     `${profile.profile?.current_title ?? profile.profile?.profession ?? "Professional"} with ${years} building reliable products and cross-functional workflows.`;
 
-  return `${base} Targeting ${job.job_title} roles with relevant strengths in ${matched || "product delivery, collaboration, and execution"}.`;
+  return `${base} Skilled in ${matched || "risk assessment, internal controls, stakeholder management, reporting, and execution"} with experience translating role requirements into clear, measurable delivery.`;
 }
 
 function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warning?: string): ResumeContent {
@@ -155,6 +157,7 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
       github_url: profile.profile?.github_url
     },
     targetRole: job.job_title,
+    headline: profile.profile?.desired_title || profile.profile?.current_title || profile.profile?.profession || job.job_title,
     professionalSummary: buildSummary(profile, job, ats),
     coreSkills: sortedSkills.slice(0, limits.skills),
     workExperience: profile.workExperience.slice(0, limits.experiences).map((experience) => ({
@@ -205,6 +208,7 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
 
   return {
     ...fallback,
+    headline: typeof value.headline === "string" && value.headline.trim() ? value.headline.trim() : fallback.headline,
     professionalSummary: typeof value.professionalSummary === "string" && value.professionalSummary.trim() ? value.professionalSummary.trim() : fallback.professionalSummary,
     coreSkills: Array.isArray(value.coreSkills) ? value.coreSkills.filter((skill): skill is string => typeof skill === "string").slice(0, limits.skills) : fallback.coreSkills,
     workExperience: Array.isArray(value.workExperience)
@@ -259,10 +263,13 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
           content: JSON.stringify({
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
+            strictFormatReference:
+              "Follow this resume structure exactly: centered name, centered professional headline, centered contact line, Professional Summary paragraph, Core Skills comma-separated paragraph, Experience entries with company/location and dates, bullet points, then Education. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
             expectedShape: {
+              headline: "string",
               professionalSummary: "string",
               coreSkills: ["string"],
               workExperience: [{ company_name: "string", job_title: "string", dates: "string", location: "string", bullets: ["string"], tools: ["string"] }]
@@ -276,8 +283,8 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
   });
 
   if (!response.ok) {
-    const details = await response.text().catch(() => "");
-    throw new Error(`OpenAI resume generation failed: ${details || response.statusText}`);
+    await response.text().catch(() => "");
+    throw new Error(`OpenAI resume generation failed with status ${response.status}.`);
   }
 
   const text = parseOpenAIText(await response.json());
@@ -299,8 +306,8 @@ export async function generateTailoredResume(profile: ProfileBundle, job: AtsJob
 export function resumeToLines(content: ResumeContent) {
   const lines = [
     content.contact.name,
-    [content.contact.email, content.contact.phone, content.contact.location].filter(Boolean).join(" | "),
-    [content.contact.linkedin_url, content.contact.github_url, content.contact.portfolio_url].filter(Boolean).join(" | "),
+    content.headline || content.targetRole,
+    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
     "",
     "PROFESSIONAL SUMMARY",
     content.professionalSummary,
@@ -338,47 +345,69 @@ export function resumeToLines(content: ResumeContent) {
 }
 
 export function renderResumePdfBuffer(content: ResumeContent) {
-  const lines = resumeToLines(content).flatMap((line) => {
-    if (line.length <= 96) return [line];
-    const chunks = line.match(/.{1,96}(\s|$)/g);
-    return chunks?.map((chunk) => chunk.trim()) ?? [line];
-  });
-
   const pages = content.format?.targetPages ?? 1;
-  const linesPerPage = 58;
-  const pageLines = Array.from({ length: pages }, (_, index) => lines.slice(index * linesPerPage, (index + 1) * linesPerPage));
-  const fontObjectId = 3 + pages * 2;
-  const objects = [
-    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
-    `2 0 obj << /Type /Pages /Kids [${pageLines.map((_, index) => `${3 + index * 2} 0 R`).join(" ")}] /Count ${pages} >> endobj`
-  ];
+  const runsByPage: PdfTextRun[][] = Array.from({ length: pages }, () => []);
+  let page = 0;
+  let y = 762;
+  const margin = 42;
+  const right = 570;
+  const width = right - margin;
+  const line = (text: string, options: Omit<PdfTextRun, "text" | "x" | "y"> & { x?: number; gap?: number } = {}) => {
+    if (y < 48 && page < pages - 1) {
+      page += 1;
+      y = 762;
+    }
+    runsByPage[page].push({ text, x: options.x ?? margin, y, size: options.size, bold: options.bold, align: options.align });
+    y -= options.gap ?? (options.size && options.size >= 12 ? 15 : 12);
+  };
+  const paragraph = (text: string, size = 9.3, gap = 11) => {
+    for (const wrapped of wrapText(text, width, size)) line(wrapped, { size, gap });
+    y -= 4;
+  };
+  const section = (title: string) => {
+    y -= 3;
+    line(title, { size: 10.4, bold: true, gap: 13 });
+  };
+  const bullet = (text: string) => {
+    const wrapped = wrapText(text, width - 14, 9.1);
+    wrapped.forEach((wrappedLine, index) => line(`${index === 0 ? "\u2022 " : "  "}${wrappedLine}`, { x: margin + 8, size: 9.1, gap: 10.8 }));
+  };
 
-  pageLines.forEach((page, index) => {
-    const pageObjectId = 3 + index * 2;
-    const contentObjectId = pageObjectId + 1;
-    const textCommands = page.map((line, lineIndex) => `72 ${750 - lineIndex * 12} Td (${escapePdfText(line)}) Tj 0 -12 Td`).join("\n");
-    const stream = `BT /F1 10 Tf 0 0 Td\n${textCommands}\nET`;
-    objects.push(
-      `${pageObjectId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${contentObjectId} 0 R /Resources << /Font << /F1 ${fontObjectId} 0 R >> >> >> endobj`,
-      `${contentObjectId} 0 obj << /Length ${Buffer.byteLength(stream)} >> stream\n${stream}\nendstream endobj`
-    );
+  line(content.contact.name, { x: 306, align: "center", size: 16, bold: true, gap: 16 });
+  line(content.headline || content.targetRole, { x: 306, align: "center", size: 10.8, bold: true, gap: 14 });
+  line(
+    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
+    { x: 306, align: "center", size: 9.6, gap: 18 }
+  );
+
+  section("Professional Summary");
+  paragraph(content.professionalSummary, 9.3, 11);
+
+  section("Core Skills");
+  paragraph(content.coreSkills.join(", "), 9.1, 10.8);
+
+  section("Experience");
+  content.workExperience.forEach((experience) => {
+    if (y < 100 && page < pages - 1) {
+      page += 1;
+      y = 762;
+    }
+    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: 9.8, bold: true, gap: 0 });
+    runsByPage[page].push({ text: experience.dates, x: right, y, size: 9.4, bold: true, align: "right" });
+    y -= 12;
+    line(experience.job_title, { size: 9.5, bold: true, gap: 11 });
+    experience.bullets.forEach(bullet);
+    y -= 3;
   });
 
-  objects.push(`${fontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj`);
+  section("Education");
+  content.education.forEach((education) => {
+    const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
+    line(degree, { size: 9.6, bold: true, gap: 0 });
+    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: 9.2, bold: true, align: "right" });
+    y -= 12;
+    line(education.school_name, { size: 9.2, gap: 11 });
+  });
 
-  let pdf = "%PDF-1.4\n";
-  const offsets = [0];
-  for (const object of objects) {
-    offsets.push(Buffer.byteLength(pdf));
-    pdf += `${object}\n`;
-  }
-  const xrefOffset = Buffer.byteLength(pdf);
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  pdf += offsets
-    .slice(1)
-    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n `)
-    .join("\n");
-  pdf += `\ntrailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-
-  return Buffer.from(pdf);
+  return renderPdf(runsByPage);
 }

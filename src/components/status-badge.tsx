@@ -21,7 +21,7 @@ const colors: Record<string, string> = {
 export function StatusBadge({ value }: { value?: string | null }) {
   const label = (value ?? "unknown").replace(/_/g, " ");
   return (
-    <span className={clsx("inline-flex items-center rounded-md border px-2 py-1 text-xs font-semibold capitalize", colors[value ?? ""] ?? colors.found)}>
+    <span className={clsx("inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold capitalize leading-4", colors[value ?? ""] ?? colors.found)}>
       {label}
     </span>
   );

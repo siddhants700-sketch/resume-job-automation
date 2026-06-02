@@ -123,7 +123,7 @@ function createArc(start: THREE.Vector3, end: THREE.Vector3, color: string) {
   const curve = new THREE.CatmullRomCurve3([start, mid, end]);
   return new THREE.Mesh(
     new THREE.TubeGeometry(curve, 64, 0.018, 8, false),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.78 })
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5 })
   );
 }
 
@@ -191,7 +191,7 @@ export function CareerOrbitScene() {
     );
 
     const orbit = new THREE.Group();
-    for (let i = 0; i < 42; i += 1) {
+    for (let i = 0; i < 28; i += 1) {
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(i % 5 === 0 ? 0.045 : 0.026, 16, 16),
         new THREE.MeshStandardMaterial({
@@ -201,7 +201,7 @@ export function CareerOrbitScene() {
           emissiveIntensity: i % 5 === 0 ? 0.2 : 0
         })
       );
-      const angle = (i / 42) * Math.PI * 2;
+      const angle = (i / 28) * Math.PI * 2;
       dot.position.set(Math.cos(angle) * 3.15, Math.sin(angle) * 0.76 - 0.1, Math.sin(angle) * 0.85 - 0.25);
       orbit.add(dot);
     }
@@ -210,7 +210,7 @@ export function CareerOrbitScene() {
 
     const glassRing = new THREE.Mesh(
       new THREE.TorusGeometry(2.85, 0.012, 16, 180),
-      new THREE.MeshBasicMaterial({ color: "#b7c9c1", transparent: true, opacity: 0.52 })
+      new THREE.MeshBasicMaterial({ color: "#b7c9c1", transparent: true, opacity: 0.34 })
     );
     glassRing.rotation.set(1.25, 0.04, -0.1);
     root.add(glassRing);
@@ -228,7 +228,7 @@ export function CareerOrbitScene() {
       renderer.setSize(rect.width, rect.height, false);
       camera.aspect = rect.width / Math.max(rect.height, 1);
       camera.position.z = rect.width < 720 ? 8.8 : 7.4;
-      root.scale.setScalar(rect.width < 720 ? 0.68 : 1);
+      root.scale.setScalar(rect.width < 720 ? 0.58 : 0.94);
       camera.updateProjectionMatrix();
     };
 
@@ -244,7 +244,9 @@ export function CareerOrbitScene() {
       const time = performance.now() * 0.001;
       root.rotation.y = -0.2 + scrollProgress * 0.82 + Math.sin(time * 0.32) * 0.035;
       root.rotation.x = -0.06 + scrollProgress * 0.14;
-      root.position.y = -0.1 + scrollProgress * 0.36;
+      const compact = host.clientWidth < 720;
+      root.position.x = compact ? 0.85 : 1.05;
+      root.position.y = (compact ? -1.28 : -0.58) + scrollProgress * 0.2;
       orbit.rotation.z = -0.12 + time * 0.09 + scrollProgress * 0.65;
       glassRing.rotation.z = time * 0.045;
       panels.forEach((panel, index) => {

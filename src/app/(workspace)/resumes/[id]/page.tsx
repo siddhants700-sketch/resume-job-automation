@@ -12,6 +12,11 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
   const resume = await prisma.generatedResume.findUnique({ where: { id }, include: { job_listing: true } });
   if (!resume) notFound();
   if (!canReadUserResource(user, resume.user_id)) redirect("/dashboard");
+  const latestApplication = await prisma.application.findFirst({
+    where: { user_id: user.id, generated_resume_id: resume.id },
+    orderBy: { created_at: "desc" }
+  });
+  const hasReview = latestApplication?.application_status === "ready_for_review";
 
   return (
     <div className="space-y-6">
@@ -25,6 +30,13 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
             Download PDF
           </Link>
           <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" />
+          {hasReview ? (
+            <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
+              Review & Submit
+            </Link>
+          ) : (
+            <ClientActionButton endpoint={`/api/applications/prepare/${resume.job_listing.id}`} label="Review & Submit" className="rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black" />
+          )}
         </div>
       </div>
       <ResumePreview content={resume.resume_content_json as unknown as ResumePreviewContent} score={resume.ats_score} />

@@ -11,6 +11,15 @@ export const loginSchema = z.object({
   password: z.string().min(1)
 });
 
+export const verifyEmailSchema = z.object({
+  email: z.string().email(),
+  code: z.string().regex(/^\d{6}$/)
+});
+
+export const resendVerificationSchema = z.object({
+  email: z.string().email()
+});
+
 export const profileSchema = z.object({
   full_name: z.string().min(2).optional(),
   phone: z.string().optional().nullable(),

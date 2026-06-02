@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!profile?.profile) return apiError("Complete your profile before generating a resume.", 422);
   if (!job) return apiError("Job not found", 404);
 
-  const content = generateTailoredResume(profile, job);
+  const content = await generateTailoredResume(profile, job);
   const resume = await prisma.generatedResume.create({
     data: {
       user_id: auth.user.id,

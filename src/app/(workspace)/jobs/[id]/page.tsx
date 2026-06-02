@@ -15,15 +15,16 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
   });
   if (!job) notFound();
   if (!canReadUserResource(user, job.user_id)) redirect("/dashboard");
+  const latestApplication = job.applications[0];
+  const hasReview = latestApplication?.application_status === "ready_for_review";
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">{job.job_title}</h1>
         <p className="mt-1 text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           <StatusBadge value={job.status} />
-          <StatusBadge value={job.application_method} />
         </div>
       </div>
       <section className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
@@ -39,8 +40,14 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
           <div className="rounded-lg border border-line bg-white p-5 shadow-sm">
             <h2 className="font-semibold text-ink">Workflow</h2>
             <div className="mt-4 space-y-3">
-              <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label="Generate Resume" />
-              <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Application" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+              <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} />
+              {hasReview ? (
+                <Link href="/applications/review" className="focus-ring inline-flex rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
+                  Review & Submit
+                </Link>
+              ) : (
+                <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Review & Submit" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+              )}
             </div>
           </div>
           <div className="rounded-lg border border-line bg-white p-5 shadow-sm">

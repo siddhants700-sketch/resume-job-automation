@@ -33,7 +33,7 @@ const metrics = [
 export default function LandingPage() {
   return (
     <main className="min-h-screen overflow-hidden bg-[#f8faf7] text-ink">
-      <section className="relative min-h-[184vh] bg-[linear-gradient(180deg,#f8faf7_0%,#eef4ef_58%,#101716_100%)]">
+      <section className="relative min-h-[154vh] bg-[linear-gradient(180deg,#f8faf7_0%,#eef4ef_52%,#101716_100%)]">
         <div className="sticky top-0 h-screen overflow-hidden">
           <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(248,250,247,0.98)_0%,rgba(248,250,247,0.78)_38%,rgba(248,250,247,0.18)_100%)]" />
           <div className="absolute inset-0 opacity-[0.18] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:48px_48px]" />

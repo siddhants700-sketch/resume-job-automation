@@ -22,7 +22,11 @@ export default async function SelectedJobsPage() {
       </div>
       {jobs.length ? (
         <div className="space-y-3">
-          {jobs.map((job) => (
+          {jobs.map((job) => {
+            const latestApplication = job.applications[0];
+            const hasReview = latestApplication?.application_status === "ready_for_review";
+
+            return (
             <article key={job.id} className="rounded-lg border border-line bg-white p-4 shadow-sm">
               <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div>
@@ -30,9 +34,8 @@ export default async function SelectedJobsPage() {
                     {job.job_title}
                   </Link>
                   <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     <StatusBadge value={job.status} />
-                    <StatusBadge value={job.application_method} />
                     <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
                       Resume {job.generated_resumes.length ? "ready" : "needed"}
                     </span>
@@ -41,11 +44,18 @@ export default async function SelectedJobsPage() {
                 <AtsMeter score={job.estimated_match_score} />
               </div>
               <div className="mt-4 flex flex-wrap gap-3">
-                <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label="Generate Resume" />
-                <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Application" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+                <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} />
+                {hasReview ? (
+                  <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
+                    Review & Submit
+                  </Link>
+                ) : (
+                  <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Review & Submit" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+                )}
               </div>
             </article>
-          ))}
+          );
+          })}
         </div>
       ) : (
         <EmptyState title="No selected jobs">

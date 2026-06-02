@@ -65,6 +65,7 @@ Change these credentials before using the app outside local development.
 
 - Job search currently uses a compliant provider abstraction. If no official/search API key is configured, it returns clearly marked sample jobs so the flow can be tested without scraping.
 - Resume generation uses deterministic matching by default. Connect `OPENAI_API_KEY` in `src/lib/resume.ts` to call an LLM and keep the same truthfulness constraints.
+- Signup and first-login verification use a 6-digit email OTP. Configure `RESEND_API_KEY` and `EMAIL_FROM` in production. Passwords are never sent by email.
 - Browser-assist is represented as a workflow and API state machine. Connect browser automation only where allowed, and pause for user login, CAPTCHA, 2FA, unknown fields, and final confirmation.
 - The submit endpoint requires explicit confirmation and does not perform unauthorized third-party submissions.
 
@@ -111,9 +112,10 @@ Use a private repository until real user data handling, production credentials, 
 2. Add a production PostgreSQL database and set `DATABASE_URL` in Vercel environment variables.
 3. Add `SESSION_SECRET` with at least 32 characters.
 4. Set `APP_URL` to the production URL, for example `https://your-domain.com`.
-5. Add optional integration keys only if you are using them: `OPENAI_API_KEY`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, and `GOOGLE_CUSTOM_SEARCH_CX`.
-6. Deploy with the default build command, `pnpm build`.
-7. Run production migrations against the production database:
+5. Add email verification variables: `RESEND_API_KEY` and `EMAIL_FROM`.
+6. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, and `GOOGLE_CUSTOM_SEARCH_CX`.
+7. Deploy with the default build command, `pnpm build`.
+8. Run production migrations against the production database:
 
    ```bash
    pnpm prisma:migrate:deploy

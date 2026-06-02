@@ -32,8 +32,8 @@ export function ApplicationSubmitPanel({ applicationId }: { applicationId: strin
         <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 h-4 w-4 rounded border-line text-brand" />
         <span>I confirm that the information is accurate and I want to submit this application.</span>
       </label>
-      <button disabled={!confirmed} className="focus-ring rounded-md bg-brand px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
-        Confirm Submission
+      <button disabled={!confirmed} className="focus-ring w-full rounded-md bg-brand px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+        Submit Application
       </button>
       {message ? <p className="text-sm text-slate-500">{message}</p> : null}
     </form>

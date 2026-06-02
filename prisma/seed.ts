@@ -22,13 +22,19 @@ async function upsertUser({
       password_hash,
       full_name: fullName,
       role,
-      is_active: true
+      is_active: true,
+      email_verified_at: new Date(),
+      email_otp_hash: null,
+      email_otp_expires_at: null,
+      email_otp_sent_at: null,
+      email_otp_attempts: 0
     },
     create: {
       email,
       password_hash,
       full_name: fullName,
-      role
+      role,
+      email_verified_at: new Date()
     }
   });
 }

@@ -5,6 +5,7 @@ import { loginSchema } from "@/lib/validators";
 import { verifyPassword } from "@/lib/password";
 import { attachSessionCookie, createSessionToken } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
+import { issueEmailVerificationOtp } from "@/lib/email-verification";
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,6 +15,17 @@ export async function POST(request: NextRequest) {
 
     const valid = await verifyPassword(body.password, user.password_hash);
     if (!valid) return apiError("Invalid credentials", 401);
+
+    if (!user.email_verified_at) {
+      const emailResult = await issueEmailVerificationOtp(user);
+      return NextResponse.json({
+        requiresEmailVerification: true,
+        email: user.email,
+        emailDelivery: emailResult.status,
+        warning: emailResult.status === "skipped" ? emailResult.reason : undefined,
+        debugCode: emailResult.debugCode
+      });
+    }
 
     await logAudit({ userId: user.id, action: "auth.login", entityType: "user", entityId: user.id });
     const safeUser = {

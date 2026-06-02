@@ -6,6 +6,7 @@ export type ResumePreviewContent = {
   coreSkills?: string[];
   workExperience?: { company_name: string; job_title: string; bullets: string[]; tools: string[] }[];
   education?: { degree: string; school_name: string; field_of_study?: string | null }[];
+  format?: { targetPages?: 1 | 2; reason?: string; generationMode?: string; warning?: string };
 };
 
 export function ResumePreview({ content, score }: { content: ResumePreviewContent; score: number }) {
@@ -16,8 +17,15 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
           <h2 className="text-xl font-semibold text-ink">{content.contact?.name}</h2>
           <p className="text-sm text-slate-600">{[content.contact?.email, content.contact?.phone, content.contact?.location].filter(Boolean).join(" | ")}</p>
         </div>
-        <AtsMeter score={score} />
+        <div className="grid gap-2 sm:justify-items-end">
+          <AtsMeter score={score} />
+          <div className="flex flex-wrap gap-1.5 text-xs font-semibold text-slate-600 sm:justify-end">
+            <span className="rounded border border-line bg-field px-2 py-1">{content.format?.targetPages ?? 1}-page target</span>
+            <span className="rounded border border-line bg-field px-2 py-1">{content.format?.generationMode === "openai" ? "AI drafted" : "Local fallback"}</span>
+          </div>
+        </div>
       </div>
+      {content.format?.warning ? <p className="mt-3 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{content.format.warning}</p> : null}
       <section className="mt-4">
         <h3 className="text-sm font-semibold uppercase text-slate-500">Professional Summary</h3>
         <p className="mt-2 text-sm leading-6 text-slate-700">{content.professionalSummary}</p>

@@ -36,6 +36,7 @@ type SearchJobCandidate = Omit<SearchJobResult, "estimated_match_score">;
 type UnknownRecord = Record<string, unknown>;
 
 const requestTimeoutMs = 12000;
+const minimumDiscoveryCount = 20;
 
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
@@ -111,6 +112,61 @@ function buildQuery(input: JobSearchInput, siteFilter?: string) {
     input.industry || undefined,
     input.keywords.slice(0, 5).join(" ")
   ]).join(" ");
+}
+
+function discoveryTargetCount(input: JobSearchInput) {
+  return Math.min(100, Math.max(input.requested_count, minimumDiscoveryCount));
+}
+
+function withSearchInput(input: JobSearchInput, overrides: Partial<JobSearchInput>): JobSearchInput {
+  return { ...input, ...overrides, requested_count: discoveryTargetCount(input) };
+}
+
+function roleVariants(title: string, keywords: string[]) {
+  const normalized = title.replace(/\s+/g, " ").trim();
+  const withoutLevel = normalized.replace(/\b(senior|sr\.?|lead|staff|principal|manager|director|head of)\b/gi, "").replace(/\s+/g, " ").trim();
+  const variants = [
+    normalized,
+    withoutLevel,
+    normalized.replace(/\bsoftware engineer\b/i, "full stack engineer"),
+    normalized.replace(/\bsoftware engineer\b/i, "frontend engineer"),
+    normalized.replace(/\bsoftware engineer\b/i, "backend engineer"),
+    normalized.replace(/\btechnology risk\b/i, "IT audit"),
+    normalized.replace(/\bIT audit\b/i, "technology risk"),
+    normalized.replace(/\binformation security\b/i, "cybersecurity"),
+    keywords.slice(0, 3).join(" ")
+  ];
+
+  return unique(variants.map((variant) => variant.trim()).filter((variant) => variant.length >= 3)).slice(0, 6);
+}
+
+function locationVariants(location?: string | null, remoteType?: string | null) {
+  const value = location?.trim();
+  const pieces = value?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
+  const variants = [
+    value,
+    pieces.length > 1 ? pieces[pieces.length - 1] : undefined,
+    remoteType?.toLowerCase().includes("remote") ? "Remote" : undefined,
+    /\b(us|usa|united states|america)\b/i.test(value ?? "") ? "United States" : undefined,
+    undefined
+  ];
+
+  return unique(variants.map((variant) => variant?.trim() ?? "").filter(Boolean)).slice(0, 4);
+}
+
+function expandedSearchInputs(input: JobSearchInput) {
+  const roles = roleVariants(input.target_job_title, input.keywords);
+  const locations = locationVariants(input.location, input.remote_type);
+  const variants: JobSearchInput[] = [];
+
+  for (const role of roles) {
+    for (const location of locations.length ? locations : [""]) {
+      variants.push(withSearchInput(input, { target_job_title: role, location }));
+      if (variants.length >= 10) return variants;
+    }
+  }
+
+  return variants;
 }
 
 async function fetchJson(url: URL, init?: RequestInit) {
@@ -297,6 +353,63 @@ async function fetchArbeitnowJobs(input: JobSearchInput): Promise<SearchJobCandi
     .filter((job) => `${job.job_title} ${job.description}`.toLowerCase().includes(target.split(/\s+/)[0] ?? ""));
 }
 
+async function fetchJobicyJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const url = new URL("https://jobicy.com/api/v2/remote-jobs");
+  url.searchParams.set("count", String(Math.min(discoveryTargetCount(input), 50)));
+  const data = await fetchJson(url);
+  return extractItems(isRecord(data) ? data.jobs : data)
+    .filter(isRecord)
+    .map((item) =>
+      fromProviderItem(
+        {
+          title: firstString(item, ["jobTitle", "title"]),
+          company_name: firstString(item, ["companyName", "company"]),
+          location: firstString(item, ["jobGeo", "location"]),
+          job_url: firstString(item, ["url", "jobUrl"]),
+          description: htmlToText(firstString(item, ["jobDescription", "description"])),
+          requirements: stringList(item.jobIndustry ?? item.tags),
+          salary_range: [firstString(item, ["annualSalaryMin"]), firstString(item, ["annualSalaryMax"])].filter(Boolean).join("-"),
+          date_posted: firstString(item, ["pubDate"]),
+          remote_type: "remote"
+        },
+        input,
+        "Jobicy no-key crawler"
+      )
+    )
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function fetchMuseJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const url = new URL("https://www.themuse.com/api/public/jobs");
+  url.searchParams.set("page", "1");
+  if (input.location) url.searchParams.set("location", input.location);
+  const data = await fetchJson(url);
+  return extractItems(isRecord(data) ? data.results : data)
+    .filter(isRecord)
+    .map((item) => {
+      const company = isRecord(item.company) ? firstString(item.company, ["name"]) : "";
+      const locations = extractItems(item.locations)
+        .filter(isRecord)
+        .map((location) => firstString(location, ["name"]))
+        .filter(Boolean)
+        .join(", ");
+      return fromProviderItem(
+        {
+          title: firstString(item, ["name"]),
+          company_name: company,
+          location: locations,
+          job_url: isRecord(item.refs) ? firstString(item.refs, ["landing_page"]) : "",
+          description: htmlToText(firstString(item, ["contents"])),
+          requirements: input.keywords,
+          date_posted: firstString(item, ["publication_date"])
+        },
+        input,
+        "The Muse no-key crawler"
+      );
+    })
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
 async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "Indeed" | "LinkedIn"): Promise<SearchJobCandidate[]> {
   if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
 
@@ -474,6 +587,8 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchRemoteOkJobs(input),
     () => fetchRemotiveJobs(input),
     () => fetchArbeitnowJobs(input),
+    () => fetchJobicyJobs(input),
+    () => fetchMuseJobs(input),
     () => fetchGoogleDirectCrawlerJobs(input),
     () => fetchDirectHtmlCrawlerJobs(input, "Indeed"),
     () => fetchDirectHtmlCrawlerJobs(input, "LinkedIn"),
@@ -490,6 +605,20 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     console.warn("job_search.provider_failed", result.reason);
     return [];
   });
+}
+
+async function progressiveProviderJobs(input: JobSearchInput) {
+  const target = discoveryTargetCount(input);
+  let jobs = dedupeJobs(await providerJobs(withSearchInput(input, {})));
+  if (jobs.length >= target) return jobs;
+
+  for (const variant of expandedSearchInputs(input)) {
+    const expanded = await providerJobs(variant);
+    jobs = dedupeJobs([...jobs, ...expanded]);
+    if (jobs.length >= target) break;
+  }
+
+  return jobs;
 }
 
 function dedupeJobs(jobs: SearchJobCandidate[]) {
@@ -557,14 +686,15 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 }
 
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
-  const discoveredJobs = await providerJobs(input);
+  const target = discoveryTargetCount(input);
+  const discoveredJobs = await progressiveProviderJobs(input);
   const rawJobs = discoveredJobs.length ? dedupeJobs(discoveredJobs) : sampleJobs(input);
 
   return rawJobs
     .filter((job) =>
       input.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
-    .slice(0, input.requested_count)
+    .slice(0, target)
     .map((job) => ({
       ...job,
       application_method: methodFromUrl(job.job_url) === "company_portal" ? job.application_method : methodFromUrl(job.job_url),

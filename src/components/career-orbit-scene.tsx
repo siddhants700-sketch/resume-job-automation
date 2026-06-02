@@ -47,13 +47,13 @@ function createPanel({
     }),
     new THREE.MeshPhysicalMaterial({
       color,
-      roughness: 0.52,
-      metalness: 0.08,
-      clearcoat: 0.38,
-      clearcoatRoughness: 0.38,
-      transmission: 0.08,
+      roughness: 0.34,
+      metalness: 0.12,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.22,
+      transmission: 0.04,
       transparent: true,
-      opacity: 0.9
+      opacity: 0.98
     })
   );
 
@@ -145,7 +145,7 @@ export function CareerOrbitScene() {
     scene.fog = new THREE.FogExp2(0xf7fbf8, 0.028);
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-    camera.position.set(0, 0.25, 7.4);
+    camera.position.set(0, 0.18, 6.9);
 
     const root = new THREE.Group();
     scene.add(root);
@@ -177,11 +177,11 @@ export function CareerOrbitScene() {
       })
     ];
 
-    panels[0].position.set(-2.35, 0.35, 0.15);
+    panels[0].position.set(-2.45, 0.48, 0.15);
     panels[0].rotation.set(0.05, 0.36, -0.05);
-    panels[1].position.set(0.18, -0.05, 0.55);
+    panels[1].position.set(0.18, 0.02, 0.72);
     panels[1].rotation.set(-0.03, -0.08, 0.03);
-    panels[2].position.set(2.38, 0.22, -0.08);
+    panels[2].position.set(2.46, 0.38, -0.08);
     panels[2].rotation.set(0.04, -0.38, 0.06);
     root.add(...panels);
 
@@ -227,8 +227,8 @@ export function CareerOrbitScene() {
       const rect = host.getBoundingClientRect();
       renderer.setSize(rect.width, rect.height, false);
       camera.aspect = rect.width / Math.max(rect.height, 1);
-      camera.position.z = rect.width < 720 ? 8.8 : 7.4;
-      root.scale.setScalar(rect.width < 720 ? 0.58 : 0.94);
+      camera.position.z = rect.width < 720 ? 8.8 : 6.9;
+      root.scale.setScalar(rect.width < 720 ? 0.62 : 1.08);
       camera.updateProjectionMatrix();
     };
 
@@ -245,8 +245,8 @@ export function CareerOrbitScene() {
       root.rotation.y = -0.2 + scrollProgress * 0.82 + Math.sin(time * 0.32) * 0.035;
       root.rotation.x = -0.06 + scrollProgress * 0.14;
       const compact = host.clientWidth < 720;
-      root.position.x = compact ? 0.85 : 1.05;
-      root.position.y = (compact ? -1.28 : -0.58) + scrollProgress * 0.2;
+      root.position.x = compact ? 0.86 : 1.55;
+      root.position.y = (compact ? -1.16 : -0.18) + scrollProgress * 0.16;
       orbit.rotation.z = -0.12 + time * 0.09 + scrollProgress * 0.65;
       glassRing.rotation.z = time * 0.045;
       panels.forEach((panel, index) => {
@@ -279,7 +279,7 @@ export function CareerOrbitScene() {
   }, []);
 
   return (
-    <div ref={hostRef} className="pointer-events-none absolute inset-0">
+    <div ref={hostRef} className="pointer-events-none absolute inset-y-14 right-[-44%] w-[122%] opacity-60 sm:inset-y-10 sm:right-0 sm:w-[66%] sm:opacity-100">
       <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
     </div>
   );

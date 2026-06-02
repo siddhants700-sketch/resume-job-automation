@@ -87,7 +87,7 @@ export function JobSearchPanel() {
           </label>
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">Number of jobs</span>
-            <input name="requested_count" type="number" min="1" max="100" defaultValue="10" className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
+            <input name="requested_count" type="number" min="20" max="100" defaultValue="20" className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
           </label>
           {[
             ["location", "Location"],
@@ -125,7 +125,10 @@ export function JobSearchPanel() {
       {jobs.length ? (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-ink">Job Results</h2>
+            <div>
+              <h2 className="text-lg font-semibold text-ink">Job Results</h2>
+              <p className="mt-1 text-sm text-slate-500">CareerPilot expands the search automatically when fewer than 20 jobs come back.</p>
+            </div>
             <button disabled={!selected.length} onClick={selectJobs} className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
               Select Jobs
             </button>

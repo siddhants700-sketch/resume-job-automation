@@ -114,8 +114,8 @@ Use a private repository until real user data handling, production credentials, 
 4. Set `APP_URL` to the production URL, for example `https://your-domain.com`.
 5. Add email verification variables: `RESEND_API_KEY` and `EMAIL_FROM`.
 6. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, and `GOOGLE_CUSTOM_SEARCH_CX`.
-7. Deploy with the default build command, `pnpm build`.
-8. Run production migrations against the production database:
+7. Deploy with the default build command, `pnpm build`. The build script runs production-safe Prisma migrations before compiling Next.js.
+8. If you need to run migrations manually, use:
 
    ```bash
    pnpm prisma:migrate:deploy

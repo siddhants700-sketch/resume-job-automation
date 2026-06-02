@@ -63,9 +63,9 @@ Change these credentials before using the app outside local development.
 
 ## Important Integration Notes
 
-- Job search currently uses a compliant provider abstraction. If no official/search API key is configured, it returns clearly marked sample jobs so the flow can be tested without scraping.
+- Job search uses approved provider/search APIs when configured: SerpAPI Google Jobs, Google Custom Search, Bing Web Search, or authorized LinkedIn/Indeed API endpoints. If no provider key is configured, it returns clearly marked sample jobs so the flow can be tested without scraping.
 - Resume generation uses deterministic matching by default. Connect `OPENAI_API_KEY` in `src/lib/resume.ts` to call an LLM and keep the same truthfulness constraints.
-- Signup and first-login verification use a 6-digit email OTP. Configure `RESEND_API_KEY` and `EMAIL_FROM` in production. Passwords are never sent by email.
+- Signup and first-login verification use a 6-digit email OTP. Forgot-password uses a time-limited reset link. Configure `RESEND_API_KEY` and `EMAIL_FROM` in production. Passwords are never sent by email.
 - Browser-assist is represented as a workflow and API state machine. Connect browser automation only where allowed, and pause for user login, CAPTCHA, 2FA, unknown fields, and final confirmation.
 - The submit endpoint requires explicit confirmation and does not perform unauthorized third-party submissions.
 
@@ -113,7 +113,7 @@ Use a private repository until real user data handling, production credentials, 
 3. Add `SESSION_SECRET` with at least 32 characters.
 4. Set `APP_URL` to the production URL, for example `https://your-domain.com`.
 5. Add email verification variables: `RESEND_API_KEY` and `EMAIL_FROM`.
-6. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, and `GOOGLE_CUSTOM_SEARCH_CX`.
+6. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_CX`, `LINKEDIN_JOBS_API_URL`, `LINKEDIN_JOBS_API_KEY`, `INDEED_JOBS_API_URL`, and `INDEED_JOBS_API_KEY`.
 7. Deploy with the default build command, `pnpm build`. The build script runs production-safe Prisma migrations before compiling Next.js.
 8. If you need to run migrations manually, use:
 

@@ -10,12 +10,17 @@ export default function LoginPage() {
         <div className="mt-6">
           <AuthForm mode="login" />
         </div>
-        <p className="mt-5 text-sm text-slate-600">
-          Need an account?{" "}
-          <Link href="/signup" className="font-semibold text-brand">
-            Create one
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+          <Link href="/forgot-password" className="font-semibold text-brand">
+            Forgot password?
           </Link>
-        </p>
+          <p>
+            Need an account?{" "}
+            <Link href="/signup" className="font-semibold text-brand">
+              Create one
+            </Link>
+          </p>
+        </div>
       </section>
     </main>
   );

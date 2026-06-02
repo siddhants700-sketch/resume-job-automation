@@ -13,7 +13,7 @@ type VerificationUser = {
 };
 
 function debugCodesEnabled() {
-  return process.env.NODE_ENV !== "production" || process.env.EMAIL_DEBUG_CODES === "true";
+  return process.env.EMAIL_DEBUG_CODES === "true";
 }
 
 function makeCode() {

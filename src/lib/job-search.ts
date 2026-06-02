@@ -30,6 +30,12 @@ export type SearchJobResult = {
   application_method: "easy_apply" | "workday" | "greenhouse" | "lever" | "company_portal" | "manual";
 };
 
+type SearchJobCandidate = Omit<SearchJobResult, "estimated_match_score">;
+
+type UnknownRecord = Record<string, unknown>;
+
+const requestTimeoutMs = 12000;
+
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
   if (lower.includes("linkedin")) return "easy_apply";
@@ -40,7 +46,285 @@ function methodFromUrl(url: string): SearchJobResult["application_method"] {
   return "manual";
 }
 
-function sampleJobs(input: JobSearchInput) {
+function isRecord(value: unknown): value is UnknownRecord {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function firstString(record: UnknownRecord, keys: string[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number") return String(value);
+  }
+  return "";
+}
+
+function stringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === "string" ? item : isRecord(item) ? firstString(item, ["name", "text", "label", "value"]) : ""))
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value
+      .split(/\r?\n|;|,/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+  }
+  return [];
+}
+
+function compact(values: Array<string | null | undefined>) {
+  return values.map((value) => value?.trim()).filter((value): value is string => Boolean(value));
+}
+
+function normalizeDate(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function hostSource(url: string) {
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "");
+    if (hostname.includes("linkedin")) return "LinkedIn";
+    if (hostname.includes("indeed")) return "Indeed";
+    if (hostname.includes("greenhouse")) return "Greenhouse";
+    if (hostname.includes("lever")) return "Lever";
+    if (hostname.includes("workday")) return "Workday";
+    return hostname;
+  } catch {
+    return "Company site";
+  }
+}
+
+function buildQuery(input: JobSearchInput, siteFilter?: string) {
+  return compact([
+    siteFilter,
+    `"${input.target_job_title}"`,
+    input.location || undefined,
+    input.remote_type || undefined,
+    input.experience_level || undefined,
+    input.industry || undefined,
+    input.keywords.slice(0, 5).join(" ")
+  ]).join(" ");
+}
+
+async function fetchJson(url: URL, init?: RequestInit) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    if (!response.ok) {
+      const details = await response.text().catch(() => "");
+      throw new Error(`${response.status} ${response.statusText} ${details}`.trim());
+    }
+    return (await response.json()) as unknown;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function parseTitleAndCompany(rawTitle: string, fallbackTitle: string, fallbackCompany: string) {
+  const title = rawTitle
+    .replace(/\s+\|\s+LinkedIn.*$/i, "")
+    .replace(/\s+-\s+Indeed.*$/i, "")
+    .replace(/\s+\|\s+Glassdoor.*$/i, "")
+    .trim();
+  const hiringMatch = title.match(/^(.+?)\s+hiring\s+(.+?)(?:\s+in\s+.+)?$/i);
+  if (hiringMatch) return { company_name: hiringMatch[1].trim(), job_title: hiringMatch[2].trim() };
+
+  const atMatch = title.match(/^(.+?)\s+(?:at|@)\s+(.+)$/i);
+  if (atMatch) return { job_title: atMatch[1].trim(), company_name: atMatch[2].trim() };
+
+  const parts = title.split(/\s[-|–—]\s/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    const firstLooksLikeRole = /engineer|developer|manager|analyst|designer|director|lead|architect|consultant|specialist|scientist/i.test(parts[0]);
+    return firstLooksLikeRole
+      ? { job_title: parts[0], company_name: parts[1] }
+      : { job_title: parts[1], company_name: parts[0] };
+  }
+
+  return { job_title: title || fallbackTitle, company_name: fallbackCompany };
+}
+
+function fromWebResult(item: UnknownRecord, input: JobSearchInput, provider: string): SearchJobCandidate | null {
+  const jobUrl = firstString(item, ["link", "url"]);
+  if (!jobUrl) return null;
+
+  const snippet = firstString(item, ["snippet", "description", "summary"]);
+  const parsed = parseTitleAndCompany(firstString(item, ["title", "name"]), input.target_job_title, hostSource(jobUrl));
+
+  return {
+    source: `${hostSource(jobUrl)} via ${provider}`,
+    company_name: parsed.company_name,
+    job_title: parsed.job_title,
+    location: input.location || null,
+    job_url: jobUrl,
+    description: snippet || `${parsed.job_title} role discovered through ${provider}. Review the posting before selecting it.`,
+    requirements: input.keywords.slice(0, 8),
+    preferred_qualifications: input.industry ? [input.industry] : [],
+    salary_range: input.salary_range || null,
+    employment_type: null,
+    remote_type: input.remote_type || null,
+    date_posted: null,
+    application_method: methodFromUrl(jobUrl)
+  };
+}
+
+function fromProviderItem(item: UnknownRecord, input: JobSearchInput, provider: string, fallbackUrl?: string): SearchJobCandidate | null {
+  const jobTitle = firstString(item, ["job_title", "title", "name", "position", "role"]) || input.target_job_title;
+  const companyName = firstString(item, ["company_name", "company", "companyName", "employer_name", "employer"]) || provider;
+  const jobUrl = firstString(item, ["job_url", "url", "apply_url", "applyUrl", "link", "share_link"]) || fallbackUrl;
+  if (!jobUrl) return null;
+
+  return {
+    source: provider,
+    company_name: companyName,
+    job_title: jobTitle,
+    location: firstString(item, ["location", "job_location", "formattedLocation", "city"]) || input.location || null,
+    job_url: jobUrl,
+    description: firstString(item, ["description", "snippet", "summary", "job_description"]) || `${jobTitle} role from ${provider}. Review the source posting before selecting it.`,
+    requirements: stringList(item.requirements).length ? stringList(item.requirements) : input.keywords.slice(0, 8),
+    preferred_qualifications: stringList(item.preferred_qualifications ?? item.preferredQualifications ?? item.qualifications),
+    salary_range: firstString(item, ["salary_range", "salary", "salaryRange", "compensation"]) || input.salary_range || null,
+    employment_type: firstString(item, ["employment_type", "employmentType", "type"]) || null,
+    remote_type: firstString(item, ["remote_type", "remoteType", "remote"]) || input.remote_type || null,
+    date_posted: normalizeDate(item.date_posted ?? item.datePosted ?? item.posted_at ?? item.postedAt),
+    application_method: methodFromUrl(jobUrl)
+  };
+}
+
+function extractItems(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  if (!isRecord(data)) return [];
+  for (const key of ["jobs", "results", "items", "data"]) {
+    const value = data[key];
+    if (Array.isArray(value)) return value;
+  }
+  return [];
+}
+
+async function fetchGoogleCustomSearchJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const key = process.env.GOOGLE_CUSTOM_SEARCH_API_KEY;
+  const cx = process.env.GOOGLE_CUSTOM_SEARCH_CX;
+  if (!key || !cx) return [];
+
+  const url = new URL("https://www.googleapis.com/customsearch/v1");
+  url.searchParams.set("key", key);
+  url.searchParams.set("cx", cx);
+  url.searchParams.set("num", String(Math.min(input.requested_count, 10)));
+  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:indeed.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com"));
+
+  const data = await fetchJson(url);
+  return extractItems(isRecord(data) ? data.items : data)
+    .map((item) => (isRecord(item) ? fromWebResult(item, input, "Google Custom Search") : null))
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function fetchBingJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const key = process.env.BING_SEARCH_API_KEY;
+  if (!key) return [];
+
+  const url = new URL("https://api.bing.microsoft.com/v7.0/search");
+  url.searchParams.set("count", String(Math.min(input.requested_count, 20)));
+  url.searchParams.set("q", buildQuery(input, "(site:linkedin.com/jobs OR site:indeed.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com)"));
+
+  const data = await fetchJson(url, { headers: { "Ocp-Apim-Subscription-Key": key } });
+  const items = isRecord(data) && isRecord(data.webPages) ? data.webPages.value : [];
+  return extractItems(items)
+    .map((item) => (isRecord(item) ? fromWebResult(item, input, "Bing Web Search") : null))
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function fetchSerpApiJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const key = process.env.SERPAPI_API_KEY;
+  if (!key) return [];
+
+  const url = new URL("https://serpapi.com/search.json");
+  url.searchParams.set("engine", "google_jobs");
+  url.searchParams.set("api_key", key);
+  url.searchParams.set("q", buildQuery(input));
+  if (input.location) url.searchParams.set("location", input.location);
+
+  const data = await fetchJson(url);
+  const jobs = isRecord(data) ? extractItems(data.jobs_results) : [];
+
+  return jobs
+    .map((item) => {
+      if (!isRecord(item)) return null;
+      const applyOptions = extractItems(item.apply_options);
+      const applyOption = applyOptions.find(isRecord);
+      const applyUrl = applyOption ? firstString(applyOption, ["link", "url"]) : undefined;
+      return fromProviderItem(
+        {
+          ...item,
+          job_url: applyUrl || firstString(item, ["share_link", "job_id"]),
+          company_name: firstString(item, ["company_name", "company"]),
+          location: firstString(item, ["location"]),
+          description: firstString(item, ["description"]),
+          date_posted: isRecord(item.detected_extensions) ? item.detected_extensions.posted_at : undefined
+        },
+        input,
+        "SerpAPI Google Jobs",
+        applyUrl
+      );
+    })
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function fetchApprovedEndpoint(input: JobSearchInput, provider: string, urlEnv: string, keyEnv: string): Promise<SearchJobCandidate[]> {
+  const endpoint = process.env[urlEnv];
+  if (!endpoint) return [];
+
+  const url = new URL(endpoint);
+  url.searchParams.set("q", input.target_job_title);
+  url.searchParams.set("limit", String(input.requested_count));
+  if (input.location) url.searchParams.set("location", input.location);
+  if (input.remote_type) url.searchParams.set("remote_type", input.remote_type);
+  if (input.experience_level) url.searchParams.set("experience_level", input.experience_level);
+
+  const apiKey = process.env[keyEnv];
+  const headers: HeadersInit = { Accept: "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const data = await fetchJson(url, { headers });
+  return extractItems(data)
+    .map((item) => (isRecord(item) ? fromProviderItem(item, input, provider, endpoint) : null))
+    .filter((job): job is SearchJobCandidate => Boolean(job));
+}
+
+async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+  const providers = [
+    () => fetchSerpApiJobs(input),
+    () => fetchGoogleCustomSearchJobs(input),
+    () => fetchBingJobs(input),
+    () => fetchApprovedEndpoint(input, "LinkedIn approved jobs API", "LINKEDIN_JOBS_API_URL", "LINKEDIN_JOBS_API_KEY"),
+    () => fetchApprovedEndpoint(input, "Indeed approved jobs API", "INDEED_JOBS_API_URL", "INDEED_JOBS_API_KEY")
+  ];
+
+  const settled = await Promise.allSettled(providers.map((provider) => provider()));
+  return settled.flatMap((result) => {
+    if (result.status === "fulfilled") return result.value;
+    console.warn("job_search.provider_failed", result.reason);
+    return [];
+  });
+}
+
+function dedupeJobs(jobs: SearchJobCandidate[]) {
+  const seen = new Set<string>();
+  return jobs.filter((job) => {
+    const key = `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
   const baseTitle = input.target_job_title;
   const location = input.location || "Remote, US";
   const keywords = input.keywords.length ? input.keywords : ["TypeScript", "React", "Node.js", "PostgreSQL"];
@@ -95,24 +379,14 @@ function sampleJobs(input: JobSearchInput) {
 }
 
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
-  // Connect official job board APIs or safe search providers here. Never scrape portals or bypass restrictions.
-  const providerConfigured =
-    Boolean(process.env.SERPAPI_API_KEY) ||
-    Boolean(process.env.BING_SEARCH_API_KEY) ||
-    Boolean(process.env.GOOGLE_CUSTOM_SEARCH_API_KEY);
-
-  const rawJobs = sampleJobs(input);
-
-  if (providerConfigured) {
-    // Keep this placeholder explicit so production work routes through approved API clients and terms review.
-    rawJobs[0].source = "Configured search provider placeholder";
-  }
+  const discoveredJobs = await providerJobs(input);
+  const rawJobs = discoveredJobs.length ? dedupeJobs(discoveredJobs) : sampleJobs(input);
 
   return rawJobs
-    .slice(0, input.requested_count)
     .filter((job) =>
       input.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
+    .slice(0, input.requested_count)
     .map((job) => ({
       ...job,
       application_method: methodFromUrl(job.job_url) === "company_portal" ? job.application_method : methodFromUrl(job.job_url),

@@ -20,6 +20,16 @@ export const resendVerificationSchema = z.object({
   email: z.string().email()
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().email()
+});
+
+export const resetPasswordSchema = z.object({
+  email: z.string().email(),
+  token: z.string().min(32),
+  password: z.string().min(10)
+});
+
 export const profileSchema = z.object({
   full_name: z.string().min(2).optional(),
   phone: z.string().optional().nullable(),

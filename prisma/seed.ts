@@ -27,7 +27,11 @@ async function upsertUser({
       email_otp_hash: null,
       email_otp_expires_at: null,
       email_otp_sent_at: null,
-      email_otp_attempts: 0
+      email_otp_attempts: 0,
+      password_reset_hash: null,
+      password_reset_expires_at: null,
+      password_reset_sent_at: null,
+      password_reset_attempts: 0
     },
     create: {
       email,

@@ -1,0 +1,33 @@
+import Link from "next/link";
+import { ClientActionButton } from "@/components/client-action-button";
+import { ResumePreview, type ResumePreviewContent } from "@/components/resume-preview";
+import { canReadUserResource } from "@/lib/access-control";
+import { prisma } from "@/lib/prisma";
+import { requirePageUser } from "@/lib/page-auth";
+import { notFound, redirect } from "next/navigation";
+
+export default async function ResumeDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePageUser();
+  const { id } = await params;
+  const resume = await prisma.generatedResume.findUnique({ where: { id }, include: { job_listing: true } });
+  if (!resume) notFound();
+  if (!canReadUserResource(user, resume.user_id)) redirect("/dashboard");
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-ink">Resume Preview</h1>
+          <p className="mt-1 text-sm text-slate-600">{resume.job_listing.company_name} - {resume.job_listing.job_title}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/api/resume/${resume.id}/download`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
+            Download PDF
+          </Link>
+          <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" />
+        </div>
+      </div>
+      <ResumePreview content={resume.resume_content_json as unknown as ResumePreviewContent} score={resume.ats_score} />
+    </div>
+  );
+}

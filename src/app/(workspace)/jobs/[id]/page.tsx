@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { ClientActionButton } from "@/components/client-action-button";
+import { StatusBadge } from "@/components/status-badge";
+import { canReadUserResource } from "@/lib/access-control";
+import { prisma } from "@/lib/prisma";
+import { requirePageUser } from "@/lib/page-auth";
+import { notFound, redirect } from "next/navigation";
+
+export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePageUser();
+  const { id } = await params;
+  const job = await prisma.jobListing.findUnique({
+    where: { id },
+    include: { generated_resumes: { orderBy: { created_at: "desc" } }, applications: { orderBy: { created_at: "desc" } }, drafts: true }
+  });
+  if (!job) notFound();
+  if (!canReadUserResource(user, job.user_id)) redirect("/dashboard");
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-ink">{job.job_title}</h1>
+        <p className="mt-1 text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <StatusBadge value={job.status} />
+          <StatusBadge value={job.application_method} />
+        </div>
+      </div>
+      <section className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+        <article className="rounded-lg border border-line bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-ink">Job Description</h2>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{job.description}</p>
+          <h3 className="mt-5 text-sm font-semibold uppercase text-slate-500">Requirements</h3>
+          <p className="mt-2 text-sm text-slate-700">{job.requirements.join(", ")}</p>
+          <h3 className="mt-5 text-sm font-semibold uppercase text-slate-500">Preferred Qualifications</h3>
+          <p className="mt-2 text-sm text-slate-700">{job.preferred_qualifications.join(", ") || "None listed"}</p>
+        </article>
+        <aside className="space-y-3">
+          <div className="rounded-lg border border-line bg-white p-5 shadow-sm">
+            <h2 className="font-semibold text-ink">Workflow</h2>
+            <div className="mt-4 space-y-3">
+              <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label="Generate Resume" />
+              <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Application" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+            </div>
+          </div>
+          <div className="rounded-lg border border-line bg-white p-5 shadow-sm">
+            <h2 className="font-semibold text-ink">Records</h2>
+            <div className="mt-3 space-y-2 text-sm text-slate-700">
+              {job.generated_resumes.map((resume) => (
+                <Link key={resume.id} href={`/resumes/${resume.id}`} className="block font-semibold text-brand">
+                  Resume score {resume.ats_score}%
+                </Link>
+              ))}
+              {job.applications.map((application) => (
+                <Link key={application.id} href="/applications/review" className="block font-semibold text-brand">
+                  Application {application.application_status.replace(/_/g, " ")}
+                </Link>
+              ))}
+              {job.drafts.map((draft) => (
+                <Link key={draft.id} href="/drafts" className="block font-semibold text-brand">
+                  Draft {draft.status.replace(/_/g, " ")}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </aside>
+      </section>
+    </div>
+  );
+}

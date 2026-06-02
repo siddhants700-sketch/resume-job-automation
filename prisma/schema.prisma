@@ -1,0 +1,305 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  master_admin
+  user
+}
+
+enum RemoteType {
+  remote
+  hybrid
+  onsite
+  flexible
+}
+
+enum JobStatus {
+  found
+  selected
+  resume_generated
+  draft
+  ready_for_review
+  applied
+  failed
+  rejected
+  saved
+  interview
+}
+
+enum ApplicationStatus {
+  draft
+  ready_for_review
+  submitted
+  failed
+  needs_user_info
+}
+
+enum ApplicationMethod {
+  easy_apply
+  workday
+  greenhouse
+  lever
+  company_portal
+  manual
+}
+
+enum DraftStatus {
+  pending_user_input
+  completed
+  abandoned
+}
+
+model User {
+  id                 String                @id @default(cuid())
+  email              String                @unique
+  password_hash      String
+  full_name          String
+  role               UserRole              @default(user)
+  is_active          Boolean               @default(true)
+  created_at         DateTime              @default(now())
+  updated_at         DateTime              @updatedAt
+  profile            UserProfile?
+  education          Education[]
+  work_experience    WorkExperience[]
+  projects           Project[]
+  skills             Skill[]
+  certifications     Certification[]
+  search_preferences JobSearchPreference[]
+  job_listings       JobListing[]
+  generated_resumes  GeneratedResume[]
+  applications       Application[]
+  drafts             ApplicationDraft[]
+  audit_logs         AuditLog[]
+}
+
+model UserProfile {
+  id                     String   @id @default(cuid())
+  user_id                String   @unique
+  phone                  String?
+  location               String?
+  profession             String?
+  years_of_experience    Int?
+  current_title          String?
+  desired_title          String?
+  summary                String?
+  linkedin_url           String?
+  portfolio_url          String?
+  github_url             String?
+  work_authorization     String?
+  visa_status            String?
+  notice_period          String?
+  expected_salary        String?
+  preferred_locations    String[] @default([])
+  remote_preference      String?
+  target_industries      String[] @default([])
+  target_company_types   String[] @default([])
+  top_achievements       String[] @default([])
+  resume_style           String?
+  open_to_relocation     Boolean  @default(false)
+  reusable_answers       Json     @default("{}")
+  created_at             DateTime @default(now())
+  updated_at             DateTime @updatedAt
+  user                   User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model Education {
+  id             String  @id @default(cuid())
+  user_id        String
+  school_name    String
+  degree         String
+  field_of_study String?
+  start_date     String?
+  end_date       String?
+  grade          String?
+  description    String?
+  user           User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model WorkExperience {
+  id               String   @id @default(cuid())
+  user_id          String
+  company_name     String
+  job_title        String
+  location         String?
+  start_date       String?
+  end_date         String?
+  is_current       Boolean  @default(false)
+  responsibilities String[] @default([])
+  achievements     String[] @default([])
+  tools_used       String[] @default([])
+  industry         String?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+  user             User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model Project {
+  id            String  @id @default(cuid())
+  user_id       String
+  project_name  String
+  description   String?
+  technologies  String[] @default([])
+  achievements  String[] @default([])
+  link          String?
+  user          User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model Skill {
+  id          String  @id @default(cuid())
+  user_id     String
+  name        String
+  category    String?
+  proficiency String?
+  user        User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@unique([user_id, name])
+}
+
+model Certification {
+  id                   String  @id @default(cuid())
+  user_id              String
+  name                 String
+  issuing_organization String?
+  issue_date           String?
+  expiry_date          String?
+  credential_url       String?
+  user                 User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model JobSearchPreference {
+  id               String   @id @default(cuid())
+  user_id          String
+  target_job_title String
+  keywords         String[] @default([])
+  excluded_keywords String[] @default([])
+  location         String?
+  remote_type      String?
+  industry         String?
+  salary_range     String?
+  experience_level String?
+  requested_count  Int      @default(10)
+  created_at       DateTime @default(now())
+  user             User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model JobListing {
+  id                 String              @id @default(cuid())
+  user_id            String
+  source             String
+  company_name       String
+  job_title          String
+  location           String?
+  job_url            String
+  description        String
+  requirements       String[] @default([])
+  preferred_qualifications String[] @default([])
+  salary_range       String?
+  employment_type    String?
+  remote_type        String?
+  date_posted        DateTime?
+  estimated_match_score Int             @default(0)
+  application_method ApplicationMethod   @default(manual)
+  status             JobStatus           @default(found)
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  user               User                @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  generated_resumes  GeneratedResume[]
+  applications       Application[]
+  drafts             ApplicationDraft[]
+
+  @@index([user_id])
+  @@index([user_id, status])
+}
+
+model GeneratedResume {
+  id                  String     @id @default(cuid())
+  user_id             String
+  job_listing_id      String
+  resume_title        String
+  resume_content_json Json
+  resume_pdf_url      String?
+  ats_score           Int
+  match_summary       String
+  matched_keywords    String[] @default([])
+  missing_keywords    String[] @default([])
+  added_keywords      String[] @default([])
+  recommendations     String[] @default([])
+  created_at          DateTime   @default(now())
+  user                User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_listing         JobListing @relation(fields: [job_listing_id], references: [id], onDelete: Cascade)
+  applications        Application[]
+
+  @@index([user_id])
+  @@index([job_listing_id])
+}
+
+model Application {
+  id                    String             @id @default(cuid())
+  user_id               String
+  job_listing_id        String
+  generated_resume_id   String?
+  application_status    ApplicationStatus  @default(draft)
+  application_method    ApplicationMethod  @default(manual)
+  submitted_at          DateTime?
+  notes                 String?
+  confirmation_number   String?
+  confirmation_snapshot Json?
+  created_at            DateTime           @default(now())
+  updated_at            DateTime           @updatedAt
+  user                  User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_listing           JobListing         @relation(fields: [job_listing_id], references: [id], onDelete: Cascade)
+  generated_resume      GeneratedResume?   @relation(fields: [generated_resume_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([user_id, application_status])
+}
+
+model ApplicationDraft {
+  id                 String      @id @default(cuid())
+  user_id            String
+  job_listing_id     String
+  missing_fields     String[] @default([])
+  required_questions Json        @default("[]")
+  user_answers       Json        @default("{}")
+  status             DraftStatus @default(pending_user_input)
+  reason             String?
+  created_at         DateTime    @default(now())
+  updated_at         DateTime    @updatedAt
+  user               User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  job_listing        JobListing  @relation(fields: [job_listing_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([job_listing_id])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  user_id     String?
+  action      String
+  entity_type String
+  entity_id   String?
+  metadata    Json     @default("{}")
+  created_at  DateTime @default(now())
+  user        User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([action])
+  @@index([created_at])
+}

@@ -1,0 +1,126 @@
+# CareerPilot Resume and Application Automation
+
+CareerPilot is a full-stack Next.js MVP for private career profiles, tailored ATS-friendly resume generation, compliant job discovery, user-approved application preparation, draft handling, and master-admin oversight.
+
+The app is intentionally conservative about job application automation. It does not bypass CAPTCHA, login security, two-factor authentication, anti-bot controls, website restrictions, or platform terms. Where official APIs are unavailable, it prepares a manual/browser-assist workflow and always requires user approval before a submission is marked submitted.
+
+## Stack
+
+- Next.js App Router, React, TypeScript
+- Tailwind CSS
+- PostgreSQL with Prisma
+- JWT session cookie auth with role-based access control
+- Deterministic ATS/resume fallback logic with extension points for OpenAI and compliant search APIs
+- Node built-in unit tests for access-control guarantees
+
+## Quick Start
+
+1. Install dependencies:
+
+   ```bash
+   pnpm install
+   ```
+
+2. Copy environment variables:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Start PostgreSQL, or use the included compose file:
+
+   ```bash
+   docker compose up -d
+   ```
+
+4. Run migrations and seed users:
+
+   ```bash
+   pnpm prisma:migrate
+   pnpm seed
+   ```
+
+5. Start the app:
+
+   ```bash
+   pnpm dev
+   ```
+
+If you are running inside Codex Desktop on macOS and see a Next.js SWC signing error, put the standalone workspace Node before the app-bundled Node:
+
+```bash
+PATH=/Users/sidsmac/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/sidsmac/.local/share/pnpm/bin:$PATH pnpm dev
+```
+
+This workspace includes `@next/swc-wasm-nodejs` so Next can use the wasm compiler fallback when native SWC loading is blocked.
+
+## Seeded Accounts
+
+- Master Admin: `master@example.com` / `MasterAdmin123!`
+- Example User: `user@example.com` / `ExampleUser123!`
+
+Change these credentials before using the app outside local development.
+
+## Important Integration Notes
+
+- Job search currently uses a compliant provider abstraction. If no official/search API key is configured, it returns clearly marked sample jobs so the flow can be tested without scraping.
+- Resume generation uses deterministic matching by default. Connect `OPENAI_API_KEY` in `src/lib/resume.ts` to call an LLM and keep the same truthfulness constraints.
+- Browser-assist is represented as a workflow and API state machine. Connect browser automation only where allowed, and pause for user login, CAPTCHA, 2FA, unknown fields, and final confirmation.
+- The submit endpoint requires explicit confirmation and does not perform unauthorized third-party submissions.
+
+## Core Flows
+
+- Public landing, login, signup, privacy, and terms pages
+- Multi-section profile setup and editing
+- Job search, results selection, and selected-jobs confirmation
+- Per-job tailored resume generation with ATS scoring and keyword gaps
+- Application preparation, missing-field drafts, and final review
+- Applied jobs dashboard with filters and status actions
+- Master admin dashboards for users, applications, resumes, logs, and analytics
+
+## Tests
+
+```bash
+pnpm test
+```
+
+The included test focuses on the most important safety boundary: regular users can only read or mutate their own data, while master admins can access admin views.
+
+## GitHub And Vercel Deployment
+
+Before publishing, change the seeded credentials in `prisma/seed.ts`, generate a strong `SESSION_SECRET`, and make sure `.env` is not committed. The `.gitignore` already excludes local environment files.
+
+### Put The Project On GitHub
+
+From this app directory:
+
+```bash
+git init
+git add .
+git commit -m "Initial CareerPilot app"
+git branch -M main
+git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+git push -u origin main
+```
+
+Use a private repository until real user data handling, production credentials, and admin access are fully reviewed.
+
+### Deploy On Vercel
+
+1. Import the GitHub repository into Vercel as a Next.js project.
+2. Add a production PostgreSQL database and set `DATABASE_URL` in Vercel environment variables.
+3. Add `SESSION_SECRET` with at least 32 characters.
+4. Set `APP_URL` to the production URL, for example `https://your-domain.com`.
+5. Add optional integration keys only if you are using them: `OPENAI_API_KEY`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, and `GOOGLE_CUSTOM_SEARCH_CX`.
+6. Deploy with the default build command, `pnpm build`.
+7. Run production migrations against the production database:
+
+   ```bash
+   pnpm prisma:migrate:deploy
+   ```
+
+Vercel will run on Linux, so the local macOS SWC signing workaround from the Quick Start section should not be needed there.
+
+### Use Your Domain
+
+After the Vercel deployment is live, add your domain in the Vercel project domain settings. Then update your DNS records where the domain is registered. For an apex/root domain, use Vercel's recommended `A` record. For `www` or another subdomain, use the recommended `CNAME`. After DNS is verified, update `APP_URL` to the final domain and redeploy.

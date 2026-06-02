@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { AtsMeter } from "@/components/ats-meter";
+import { ClientActionButton } from "@/components/client-action-button";
+import { EmptyState } from "@/components/empty-state";
+import { StatusBadge } from "@/components/status-badge";
+import { prisma } from "@/lib/prisma";
+import { requirePageUser } from "@/lib/page-auth";
+
+export default async function SelectedJobsPage() {
+  const user = await requirePageUser();
+  const jobs = await prisma.jobListing.findMany({
+    where: { user_id: user.id, status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] } },
+    orderBy: { updated_at: "desc" },
+    include: { generated_resumes: { orderBy: { created_at: "desc" }, take: 1 }, applications: { orderBy: { created_at: "desc" }, take: 1 } }
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-ink">Selected Jobs</h1>
+        <p className="mt-1 text-sm text-slate-600">Generate a tailored resume, then prepare the application for review or draft handling.</p>
+      </div>
+      {jobs.length ? (
+        <div className="space-y-3">
+          {jobs.map((job) => (
+            <article key={job.id} className="rounded-lg border border-line bg-white p-4 shadow-sm">
+              <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div>
+                  <Link href={`/jobs/${job.id}`} className="font-semibold text-ink hover:text-brand">
+                    {job.job_title}
+                  </Link>
+                  <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <StatusBadge value={job.status} />
+                    <StatusBadge value={job.application_method} />
+                    <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
+                      Resume {job.generated_resumes.length ? "ready" : "needed"}
+                    </span>
+                  </div>
+                </div>
+                <AtsMeter score={job.estimated_match_score} />
+              </div>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label="Generate Resume" />
+                <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Application" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <EmptyState title="No selected jobs">
+          <Link href="/jobs/search" className="font-semibold text-brand">
+            Search jobs
+          </Link>
+        </EmptyState>
+      )}
+    </div>
+  );
+}

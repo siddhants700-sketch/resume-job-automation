@@ -1,0 +1,163 @@
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, FileText, Lock, Radar, ShieldCheck, Sparkles } from "lucide-react";
+import { CareerOrbitScene } from "@/components/career-orbit-scene";
+
+const productMoments = [
+  {
+    label: "Profile",
+    title: "Your career record, kept private.",
+    body: "Save the facts that matter: experience, achievements, work authorization, reusable answers, and role targets.",
+    icon: Lock
+  },
+  {
+    label: "Match",
+    title: "Every resume responds to the role.",
+    body: "ATS estimates, keyword coverage, and transparent skill gaps are generated from truthful profile data only.",
+    icon: Radar
+  },
+  {
+    label: "Apply",
+    title: "Automation pauses where it should.",
+    body: "Drafts capture missing fields, unsupported portals, login needs, and final human approval before submission.",
+    icon: ShieldCheck
+  }
+];
+
+const metrics = [
+  ["90%+", "target match when truthfully possible"],
+  ["0", "unapproved submissions"],
+  ["2", "strict user roles"],
+  ["100%", "user-scoped records"]
+];
+
+export default function LandingPage() {
+  return (
+    <main className="min-h-screen overflow-hidden bg-[#f8faf7] text-ink">
+      <section className="relative min-h-[184vh] bg-[linear-gradient(180deg,#f8faf7_0%,#eef4ef_58%,#101716_100%)]">
+        <div className="sticky top-0 h-screen overflow-hidden">
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(248,250,247,0.98)_0%,rgba(248,250,247,0.78)_38%,rgba(248,250,247,0.18)_100%)]" />
+          <div className="absolute inset-0 opacity-[0.18] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:48px_48px]" />
+          <CareerOrbitScene />
+
+          <nav className="absolute left-0 right-0 top-0 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
+            <Link href="/" className="text-sm font-semibold tracking-[0.16em] text-ink">
+              CAREERPILOT
+            </Link>
+            <div className="flex items-center gap-2 rounded-full border border-white/60 bg-white/72 p-1 shadow-soft backdrop-blur-xl">
+              <Link href="/login" className="rounded-full px-4 py-2 text-sm font-semibold text-ink hover:bg-white">
+                Login
+              </Link>
+              <Link href="/signup" className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black">
+                Signup
+              </Link>
+            </div>
+          </nav>
+
+          <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-center px-5 pb-44 pt-28 sm:px-8 sm:pb-20 lg:px-10">
+            <div className="max-w-3xl">
+              <p className="inline-flex items-center gap-2 rounded-full border border-ink/10 bg-white/64 px-4 py-2 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl">
+                <Sparkles aria-hidden="true" className="h-4 w-4 text-mint" />
+                Truthful resumes. Human-approved applications.
+              </p>
+              <h1 className="mt-6 max-w-4xl text-6xl font-semibold leading-[0.9] tracking-normal text-ink sm:text-7xl lg:text-9xl">
+                CareerPilot
+              </h1>
+              <p className="mt-7 max-w-2xl text-xl leading-8 text-[#3b4846] sm:text-2xl sm:leading-9">
+                A private career command center that turns your profile into tailored resumes, ranked jobs, draft-safe applications, and review-ready submissions.
+              </p>
+              <div className="mt-9 flex flex-wrap gap-3">
+                <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white shadow-soft hover:bg-black">
+                  Start building <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                </Link>
+                <Link href="/login" className="rounded-full border border-ink/12 bg-white/70 px-6 py-3 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl hover:bg-white">
+                  Sign in
+                </Link>
+              </div>
+            </div>
+
+            <div className="absolute bottom-4 left-5 right-5 z-10 mx-auto grid max-w-7xl grid-cols-2 gap-2 sm:bottom-5 sm:grid-cols-4 sm:px-3 lg:px-5">
+              {metrics.map(([value, label]) => (
+                <div key={label} className="min-h-[78px] rounded-lg border border-white/54 bg-white/72 px-3 py-3 shadow-sm backdrop-blur-xl sm:px-4">
+                  <p className="text-xl font-semibold text-ink sm:text-2xl">{value}</p>
+                  <p className="mt-1 text-[10px] font-semibold uppercase leading-4 tracking-[0.14em] text-[#60706c] sm:text-xs">{label}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-20 mx-auto grid max-w-7xl gap-4 px-5 pb-20 sm:px-8 lg:grid-cols-3 lg:px-10">
+          {productMoments.map((moment) => {
+            const Icon = moment.icon;
+            return (
+              <article key={moment.label} className="rounded-lg border border-white/12 bg-[#101716] p-6 text-white shadow-soft">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#a7f5dc]">{moment.label}</span>
+                  <Icon aria-hidden="true" className="h-5 w-5 text-[#a7f5dc]" />
+                </div>
+                <h2 className="mt-8 text-2xl font-semibold tracking-normal">{moment.title}</h2>
+                <p className="mt-4 text-sm leading-6 text-white/72">{moment.body}</p>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="bg-[#101716] px-5 py-20 text-white sm:px-8 lg:px-10">
+        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.88fr_1.12fr] lg:items-start">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#a7f5dc]">Built for serious workflows</p>
+            <h2 className="mt-5 text-4xl font-semibold leading-[0.98] tracking-normal sm:text-5xl lg:text-7xl">
+              From job search to final review, every step has a checkpoint.
+            </h2>
+          </div>
+          <div className="grid gap-3">
+            {[
+              ["Private profile", "Every user-specific query is scoped by user_id. Regular users never see another user record."],
+              ["Resume engine", "Keyword matching, ATS score reasoning, missing gaps, and PDF export without inventing experience."],
+              ["Application drafts", "Missing fields, unknown questions, login needs, and unsupported portals are saved instead of forced."],
+              ["Master admin", "User management, applications, resumes, drafts, logs, and analytics stay behind master_admin access."]
+            ].map(([title, body]) => (
+              <div key={title} className="grid gap-4 border-t border-white/12 py-6 sm:grid-cols-[0.36fr_1fr]">
+                <h3 className="text-lg font-semibold">{title}</h3>
+                <p className="text-base leading-7 text-white/66">{body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f8faf7] px-5 py-20 sm:px-8 lg:px-10">
+        <div className="mx-auto max-w-7xl">
+          <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand">Compliance first</p>
+              <h2 className="mt-4 max-w-4xl text-4xl font-semibold leading-none tracking-normal text-ink sm:text-5xl lg:text-7xl">
+                It assists. It does not pretend to be you.
+              </h2>
+            </div>
+            <Link href="/signup" className="inline-flex w-fit items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white hover:bg-black">
+              Create your profile <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+          </div>
+          <div className="mt-12 grid gap-4 md:grid-cols-3">
+            {[
+              { icon: CheckCircle2, title: "Approval gate", text: "A confirmation checkbox is required before submission is recorded." },
+              { icon: FileText, title: "Truthful content", text: "The resume engine reorders and rewrites only facts already present in the profile." },
+              { icon: ShieldCheck, title: "Portal respect", text: "No CAPTCHA, login, 2FA, anti-bot, or terms bypassing is built into the workflow." }
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <article key={item.title} className="rounded-lg border border-line bg-white p-6 shadow-sm">
+                  <Icon aria-hidden="true" className="h-6 w-6 text-brand" />
+                  <h3 className="mt-8 text-xl font-semibold text-ink">{item.title}</h3>
+                  <p className="mt-3 text-sm leading-6 text-slate-600">{item.text}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}

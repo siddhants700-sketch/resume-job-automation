@@ -1,0 +1,120 @@
+import { type ApplicationMethod } from "@prisma/client";
+import { applicationSupportMessage, detectApplicationMethod, findMissingApplicationFields } from "@/lib/application";
+import { getProfileBundle } from "@/lib/profile";
+import { prisma } from "@/lib/prisma";
+
+export type AutopilotRules = {
+  enabled: boolean;
+  maxJobsPerRun: number;
+  minAtsScore: number;
+  allowEasyApply: boolean;
+  allowCompanyPortals: boolean;
+  allowGreenhouseLever: boolean;
+  allowWorkday: boolean;
+  wakeForUnknownQuestions: boolean;
+  wakeForLegalAttestations: boolean;
+  wakeForLoginOrCaptcha: boolean;
+  batchAuthorizationText?: string;
+};
+
+export const defaultAutopilotRules: AutopilotRules = {
+  enabled: false,
+  maxJobsPerRun: 25,
+  minAtsScore: 75,
+  allowEasyApply: true,
+  allowCompanyPortals: true,
+  allowGreenhouseLever: true,
+  allowWorkday: false,
+  wakeForUnknownQuestions: true,
+  wakeForLegalAttestations: true,
+  wakeForLoginOrCaptcha: true,
+  batchAuthorizationText: ""
+};
+
+type StoredReusableAnswers = {
+  autopilot?: Partial<AutopilotRules>;
+};
+
+function storedRules(value: unknown): AutopilotRules {
+  const reusable = typeof value === "object" && value ? (value as StoredReusableAnswers) : {};
+  return { ...defaultAutopilotRules, ...(reusable.autopilot ?? {}) };
+}
+
+function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
+  if (method === "easy_apply") return rules.allowEasyApply;
+  if (method === "greenhouse" || method === "lever") return rules.allowGreenhouseLever;
+  if (method === "workday") return rules.allowWorkday;
+  if (method === "company_portal" || method === "manual") return rules.allowCompanyPortals;
+  return false;
+}
+
+function portalCautions(method: ApplicationMethod) {
+  if (method === "workday") return ["Workday often needs account creation, login, and custom employer questions."];
+  if (method === "easy_apply") return ["LinkedIn/Indeed may require a logged-in browser session, CAPTCHA, or final portal confirmation."];
+  if (method === "manual") return ["Manual/company pages may vary; the runner should stop on unknown questions."];
+  return [];
+}
+
+export async function getAutopilotPlan(userId: string) {
+  const [profile, jobs] = await Promise.all([
+    getProfileBundle(userId),
+    prisma.jobListing.findMany({
+      where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] } },
+      orderBy: [{ estimated_match_score: "desc" }, { updated_at: "desc" }],
+      include: {
+        generated_resumes: { orderBy: { created_at: "desc" }, take: 1 },
+        applications: { orderBy: { created_at: "desc" }, take: 1 }
+      }
+    })
+  ]);
+
+  const rules = storedRules(profile?.profile?.reusable_answers);
+  const items = jobs.map((job) => {
+    const method = job.application_method || detectApplicationMethod(job.source, job.job_url);
+    const latestResume = job.generated_resumes[0];
+    const missingFields = profile ? findMissingApplicationFields(profile, method) : ["profile"];
+    const blockers = [
+      ...missingFields.map((field) => `Missing saved answer: ${field.replace(/_/g, " ")}`),
+      ...(latestResume ? [] : ["Tailored resume not generated yet"]),
+      ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
+      ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`])
+    ];
+    const cautions = portalCautions(method);
+    const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
+
+    return {
+      id: job.id,
+      title: job.job_title,
+      company: job.company_name,
+      location: job.location,
+      method,
+      score: job.estimated_match_score,
+      resumeId: latestResume?.id ?? null,
+      applicationId: job.applications[0]?.id ?? null,
+      status,
+      blockers,
+      cautions,
+      supportMessage: applicationSupportMessage(method),
+      url: job.job_url
+    };
+  });
+
+  const cappedItems = items.slice(0, rules.maxJobsPerRun);
+  return {
+    rules,
+    totals: {
+      selected: jobs.length,
+      inRunLimit: cappedItems.length,
+      ready: cappedItems.filter((item) => item.status === "ready_for_overnight").length,
+      attemptable: cappedItems.filter((item) => item.status === "attempt_with_pause_rules").length,
+      needsSetup: cappedItems.filter((item) => item.status === "needs_setup").length
+    },
+    items: cappedItems
+  };
+}
+
+export function mergeAutopilotRules(existing: unknown, updates: Partial<AutopilotRules>) {
+  const reusable = typeof existing === "object" && existing ? { ...(existing as Record<string, unknown>) } : {};
+  reusable.autopilot = { ...storedRules(existing), ...updates };
+  return reusable;
+}

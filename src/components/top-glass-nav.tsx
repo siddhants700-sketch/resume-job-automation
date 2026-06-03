@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, MessageCircle, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, MessageCircle, Moon, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 
 const userNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/autopilot", label: "Autopilot", icon: Moon },
   { href: "/resume-lab", label: "ATS Resume", icon: Sparkles },
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/jobs/search", label: "Search", icon: Search },

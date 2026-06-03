@@ -77,10 +77,10 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
   } else if (selectedJobs > 0) {
     step = {
       label: "Next",
-      title: "Prepare selected jobs",
-      description: "Generate or review tailored resumes, then move each job to final review.",
-      href: "/jobs/selected",
-      cta: "Continue selected jobs"
+      title: "Prepare an overnight run",
+      description: "Selected jobs are ready to classify for Autopilot, resumes, and exception handling.",
+      href: "/autopilot",
+      cta: "Open Autopilot"
     };
   } else if (foundJobs > 0) {
     step = {

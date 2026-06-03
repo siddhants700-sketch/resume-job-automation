@@ -1,0 +1,116 @@
+import Link from "next/link";
+import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
+import { AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
+import { getAutopilotPlan } from "@/lib/autopilot";
+import { requirePageUser } from "@/lib/page-auth";
+
+function statusTone(status: string) {
+  if (status === "ready_for_overnight") return "border-emerald-200 bg-emerald-50 text-emerald-800";
+  if (status === "attempt_with_pause_rules") return "border-amber-200 bg-amber-50 text-amber-800";
+  return "border-rose-200 bg-rose-50 text-rose-800";
+}
+
+function StatusIcon({ status }: { status: string }) {
+  if (status === "ready_for_overnight") return <CheckCircle2 aria-hidden="true" className="h-4 w-4" />;
+  if (status === "attempt_with_pause_rules") return <PauseCircle aria-hidden="true" className="h-4 w-4" />;
+  return <AlertTriangle aria-hidden="true" className="h-4 w-4" />;
+}
+
+export default async function AutopilotPage() {
+  const user = await requirePageUser();
+  const plan = await getAutopilotPlan(user.id);
+
+  return (
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-lg border border-white/60 bg-[#111b18] text-white shadow-sm">
+        <div className="grid gap-6 p-5 lg:grid-cols-[1.1fr_0.9fr] lg:p-7">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">
+              <Moon aria-hidden="true" className="h-4 w-4" />
+              Sleep mode
+            </div>
+            <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply while the user sleeps, wake only for exceptions.</h1>
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-white/72">
+              Autopilot is designed for one batch confirmation. It can attempt jobs that match the saved rules and answers, then stop for unknown questions, legal attestations, login, OTP, CAPTCHA, or blocked portals.
+            </p>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+              <p className="text-2xl font-semibold">{plan.totals.ready}</p>
+              <p className="mt-1 text-xs text-white/68">Ready</p>
+            </div>
+            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+              <p className="text-2xl font-semibold">{plan.totals.attemptable}</p>
+              <p className="mt-1 text-xs text-white/68">Attemptable</p>
+            </div>
+            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+              <p className="text-2xl font-semibold">{plan.totals.needsSetup}</p>
+              <p className="mt-1 text-xs text-white/68">Needs setup</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-[0.92fr_1.08fr]">
+        <div className="space-y-5">
+          <AutopilotSettingsForm rules={plan.rules} />
+          <AutopilotAuthorizeForm defaultAuthorization={plan.rules.batchAuthorizationText} />
+        </div>
+
+        <section className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-semibold text-ink">Tonight's Queue</h2>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                Selected jobs are capped at {plan.rules.maxJobsPerRun} per run and filtered at {plan.rules.minAtsScore}% ATS minimum.
+              </p>
+            </div>
+            <Link href="/jobs/selected" className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
+              Selected jobs
+            </Link>
+          </div>
+
+          {plan.items.length ? (
+            <div className="mt-5 space-y-3">
+              {plan.items.map((item) => (
+                <article key={item.id} className="rounded-lg border border-line bg-white p-4">
+                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                    <div>
+                      <Link href={`/jobs/${item.id}`} className="font-semibold text-ink hover:text-brand">
+                        {item.title}
+                      </Link>
+                      <p className="text-sm text-slate-600">{item.company} - {item.location ?? "Location not listed"}</p>
+                      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                        <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.method.replace(/_/g, " ")}</span>
+                        <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.score}% ATS</span>
+                      </div>
+                    </div>
+                    <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
+                      <StatusIcon status={item.status} />
+                      {item.status.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  {item.blockers.length ? (
+                    <ul className="mt-3 space-y-1 text-sm text-rose-700">
+                      {item.blockers.map((blocker) => <li key={blocker}>- {blocker}</li>)}
+                    </ul>
+                  ) : null}
+                  {item.cautions.length ? (
+                    <ul className="mt-3 space-y-1 text-sm text-amber-700">
+                      {item.cautions.map((caution) => <li key={caution}>- {caution}</li>)}
+                    </ul>
+                  ) : null}
+                  <p className="mt-3 text-xs leading-5 text-slate-500">{item.supportMessage}</p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-5 rounded-lg border border-dashed border-line bg-field p-5 text-sm text-slate-600">
+              Select jobs first, then Autopilot can classify what it can attempt overnight.
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

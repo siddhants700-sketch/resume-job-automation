@@ -41,13 +41,13 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Low-intervention rules</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Sleep Mode</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Use these rules to decide what CareerPilot can attempt without waking the user.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Use these rules to decide what a connected browser runner can attempt without waking the user.</p>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
         <label className="flex items-center gap-2 rounded-md border border-line bg-field px-3 py-2 text-sm font-semibold text-slate-700">
           <input name="enabled" type="checkbox" defaultChecked={rules.enabled} className="h-4 w-4 rounded border-line text-brand" />
-          Enable Autopilot planning
+          Enable Autopilot runner planning
         </label>
         <label className="block">
           <span className="text-sm font-semibold text-slate-700">Max jobs per overnight run</span>
@@ -131,7 +131,7 @@ export function AutopilotAuthorizeForm({ defaultAuthorization }: { defaultAuthor
     <form onSubmit={authorize} className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
       <h2 className="text-xl font-semibold text-ink">Authorize Overnight Batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
-        This creates an auditable batch authorization. A connected browser runner can attempt eligible jobs and must stop for the exception rules above.
+        This creates an auditable batch authorization. A connected browser runner can attempt eligible jobs and must capture external portal evidence before anything is recorded as applied.
       </p>
       <textarea name="authorization" rows={4} defaultValue={defaultAuthorization ?? ""} required className="focus-ring mt-4 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
       <div className="mt-4 flex flex-wrap items-center gap-3">

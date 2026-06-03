@@ -36,7 +36,7 @@ export function TopGlassNav({ role }: { role: string }) {
   const nav = role === "master_admin" ? [...userNav, ...adminNav] : userNav;
 
   return (
-    <nav className="no-scrollbar flex gap-2 overflow-x-auto py-2">
+    <nav className="no-scrollbar flex h-12 items-center gap-2 overflow-x-auto">
       {nav.map((item) => {
         const Icon = item.icon;
         const active = isActive(pathname, item.href);
@@ -44,7 +44,7 @@ export function TopGlassNav({ role }: { role: string }) {
           <Link
             key={item.href}
             href={item.href}
-            className={`focus-ring inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold transition sm:text-sm ${
+            className={`focus-ring inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-semibold transition sm:text-sm ${
               active
                 ? "border-[#13231f] bg-[#13231f] text-white shadow-lg shadow-emerald-950/18"
                 : "border-white/55 bg-white/58 text-slate-700 shadow-sm shadow-slate-900/5 hover:border-[#2f7669]/30 hover:bg-white/82 hover:text-ink"

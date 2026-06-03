@@ -13,7 +13,6 @@
 }
 
 html {
-  scroll-behavior: smooth;
   text-rendering: geometricPrecision;
 }
 
@@ -61,6 +60,15 @@ select {
   transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px);
   transform-style: preserve-3d;
   will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-scroll-card-one,
+  .hero-scroll-card-two,
+  .hero-scroll-card-three {
+    animation: none !important;
+    will-change: auto;
+  }
 }
 
 @supports (animation-timeline: scroll()) {

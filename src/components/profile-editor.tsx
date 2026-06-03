@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { FileUp, Sparkles } from "lucide-react";
 
 type ProfileBundle = {
   user: { full_name: string; email: string };
@@ -12,6 +13,44 @@ type ProfileBundle = {
   projects: any[];
   certifications: any[];
 };
+
+type ImportedSuggestion = {
+  profile?: Record<string, any>;
+  skills?: string[];
+  workExperience?: any[];
+  education?: any[];
+  certifications?: any[];
+  warnings?: string[];
+  rawTextPreview?: string;
+};
+
+type DraftProfile = Record<string, string | boolean>;
+
+const fieldConfigs = [
+  { name: "full_name", label: "Full name", placeholder: "Siddhant Singh", help: "Your resume header name." },
+  { name: "phone", label: "Phone", placeholder: "+1 312 555 0199", type: "tel", pattern: "[+()0-9 .-]{7,24}", help: "Use a real phone number with country code if possible." },
+  { name: "location", label: "Location", placeholder: "Chicago, IL", help: "City, state/country you want shown on applications." },
+  { name: "profession", label: "Current profession", placeholder: "Information Security / IT Audit", help: "Broad field or function." },
+  { name: "current_title", label: "Current title", placeholder: "Senior IT Risk Consultant", help: "Your current or most recent job title." },
+  { name: "desired_title", label: "Target title", placeholder: "IT Audit Manager", help: "The title you want the resume to target." },
+  { name: "linkedin_url", label: "LinkedIn", placeholder: "https://www.linkedin.com/in/your-name", type: "url", help: "Paste the full LinkedIn profile link. Random text will be rejected." },
+  { name: "portfolio_url", label: "Portfolio", placeholder: "https://yourportfolio.com", type: "url", help: "Optional website, portfolio, or personal page." },
+  { name: "github_url", label: "GitHub", placeholder: "https://github.com/username", type: "url", help: "Optional GitHub profile link." },
+  { name: "work_authorization", label: "Work authorization", placeholder: "Authorized to work in the US", help: "Example: US citizen, Green Card, H-1B, OPT, etc." },
+  { name: "visa_status", label: "Visa status", placeholder: "No sponsorship needed", help: "Mention sponsorship needs if applicable." },
+  { name: "notice_period", label: "Notice period", placeholder: "2 weeks / Immediately available", help: "How soon you can start." },
+  { name: "expected_salary", label: "Expected salary", placeholder: "$120,000 base / Open", help: "Optional compensation expectation." },
+  { name: "remote_preference", label: "Remote preference", placeholder: "Remote, hybrid, or onsite", help: "Your preferred working model." },
+  { name: "resume_style", label: "Resume style", placeholder: "ATS-focused, concise, leadership-heavy", help: "Tell the AI the tone/layout to prefer. Example: ATS-focused one-page, executive, technical, or consulting style." }
+];
+
+const textareaConfigs = [
+  { name: "summary", label: "Career summary", placeholder: "3-5 lines about your background, domain strengths, years of experience, and the work you want next." },
+  { name: "preferred_locations", label: "Preferred locations", placeholder: "Chicago, IL\nRemote\nNew York, NY" },
+  { name: "target_industries", label: "Target industries", placeholder: "Financial services\nTechnology\nConsulting" },
+  { name: "target_company_types", label: "Target company types", placeholder: "Big 4\nFortune 500\nNon-profit\nStartups" },
+  { name: "top_achievements", label: "Top achievements", placeholder: "Led SOX control testing for 40+ applications\nReduced manual audit prep by 30%\nBuilt Power BI dashboard for leadership reporting" }
+];
 
 function listValue(value?: string[]) {
   return Array.isArray(value) ? value.join("\n") : "";
@@ -24,10 +63,57 @@ function toList(form: FormData, key: string) {
     .filter(Boolean);
 }
 
+function valueOf(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+function initialDraft(bundle: ProfileBundle): DraftProfile {
+  const profile = bundle.profile ?? {};
+  return {
+    full_name: bundle.user.full_name,
+    phone: valueOf(profile.phone),
+    location: valueOf(profile.location),
+    profession: valueOf(profile.profession),
+    years_of_experience: valueOf(profile.years_of_experience ?? 0),
+    current_title: valueOf(profile.current_title),
+    desired_title: valueOf(profile.desired_title),
+    summary: valueOf(profile.summary),
+    linkedin_url: valueOf(profile.linkedin_url),
+    portfolio_url: valueOf(profile.portfolio_url),
+    github_url: valueOf(profile.github_url),
+    work_authorization: valueOf(profile.work_authorization),
+    visa_status: valueOf(profile.visa_status),
+    notice_period: valueOf(profile.notice_period),
+    expected_salary: valueOf(profile.expected_salary),
+    remote_preference: valueOf(profile.remote_preference),
+    resume_style: valueOf(profile.resume_style),
+    preferred_locations: listValue(profile.preferred_locations),
+    target_industries: listValue(profile.target_industries),
+    target_company_types: listValue(profile.target_company_types),
+    top_achievements: listValue(profile.top_achievements),
+    open_to_relocation: Boolean(profile.open_to_relocation)
+  };
+}
+
+function responseMessage(data: unknown, fallback: string) {
+  if (typeof data === "object" && data) {
+    const body = data as { details?: unknown; error?: unknown };
+    if (typeof body.details === "string") return body.details;
+    if (typeof body.error === "string") return body.error;
+  }
+  return fallback;
+}
+
 export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
-  const profile = bundle.profile ?? {};
+  const [draft, setDraft] = useState<DraftProfile>(() => initialDraft(bundle));
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<ImportedSuggestion | null>(null);
+
+  function setDraftValue(name: string, value: string | boolean) {
+    setDraft((current) => ({ ...current, [name]: value }));
+  }
 
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,75 +148,161 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-    setMessage(response.ok ? "Profile saved" : "Profile save failed");
+    const data = await response.json().catch(() => ({}));
+    setMessage(response.ok ? "Profile saved" : responseMessage(data, "Profile save failed"));
     router.refresh();
   }
 
-  async function addQuick(endpoint: string, payload: unknown, form: HTMLFormElement) {
+  async function importResume(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    setImporting(true);
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const response = await fetch("/api/profile/import-resume", { method: "POST", body: formData });
+    const data = await response.json().catch(() => ({}));
+    setImporting(false);
+    if (!response.ok) {
+      setMessage(responseMessage(data, "Resume import failed"));
+      return;
+    }
+
+    const importedData = data.imported as ImportedSuggestion;
+    setImported(importedData);
+    setDraft((current) => {
+      const next = { ...current };
+      Object.entries(importedData.profile ?? {}).forEach(([key, value]) => {
+        if (value === undefined || value === null || value === "") return;
+        if (Array.isArray(value)) next[key] = value.join("\n");
+        else next[key] = String(value);
+      });
+      return next;
+    });
+    setMessage("Imported what I could read. Review the prefilled fields, then save.");
+  }
+
+  async function addQuick(endpoint: string, payload: unknown, form?: HTMLFormElement) {
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
-    setMessage(response.ok ? "Saved" : "Save failed");
-    if (response.ok) form.reset();
+    const data = await response.json().catch(() => ({}));
+    setMessage(response.ok ? "Saved" : responseMessage(data, "Save failed"));
+    if (response.ok) form?.reset();
+    router.refresh();
+    return response.ok;
+  }
+
+  async function saveImportedSuggestions(kind: "skills" | "education" | "experience" | "certifications") {
+    if (!imported) return;
+    if (kind === "skills") {
+      const skills = imported.skills ?? [];
+      await Promise.all(skills.map((name) => addQuick("/api/profile/skills", { name })));
+      setMessage(`Saved ${skills.length} imported skills`);
+    }
+    if (kind === "education") {
+      const items = imported.education ?? [];
+      await Promise.all(items.map((item) => addQuick("/api/profile/education", item)));
+      setMessage(`Saved ${items.length} imported education item${items.length === 1 ? "" : "s"}`);
+    }
+    if (kind === "experience") {
+      const items = imported.workExperience ?? [];
+      await Promise.all(items.map((item) => addQuick("/api/profile/experience", item)));
+      setMessage(`Saved ${items.length} imported experience item${items.length === 1 ? "" : "s"}`);
+    }
+    if (kind === "certifications") {
+      const items = imported.certifications ?? [];
+      await Promise.all(items.map((item) => addQuick("/api/profile/certifications", item)));
+      setMessage(`Saved ${items.length} imported certification${items.length === 1 ? "" : "s"}`);
+    }
     router.refresh();
   }
 
   return (
     <div className="space-y-6">
+      <form onSubmit={importResume} className="rounded-lg border border-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.14em] text-brand">
+              <Sparkles aria-hidden="true" className="h-4 w-4" />
+              Faster profile setup
+            </p>
+            <h2 className="mt-2 text-xl font-semibold text-ink">Upload a resume to prefill this page</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+              Upload PDF, DOCX, TXT, or RTF. CareerPilot extracts likely contact details, titles, skills, experience, education, and certifications, then lets you review before saving.
+            </p>
+          </div>
+          <div className="grid gap-2 sm:min-w-[360px]">
+            <label className="block">
+              <span className="sr-only">Upload resume file</span>
+              <input name="resume" type="file" accept=".pdf,.docx,.txt,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/rtf" required className="focus-ring w-full rounded-md border border-line bg-field px-3 py-2 text-sm" />
+            </label>
+            <button disabled={importing} className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
+              <FileUp aria-hidden="true" className="h-4 w-4" />
+              {importing ? "Reading resume..." : "Import resume"}
+            </button>
+          </div>
+        </div>
+        {imported?.warnings?.length ? <p className="mt-4 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{imported.warnings.join(" ")}</p> : null}
+      </form>
+
       <form onSubmit={saveProfile} className="rounded-lg border border-line bg-white p-5 shadow-sm">
         <div className="grid gap-4 md:grid-cols-2">
-          {[
-            ["full_name", "Full name", bundle.user.full_name],
-            ["phone", "Phone", profile.phone],
-            ["location", "Location", profile.location],
-            ["profession", "Current profession", profile.profession],
-            ["current_title", "Current title", profile.current_title],
-            ["desired_title", "Target title", profile.desired_title],
-            ["linkedin_url", "LinkedIn", profile.linkedin_url],
-            ["portfolio_url", "Portfolio", profile.portfolio_url],
-            ["github_url", "GitHub", profile.github_url],
-            ["work_authorization", "Work authorization", profile.work_authorization],
-            ["visa_status", "Visa status", profile.visa_status],
-            ["notice_period", "Notice period", profile.notice_period],
-            ["expected_salary", "Expected salary", profile.expected_salary],
-            ["remote_preference", "Remote preference", profile.remote_preference],
-            ["resume_style", "Resume style", profile.resume_style]
-          ].map(([name, label, value]) => (
-            <label key={name} className="block">
-              <span className="text-sm font-semibold text-slate-700">{label}</span>
-              <input name={name} defaultValue={value ?? ""} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+          {fieldConfigs.map((field) => (
+            <label key={field.name} className="block">
+              <span className="text-sm font-semibold text-slate-700">{field.label}</span>
+              <input
+                name={field.name}
+                type={field.type ?? "text"}
+                pattern={field.pattern}
+                placeholder={field.placeholder}
+                title={field.help}
+                value={String(draft[field.name] ?? "")}
+                onChange={(event) => setDraftValue(field.name, event.target.value)}
+                className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2"
+              />
+              <span className="mt-1 block text-xs leading-5 text-slate-500">{field.help}</span>
             </label>
           ))}
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">Years of experience</span>
-            <input name="years_of_experience" type="number" min="0" defaultValue={profile.years_of_experience ?? 0} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+            <input name="years_of_experience" type="number" min="0" max="60" placeholder="6" value={String(draft.years_of_experience ?? "0")} onChange={(event) => setDraftValue("years_of_experience", event.target.value)} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+            <span className="mt-1 block text-xs leading-5 text-slate-500">Used to decide one-page vs two-page resume.</span>
           </label>
           <label className="flex items-center gap-2 pt-7 text-sm font-semibold text-slate-700">
-            <input name="open_to_relocation" type="checkbox" defaultChecked={Boolean(profile.open_to_relocation)} className="h-4 w-4 rounded border-line text-brand" />
+            <input name="open_to_relocation" type="checkbox" checked={Boolean(draft.open_to_relocation)} onChange={(event) => setDraftValue("open_to_relocation", event.target.checked)} className="h-4 w-4 rounded border-line text-brand" />
             Open to relocation
           </label>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {[
-            ["summary", "Career summary", profile.summary],
-            ["preferred_locations", "Preferred locations", listValue(profile.preferred_locations)],
-            ["target_industries", "Target industries", listValue(profile.target_industries)],
-            ["target_company_types", "Target company types", listValue(profile.target_company_types)],
-            ["top_achievements", "Top achievements", listValue(profile.top_achievements)]
-          ].map(([name, label, value]) => (
-            <label key={name} className="block">
-              <span className="text-sm font-semibold text-slate-700">{label}</span>
-              <textarea name={name} defaultValue={value ?? ""} rows={4} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+          {textareaConfigs.map((field) => (
+            <label key={field.name} className="block">
+              <span className="text-sm font-semibold text-slate-700">{field.label}</span>
+              <textarea name={field.name} placeholder={field.placeholder} value={String(draft[field.name] ?? "")} onChange={(event) => setDraftValue(field.name, event.target.value)} rows={4} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+              <span className="mt-1 block text-xs leading-5 text-slate-500">Use one item per line when there are multiple values.</span>
             </label>
           ))}
         </div>
-        <div className="mt-5 flex items-center gap-3">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <button className="focus-ring rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90">Save Profile</button>
-          {message ? <p className="text-sm text-slate-500">{message}</p> : null}
+          {message ? <p className="text-sm text-slate-600">{message}</p> : null}
         </div>
       </form>
+
+      {imported ? (
+        <section className="rounded-lg border border-line bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-semibold text-ink">Extracted suggestions</h2>
+          <p className="mt-1 text-sm text-slate-600">Review before saving. Imported suggestions can be imperfect, especially from scanned PDFs.</p>
+          <div className="mt-4 grid gap-3 lg:grid-cols-4">
+            <SuggestionBlock title="Skills" items={imported.skills ?? []} actionLabel="Save skills" onAction={() => saveImportedSuggestions("skills")} />
+            <SuggestionBlock title="Experience" items={(imported.workExperience ?? []).map((item) => `${item.job_title} at ${item.company_name}`)} actionLabel="Save experience" onAction={() => saveImportedSuggestions("experience")} />
+            <SuggestionBlock title="Education" items={(imported.education ?? []).map((item) => `${item.degree} - ${item.school_name}`)} actionLabel="Save education" onAction={() => saveImportedSuggestions("education")} />
+            <SuggestionBlock title="Certifications" items={(imported.certifications ?? []).map((item) => item.name)} actionLabel="Save certifications" onAction={() => saveImportedSuggestions("certifications")} />
+          </div>
+          {imported.rawTextPreview ? <details className="mt-4 rounded-md border border-line bg-field p-3 text-sm text-slate-600"><summary className="cursor-pointer font-semibold text-ink">Preview extracted text</summary><pre className="mt-3 whitespace-pre-wrap font-sans text-xs leading-5">{imported.rawTextPreview}</pre></details> : null}
+        </section>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <form
@@ -147,9 +319,9 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           }}
         >
           <h2 className="font-semibold text-ink">Skills</h2>
-          <input name="name" placeholder="Skill" required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
-          <input name="category" placeholder="Category" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
-          <input name="proficiency" placeholder="Proficiency" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="name" placeholder="SOX, ITGC, SQL, Power BI" required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
+          <input name="category" placeholder="Category, e.g. Audit, Data, Cloud" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="proficiency" placeholder="Beginner, intermediate, advanced" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
           <button className="focus-ring mt-3 rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white">Add Skill</button>
           <p className="mt-3 text-sm text-slate-500">{bundle.skills.map((skill) => skill.name).join(", ") || "No skills yet"}</p>
         </form>
@@ -173,10 +345,10 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           }}
         >
           <h2 className="font-semibold text-ink">Education</h2>
-          <input name="school_name" placeholder="School" required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
-          <input name="degree" placeholder="Degree" required className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
-          <input name="field_of_study" placeholder="Field of study" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
-          <input name="end_date" placeholder="Graduation year" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="school_name" placeholder="University or college name" required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
+          <input name="degree" placeholder="MBA, MS, BS, BCom, etc." required className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="field_of_study" placeholder="Information Systems, Finance, etc." className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="end_date" placeholder="Graduation year, e.g. 2021" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
           <button className="focus-ring mt-3 rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white">Add Education</button>
           <p className="mt-3 text-sm text-slate-500">{bundle.education.map((item) => item.school_name).join(", ") || "No education yet"}</p>
         </form>
@@ -195,13 +367,30 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           }}
         >
           <h2 className="font-semibold text-ink">Certifications</h2>
-          <input name="name" placeholder="Certification" required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
-          <input name="issuing_organization" placeholder="Issuer" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
-          <input name="credential_url" placeholder="Credential URL" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="name" placeholder="CISA, CISSP, PMP, AWS, etc." required className="focus-ring mt-3 w-full rounded-md border border-line px-3 py-2" />
+          <input name="issuing_organization" placeholder="ISACA, ISC2, PMI, AWS, etc." className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
+          <input name="credential_url" type="url" placeholder="https://credential-link.com" className="focus-ring mt-2 w-full rounded-md border border-line px-3 py-2" />
           <button className="focus-ring mt-3 rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white">Add Certification</button>
           <p className="mt-3 text-sm text-slate-500">{bundle.certifications.map((item) => item.name).join(", ") || "No certifications yet"}</p>
         </form>
       </div>
+    </div>
+  );
+}
+
+function SuggestionBlock({ title, items, actionLabel, onAction }: { title: string; items: string[]; actionLabel: string; onAction: () => void }) {
+  return (
+    <div className="rounded-md border border-line bg-field p-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold text-ink">{title}</h3>
+        <span className="text-xs font-semibold text-slate-500">{items.length}</span>
+      </div>
+      <ul className="mt-3 max-h-36 space-y-1 overflow-auto text-sm text-slate-600">
+        {items.length ? items.slice(0, 12).map((item) => <li key={item}>- {item}</li>) : <li>Nothing confident found</li>}
+      </ul>
+      <button type="button" disabled={!items.length} onClick={onAction} className="focus-ring mt-3 rounded-md bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm disabled:opacity-50">
+        {actionLabel}
+      </button>
     </div>
   );
 }

@@ -122,7 +122,7 @@ function createArc(start: THREE.Vector3, end: THREE.Vector3, color: string) {
   mid.y += 0.25;
   const curve = new THREE.CatmullRomCurve3([start, mid, end]);
   return new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 64, 0.018, 8, false),
+    new THREE.TubeGeometry(curve, 42, 0.018, 6, false),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5 })
   );
 }
@@ -135,10 +135,13 @@ export function CareerOrbitScene() {
     const canvas = canvasRef.current;
     const host = hostRef.current;
     if (!canvas || !host) return;
+    const desktopQuery = window.matchMedia("(min-width: 1024px)");
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!desktopQuery.matches) return;
 
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
     renderer.setClearColor(0x000000, 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     const scene = new THREE.Scene();
@@ -191,9 +194,9 @@ export function CareerOrbitScene() {
     );
 
     const orbit = new THREE.Group();
-    for (let i = 0; i < 28; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(i % 5 === 0 ? 0.045 : 0.026, 16, 16),
+        new THREE.SphereGeometry(i % 5 === 0 ? 0.045 : 0.026, 10, 10),
         new THREE.MeshStandardMaterial({
           color: i % 5 === 0 ? "#70f0c7" : "#dde7e2",
           roughness: 0.34,
@@ -201,7 +204,7 @@ export function CareerOrbitScene() {
           emissiveIntensity: i % 5 === 0 ? 0.2 : 0
         })
       );
-      const angle = (i / 28) * Math.PI * 2;
+      const angle = (i / 20) * Math.PI * 2;
       dot.position.set(Math.cos(angle) * 3.15, Math.sin(angle) * 0.76 - 0.1, Math.sin(angle) * 0.85 - 0.25);
       orbit.add(dot);
     }
@@ -222,6 +225,7 @@ export function CareerOrbitScene() {
 
     let frame = 0;
     let scrollProgress = 0;
+    let active = true;
 
     const resize = () => {
       const rect = host.getBoundingClientRect();
@@ -236,16 +240,13 @@ export function CareerOrbitScene() {
       scrollProgress = Math.min(1, Math.max(0, window.scrollY / Math.max(window.innerHeight * 0.92, 1)));
     };
 
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      updateScroll();
+    const renderFrame = () => {
       const time = performance.now() * 0.001;
       root.rotation.y = -0.62 + scrollProgress * 1.72 + Math.sin(time * 0.32) * 0.04;
       root.rotation.x = -0.2 + scrollProgress * 0.42;
       root.rotation.z = -0.08 + scrollProgress * 0.18;
-      const compact = host.clientWidth < 720;
-      root.position.x = (compact ? 0.55 : 0.95) - scrollProgress * (compact ? 0.32 : 0.72);
-      root.position.y = (compact ? -1.04 : -0.18) + scrollProgress * (compact ? 0.46 : 0.22);
+      root.position.x = 0.95 - scrollProgress * 0.72;
+      root.position.y = -0.18 + scrollProgress * 0.22;
       panels[0].position.z = 0.15 + scrollProgress * 0.48;
       panels[1].position.z = 0.72 - scrollProgress * 0.28;
       panels[2].position.z = -0.08 + scrollProgress * 0.72;
@@ -260,14 +261,29 @@ export function CareerOrbitScene() {
       renderer.render(scene, camera);
     };
 
+    const animate = () => {
+      frame = requestAnimationFrame(animate);
+      if (!active) return;
+      updateScroll();
+      renderFrame();
+    };
+
+    const observer = new IntersectionObserver(([entry]) => {
+      active = Boolean(entry?.isIntersecting);
+    });
+    observer.observe(host);
+
     resize();
-    animate();
+    updateScroll();
+    renderFrame();
+    if (!reducedMotionQuery.matches) animate();
     window.addEventListener("resize", resize);
     window.addEventListener("scroll", updateScroll, { passive: true });
 
     return () => {
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", updateScroll);
+      observer.disconnect();
       cancelAnimationFrame(frame);
       renderer.dispose();
       scene.traverse((object) => {
@@ -282,8 +298,14 @@ export function CareerOrbitScene() {
   }, []);
 
   return (
-    <div ref={hostRef} className="pointer-events-none absolute inset-y-0 right-[-32%] z-[5] w-[132%] opacity-70 sm:right-[-10%] sm:w-[76%] sm:opacity-100">
-      <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
-    </div>
+    <>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-20 top-80 z-[4] overflow-hidden lg:hidden">
+        <img src="/hero-career-dashboard.png" alt="" className="absolute right-[-46%] top-0 w-[118%] max-w-none rotate-[-4deg] opacity-20 saturate-150" />
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-[linear-gradient(180deg,rgba(248,250,247,0)_0%,rgba(248,250,247,0.9)_100%)]" />
+      </div>
+      <div ref={hostRef} className="pointer-events-none absolute inset-y-0 right-[-3%] z-[5] hidden w-[68%] opacity-90 lg:block">
+        <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
+      </div>
+    </>
   );
 }

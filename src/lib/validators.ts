@@ -1,5 +1,35 @@
 import { z } from "zod";
 
+const emptyToNull = (value: unknown) => (typeof value === "string" && value.trim() === "" ? null : value);
+const optionalText = z.preprocess(emptyToNull, z.string().trim().optional().nullable());
+const optionalUrl = z.preprocess(emptyToNull, z.string().trim().url("Enter a full URL starting with https://").optional().nullable());
+const optionalLinkedInUrl = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .url("Enter your full LinkedIn profile URL, for example https://www.linkedin.com/in/your-name")
+    .refine((value) => {
+      const url = new URL(value);
+      return /(^|\.)linkedin\.com$/i.test(url.hostname) && /^\/in\/[^/]+/i.test(url.pathname);
+    }, "Enter a valid LinkedIn profile link like https://www.linkedin.com/in/your-name")
+    .optional()
+    .nullable()
+);
+const optionalGithubUrl = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .url("Enter a full GitHub URL, for example https://github.com/username")
+    .refine((value) => {
+      const url = new URL(value);
+      return /(^|\.)github\.com$/i.test(url.hostname) && url.pathname.length > 1;
+    }, "Enter a valid GitHub profile link like https://github.com/username")
+    .optional()
+    .nullable()
+);
+
 export const signupSchema = z.object({
   email: z.string().email(),
   full_name: z.string().min(2)
@@ -37,26 +67,26 @@ export const resetPasswordSchema = z.object({
 
 export const profileSchema = z.object({
   full_name: z.string().min(2).optional(),
-  phone: z.string().optional().nullable(),
-  location: z.string().optional().nullable(),
-  profession: z.string().optional().nullable(),
+  phone: z.preprocess(emptyToNull, z.string().trim().regex(/^[+()\d\s.-]{7,24}$/, "Enter a valid phone number").optional().nullable()),
+  location: optionalText,
+  profession: optionalText,
   years_of_experience: z.coerce.number().int().min(0).max(60).optional().nullable(),
-  current_title: z.string().optional().nullable(),
-  desired_title: z.string().optional().nullable(),
-  summary: z.string().optional().nullable(),
-  linkedin_url: z.string().optional().nullable(),
-  portfolio_url: z.string().optional().nullable(),
-  github_url: z.string().optional().nullable(),
-  work_authorization: z.string().optional().nullable(),
-  visa_status: z.string().optional().nullable(),
-  notice_period: z.string().optional().nullable(),
-  expected_salary: z.string().optional().nullable(),
+  current_title: optionalText,
+  desired_title: optionalText,
+  summary: optionalText,
+  linkedin_url: optionalLinkedInUrl,
+  portfolio_url: optionalUrl,
+  github_url: optionalGithubUrl,
+  work_authorization: optionalText,
+  visa_status: optionalText,
+  notice_period: optionalText,
+  expected_salary: optionalText,
   preferred_locations: z.array(z.string()).optional(),
-  remote_preference: z.string().optional().nullable(),
+  remote_preference: optionalText,
   target_industries: z.array(z.string()).optional(),
   target_company_types: z.array(z.string()).optional(),
   top_achievements: z.array(z.string()).optional(),
-  resume_style: z.string().optional().nullable(),
+  resume_style: optionalText,
   open_to_relocation: z.boolean().optional()
 });
 
@@ -91,10 +121,10 @@ export const skillSchema = z.object({
 
 export const certificationSchema = z.object({
   name: z.string().min(1),
-  issuing_organization: z.string().optional().nullable(),
-  issue_date: z.string().optional().nullable(),
-  expiry_date: z.string().optional().nullable(),
-  credential_url: z.string().optional().nullable()
+  issuing_organization: optionalText,
+  issue_date: optionalText,
+  expiry_date: optionalText,
+  credential_url: optionalUrl
 });
 
 export const jobSearchSchema = z.object({

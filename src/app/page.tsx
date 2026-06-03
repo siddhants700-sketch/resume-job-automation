@@ -34,10 +34,11 @@ const metrics = [
 
 export default function LandingPage() {
   return (
-    <main className="min-h-screen overflow-hidden bg-[#f8faf7] text-ink">
-      <section className="relative overflow-hidden bg-[linear-gradient(180deg,#fbfdf9_0%,#edf5ef_72%,#dfeadf_100%)]">
-        <div className="absolute inset-0 opacity-[0.13] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
-        <div className="absolute inset-y-0 right-0 hidden w-[58%] bg-[linear-gradient(90deg,rgba(248,250,247,0)_0%,rgba(112,240,199,0.2)_54%,rgba(229,162,59,0.14)_100%)] md:block" />
+    <main className="min-h-screen overflow-hidden bg-[#fffaf2] text-ink">
+      <section className="relative overflow-hidden bg-[linear-gradient(135deg,#fffaf2_0%,#effdf7_43%,#edf7ff_74%,#fff2e2_100%)]">
+        <div className="absolute inset-0 opacity-[0.16] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
+        <div className="absolute inset-x-0 top-0 h-2 bg-[linear-gradient(90deg,#70f0c7_0%,#7bd3ff_38%,#e5a23b_74%,#d96a5b_100%)]" />
+        <div className="absolute inset-y-0 right-0 hidden w-[58%] bg-[linear-gradient(90deg,rgba(255,250,242,0)_0%,rgba(112,240,199,0.22)_42%,rgba(123,211,255,0.2)_70%,rgba(229,162,59,0.14)_100%)] md:block" />
         <div className="relative min-h-[760px] overflow-hidden sm:min-h-[calc(100vh-56px)]">
           <CareerOrbitScene />
           <Hero3DScrollStack />
@@ -58,23 +59,23 @@ export default function LandingPage() {
           </nav>
 
           <div className="relative z-10 mx-auto flex min-h-[760px] max-w-7xl flex-col px-5 pb-8 pt-28 sm:min-h-[calc(100vh-56px)] sm:px-8 sm:pb-10 lg:px-10">
-            <div className="grid flex-1 gap-10 lg:grid-cols-[0.92fr_0.78fr] lg:items-center">
+            <div className="grid flex-1 gap-10 lg:grid-cols-[0.88fr_0.82fr] lg:items-center">
               <div className="max-w-3xl">
-                <p className="inline-flex items-center gap-2 rounded-full border border-ink/10 bg-white/64 px-4 py-2 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl">
+                <p className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/72 px-4 py-2 text-sm font-semibold text-ink shadow-[0_16px_46px_rgba(18,27,26,0.12)] backdrop-blur-xl">
                   <Sparkles aria-hidden="true" className="h-4 w-4 text-mint" />
-                  Truthful resumes. Human-approved applications.
+                  Resume studio with real momentum.
                 </p>
                 <h1 className="mt-6 max-w-4xl text-5xl font-semibold leading-[0.94] tracking-normal text-ink sm:text-7xl lg:text-8xl xl:text-9xl">
                   CareerPilot
                 </h1>
-                <p className="mt-7 max-w-2xl text-lg leading-8 text-[#3b4846] sm:text-2xl sm:leading-9">
+                <p className="mt-7 max-w-2xl text-lg leading-8 text-[#324441] sm:text-2xl sm:leading-9">
                   A private career command center that turns your profile into tailored resumes, ranked jobs, draft-safe applications, and review-ready submissions.
                 </p>
                 <div className="mt-9 flex flex-wrap gap-3">
-                  <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white shadow-soft hover:bg-black">
+                  <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#101716_0%,#12705d_100%)] px-6 py-3 text-sm font-semibold text-white shadow-[0_18px_48px_rgba(18,112,93,0.28)] hover:brightness-105">
                     Start building <ArrowRight aria-hidden="true" className="h-4 w-4" />
                   </Link>
-                  <Link href="/login" className="rounded-full border border-ink/12 bg-white/70 px-6 py-3 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl hover:bg-white">
+                  <Link href="/login" className="rounded-full border border-white/80 bg-white/76 px-6 py-3 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl hover:bg-white">
                     Sign in
                   </Link>
                 </div>
@@ -85,7 +86,7 @@ export default function LandingPage() {
 
             <div className="relative z-10 mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {metrics.map(([value, label]) => (
-                <div key={label} className="min-h-[86px] rounded-lg border border-white/70 bg-white/82 px-3 py-3 shadow-[0_20px_60px_rgba(18,27,26,0.12)] backdrop-blur-xl sm:px-4">
+                <div key={label} className="min-h-[86px] rounded-lg border border-white/76 bg-white/86 px-3 py-3 shadow-[0_20px_60px_rgba(18,27,26,0.14)] backdrop-blur-xl sm:px-4">
                   <p className="text-xl font-semibold text-ink sm:text-2xl">{value}</p>
                   <p className="mt-1 text-[10px] font-semibold uppercase leading-4 tracking-[0.12em] text-[#60706c] sm:text-xs">{label}</p>
                 </div>
@@ -95,13 +96,14 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="relative bg-[#101716] px-5 pb-16 pt-8 text-white sm:px-8 lg:px-10">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[linear-gradient(180deg,rgba(221,230,223,0.24)_0%,rgba(16,23,22,0)_100%)]" />
+      <section className="relative bg-[linear-gradient(180deg,#101716_0%,#0b1110_100%)] px-5 pb-16 pt-8 text-white sm:px-8 lg:px-10">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[linear-gradient(180deg,rgba(112,240,199,0.14)_0%,rgba(16,23,22,0)_100%)]" />
         <div className="relative z-20 mx-auto grid max-w-7xl gap-4 lg:grid-cols-3">
           {productMoments.map((moment) => {
             const Icon = moment.icon;
             return (
-              <article key={moment.label} className="rounded-lg border border-white/16 bg-[linear-gradient(180deg,#15201e_0%,#0b1110_100%)] p-6 text-white shadow-[0_28px_90px_rgba(0,0,0,0.42)] ring-1 ring-white/5 transition-transform duration-300 hover:-translate-y-1">
+              <article key={moment.label} className="rounded-lg border border-white/16 bg-[linear-gradient(180deg,#172522_0%,#0b1110_100%)] p-6 text-white shadow-[0_28px_90px_rgba(0,0,0,0.42)] ring-1 ring-white/5 transition-transform duration-300 hover:-translate-y-1">
+                <div className="mb-5 h-1 w-20 rounded-full bg-[linear-gradient(90deg,#70f0c7,#e5a23b)]" />
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#a7f5dc]">{moment.label}</span>
                   <Icon aria-hidden="true" className="h-5 w-5 text-[#a7f5dc]" />

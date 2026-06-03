@@ -41,7 +41,7 @@ export function ApplicationSubmitPanel({ applicationId, jobUrl }: { applicationI
   return (
     <form onSubmit={submit} className="space-y-3">
       <p className="rounded-md border border-line bg-field px-3 py-2 text-sm leading-6 text-slate-700">
-        Open the employer or LinkedIn portal, complete the application there, then come back and record the external submission here.
+        Open the employer or job portal. If CareerPilot browser-assist is filling the form, give per-job permission before final submit on portals outside approved providers, then record the confirmation evidence here.
       </p>
       <a href={jobUrl} target="_blank" rel="noreferrer" className="focus-ring inline-flex w-full justify-center rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
         Open Application Portal
@@ -50,7 +50,7 @@ export function ApplicationSubmitPanel({ applicationId, jobUrl }: { applicationI
       <textarea name="notes" rows={3} placeholder="Optional notes, e.g. submitted on LinkedIn and saw confirmation screen" className="focus-ring w-full rounded-md border border-line px-3 py-2" />
       <label className="flex items-start gap-2 text-sm text-slate-700">
         <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 h-4 w-4 rounded border-line text-brand" />
-        <span>I confirm I submitted this application on the external portal and want CareerPilot to save and email the record.</span>
+        <span>I confirm this application was submitted on the external portal with my permission, and I want CareerPilot to save and email the record.</span>
       </label>
       <button disabled={!confirmed} className="focus-ring w-full rounded-md bg-brand px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
         Record External Submission

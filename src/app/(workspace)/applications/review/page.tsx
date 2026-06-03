@@ -17,7 +17,7 @@ export default async function ApplicationReviewPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Application Review</h1>
-        <p className="mt-1 text-sm text-slate-600">Open the external portal, submit there, then record the confirmation in CareerPilot.</p>
+        <p className="mt-1 text-sm text-slate-600">Review assisted applications, give per-job permission where required, then record external confirmation evidence in CareerPilot.</p>
       </div>
       {applications.length ? (
         <div className="space-y-4">

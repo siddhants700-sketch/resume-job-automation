@@ -76,9 +76,9 @@ export function findMissingApplicationFields(profile: ApplicationProfile, method
 }
 
 export function applicationSupportMessage(method: ApplicationMethod) {
-  if (method === "manual") return "Manual review required unless a connected browser runner can safely submit the employer page and capture evidence.";
-  if (method === "workday") return "Workday often requires a company-specific profile. Use browser-assist and pause for login, 2FA, CAPTCHA, and unknown fields.";
+  if (method === "manual") return "Manual or unsupported portals require per-job user permission before final submit and must capture confirmation evidence.";
+  if (method === "workday") return "Workday is approved for this deployment. Use browser-assist and pause for login, 2FA, CAPTCHA, legal attestations, and unknown fields.";
   if (method === "easy_apply") return "Use a logged-in compliant browser session and capture the portal confirmation before recording the job as submitted.";
-  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields, use configured fallbacks, submit when allowed, and pause for exceptions.";
-  return "Company portal support depends on the employer site. Submit only when the runner has confirmation evidence or save a draft.";
+  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields, then asks for per-job user permission before final submit unless that portal is separately approved.";
+  return "Company portal support depends on the employer site. Ask for per-job user permission before final submit and record only with confirmation evidence.";
 }

@@ -22,6 +22,8 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       wakeForUnknownQuestions: form.get("wakeForUnknownQuestions") === "on",
       wakeForLegalAttestations: form.get("wakeForLegalAttestations") === "on",
       wakeForLoginOrCaptcha: form.get("wakeForLoginOrCaptcha") === "on",
+      useFallbackForNonSensitiveUnknowns: form.get("useFallbackForNonSensitiveUnknowns") === "on",
+      nonSensitiveFallbackValue: String(form.get("nonSensitiveFallbackValue") ?? "*"),
       batchAuthorizationText: String(form.get("batchAuthorizationText") ?? "")
     };
     const response = await fetch("/api/autopilot/settings", {
@@ -82,6 +84,18 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
             </label>
           ))}
         </div>
+        <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input name="useFallbackForNonSensitiveUnknowns" type="checkbox" defaultChecked={rules.useFallbackForNonSensitiveUnknowns} className="mt-1 h-4 w-4 rounded border-line text-brand" />
+            <span>
+              Use a fallback value for missing non-sensitive fields. Sponsorship, work authorization, name, email, and phone still stop the run.
+            </span>
+          </label>
+          <label className="block max-w-xs">
+            <span className="text-sm font-semibold text-slate-700">Fallback value</span>
+            <input name="nonSensitiveFallbackValue" defaultValue={rules.nonSensitiveFallbackValue || "*"} maxLength={12} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
+          </label>
+        </div>
         <label className="block md:col-span-2">
           <span className="text-sm font-semibold text-slate-700">Reusable batch authorization text</span>
           <textarea name="batchAuthorizationText" rows={3} defaultValue={rules.batchAuthorizationText ?? ""} placeholder="I authorize CareerPilot to attempt eligible applications using my saved resume, profile, and reusable answers, and to stop on unknown/legal/login/CAPTCHA issues." className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
@@ -117,7 +131,7 @@ export function AutopilotAuthorizeForm({ defaultAuthorization }: { defaultAuthor
     <form onSubmit={authorize} className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
       <h2 className="text-xl font-semibold text-ink">Authorize Overnight Batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
-        This creates an auditable batch authorization. The browser runner should attempt eligible jobs and stop only for the exception rules above.
+        This creates an auditable batch authorization. A connected browser runner can attempt eligible jobs and must stop for the exception rules above.
       </p>
       <textarea name="authorization" rows={4} defaultValue={defaultAuthorization ?? ""} required className="focus-ring mt-4 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
       <div className="mt-4 flex flex-wrap items-center gap-3">

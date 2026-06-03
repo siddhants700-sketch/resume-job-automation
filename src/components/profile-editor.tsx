@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Sparkles } from "lucide-react";
+import { ArrowRight, Paperclip, Sparkles } from "lucide-react";
 
 type ProfileBundle = {
   user: { full_name: string; email: string };
@@ -109,6 +110,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
   const [draft, setDraft] = useState<DraftProfile>(() => initialDraft(bundle));
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<ImportedSuggestion | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   function setDraftValue(name: string, value: string | boolean) {
     setDraft((current) => ({ ...current, [name]: value }));
@@ -189,8 +191,10 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       const importedMessage = imported ? await saveImportedRelated(imported) : "";
       setImported(null);
       setMessage(`Profile saved.${importedMessage}`);
+      setProfileSaved(true);
     } catch (error) {
       setMessage(error instanceof Error ? `Profile saved, but imported resume details need review: ${error.message}` : "Profile saved, but imported resume details need review.");
+      setProfileSaved(true);
     }
     router.refresh();
   }
@@ -222,6 +226,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     });
     const relatedCount = (importedData.skills?.length ?? 0) + (importedData.workExperience?.length ?? 0) + (importedData.education?.length ?? 0) + (importedData.certifications?.length ?? 0);
     setMessage(`AI filled the profile fields. Review them, then click Save Profile${relatedCount ? ` to save ${relatedCount} resume details too` : ""}.`);
+    setProfileSaved(false);
   }
 
   async function addQuick(endpoint: string, payload: unknown, form?: HTMLFormElement) {
@@ -239,25 +244,32 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
 
   return (
     <div className="space-y-6">
-      <form onSubmit={importResume} className="rounded-lg border border-line bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
+      <form onSubmit={importResume} className="rounded-lg border border-line bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="min-w-0">
             <p className="inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.14em] text-brand">
               <Sparkles aria-hidden="true" className="h-4 w-4" />
               Faster profile setup
             </p>
             <h2 className="mt-2 text-xl font-semibold text-ink">Upload a resume to prefill this page</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+            <p className="mt-1 max-w-4xl text-sm leading-6 text-slate-600">
               Upload PDF, DOCX, TXT, or RTF. CareerPilot uses AI to read the resume, fill this form, and save resume details after you review and click Save Profile.
             </p>
           </div>
-          <div className="grid gap-2 sm:min-w-[360px]">
-            <label className="block">
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center xl:max-w-[620px]">
+            <label className="focus-within:ring-brand/40 flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-600 focus-within:ring-2">
+              <Paperclip aria-hidden="true" className="h-4 w-4 shrink-0 text-brand" />
               <span className="sr-only">Upload resume file</span>
-              <input name="resume" type="file" accept=".pdf,.docx,.txt,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/rtf" required className="focus-ring w-full rounded-md border border-line bg-field px-3 py-2 text-sm" />
+              <input
+                name="resume"
+                type="file"
+                accept=".pdf,.docx,.txt,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/rtf"
+                required
+                className="w-full min-w-0 text-sm text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-ink"
+              />
             </label>
-            <button disabled={importing} className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
-              <FileUp aria-hidden="true" className="h-4 w-4" />
+            <button disabled={importing} className="focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-ink px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
+              <Sparkles aria-hidden="true" className="h-4 w-4" />
               {importing ? "Reading resume..." : "Import resume"}
             </button>
           </div>
@@ -309,6 +321,12 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button className="focus-ring rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand/90">Save Profile</button>
+          {profileSaved ? (
+            <Link href="/jobs/search" className="focus-ring inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black">
+              Next: Search jobs
+              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+          ) : null}
           {message ? <p className="text-sm text-slate-600">{message}</p> : null}
         </div>
       </form>

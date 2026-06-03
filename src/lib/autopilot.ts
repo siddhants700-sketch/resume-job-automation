@@ -14,6 +14,8 @@ export type AutopilotRules = {
   wakeForUnknownQuestions: boolean;
   wakeForLegalAttestations: boolean;
   wakeForLoginOrCaptcha: boolean;
+  useFallbackForNonSensitiveUnknowns: boolean;
+  nonSensitiveFallbackValue: string;
   batchAuthorizationText?: string;
 };
 
@@ -28,6 +30,8 @@ export const defaultAutopilotRules: AutopilotRules = {
   wakeForUnknownQuestions: true,
   wakeForLegalAttestations: true,
   wakeForLoginOrCaptcha: true,
+  useFallbackForNonSensitiveUnknowns: true,
+  nonSensitiveFallbackValue: "*",
   batchAuthorizationText: ""
 };
 
@@ -55,6 +59,16 @@ function portalCautions(method: ApplicationMethod) {
   return [];
 }
 
+const sensitiveApplicationFields = new Set(["first_name", "last_name", "email", "phone", "work_authorization", "visa_sponsorship"]);
+
+function fallbackAllowed(field: string, rules: AutopilotRules) {
+  return rules.useFallbackForNonSensitiveUnknowns && !sensitiveApplicationFields.has(field);
+}
+
+function fieldLabel(field: string) {
+  return field.replace(/_/g, " ");
+}
+
 export async function getAutopilotPlan(userId: string) {
   const [profile, jobs] = await Promise.all([
     getProfileBundle(userId),
@@ -73,13 +87,22 @@ export async function getAutopilotPlan(userId: string) {
     const method = job.application_method || detectApplicationMethod(job.source, job.job_url);
     const latestResume = job.generated_resumes[0];
     const missingFields = profile ? findMissingApplicationFields(profile, method) : ["profile"];
+    const fallbackFields = missingFields.filter((field) => fallbackAllowed(field, rules));
+    const blockerFields = missingFields.filter((field) => !fallbackAllowed(field, rules));
+    const fallbackAnswers = fallbackFields.map((field) => ({
+      field,
+      value: rules.nonSensitiveFallbackValue || "*"
+    }));
     const blockers = [
-      ...missingFields.map((field) => `Missing saved answer: ${field.replace(/_/g, " ")}`),
+      ...blockerFields.map((field) => `Missing saved answer: ${fieldLabel(field)}`),
       ...(latestResume ? [] : ["Tailored resume not generated yet"]),
       ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
       ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`])
     ];
-    const cautions = portalCautions(method);
+    const cautions = [
+      ...portalCautions(method),
+      ...(fallbackAnswers.length ? [`Will use "${rules.nonSensitiveFallbackValue || "*"}" for missing non-sensitive fields: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
+    ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
 
     return {
@@ -94,6 +117,7 @@ export async function getAutopilotPlan(userId: string) {
       status,
       blockers,
       cautions,
+      fallbackAnswers,
       supportMessage: applicationSupportMessage(method),
       url: job.job_url
     };

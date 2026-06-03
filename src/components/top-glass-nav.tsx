@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, MessageCircle, Moon, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
+import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, Moon, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 
 const userNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -12,7 +12,6 @@ const userNav = [
   { href: "/jobs/search", label: "Search", icon: Search },
   { href: "/jobs/selected", label: "Selected", icon: ClipboardList },
   { href: "/resumes", label: "Resumes", icon: FileText },
-  { href: "/assistant", label: "ChatGPT", icon: MessageCircle },
   { href: "/applications/review", label: "Review", icon: Gauge },
   { href: "/drafts", label: "Drafts", icon: Briefcase },
   { href: "/applications/applied", label: "Applied", icon: Briefcase },
@@ -37,7 +36,7 @@ export function TopGlassNav({ role }: { role: string }) {
   const nav = role === "master_admin" ? [...userNav, ...adminNav] : userNav;
 
   return (
-    <nav className="no-scrollbar flex gap-2 overflow-x-auto px-3 pb-3 sm:px-6">
+    <nav className="no-scrollbar flex gap-2 overflow-x-auto py-2">
       {nav.map((item) => {
         const Icon = item.icon;
         const active = isActive(pathname, item.href);

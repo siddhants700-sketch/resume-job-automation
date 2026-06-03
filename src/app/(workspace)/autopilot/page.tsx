@@ -31,7 +31,7 @@ export default async function AutopilotPage() {
             </div>
             <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply while the user sleeps, wake only for exceptions.</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-white/72">
-              Autopilot is designed for one batch confirmation. It can attempt jobs that match the saved rules and answers, then stop for unknown questions, legal attestations, login, OTP, CAPTCHA, or blocked portals.
+              Autopilot is designed for one batch confirmation. A connected browser runner can attempt jobs that match the saved rules and answers, use fallback values for non-sensitive unknowns, then stop for sponsorship, legal attestations, login, OTP, CAPTCHA, or blocked portals.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -99,6 +99,11 @@ export default async function AutopilotPage() {
                     <ul className="mt-3 space-y-1 text-sm text-amber-700">
                       {item.cautions.map((caution) => <li key={caution}>- {caution}</li>)}
                     </ul>
+                  ) : null}
+                  {item.fallbackAnswers.length ? (
+                    <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                      Fallback answers: {item.fallbackAnswers.map((answer) => `${answer.field.replace(/_/g, " ")} = ${answer.value}`).join("; ")}
+                    </div>
                   ) : null}
                   <p className="mt-3 text-xs leading-5 text-slate-500">{item.supportMessage}</p>
                 </article>

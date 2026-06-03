@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
+import { FloatingAssistant } from "@/components/floating-assistant";
 import { LogoutButton } from "@/components/logout-button";
 import { TopGlassNav } from "@/components/top-glass-nav";
 
@@ -13,25 +14,30 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e9f3ef_0,#f6f7f2_32%,#eef2ee_70%,#f8faf7_100%)]">
       <header className="sticky top-0 z-20 border-b border-white/45 bg-white/52 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
-        <div className="mx-auto max-w-[1500px] px-3 pt-3 sm:px-6">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/58 bg-white/62 px-3 py-3 shadow-sm shadow-slate-900/6 backdrop-blur-2xl sm:px-4">
-            <Link href="/dashboard" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
-              <BrandMark className="h-9 w-9" />
-              <span>CareerPilot</span>
-            </Link>
-            <div className="flex items-center gap-3">
-              <div className="hidden text-right sm:block">
-                <p className="text-xs text-slate-500">Signed in as</p>
-                <p className="text-sm font-semibold text-ink">{user.full_name}</p>
+        <div className="mx-auto max-w-[1500px] px-3 py-3 sm:px-6">
+          <div className="rounded-2xl border border-white/64 bg-white/66 shadow-sm shadow-slate-900/6 backdrop-blur-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4">
+              <Link href="/dashboard" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
+                <BrandMark className="h-9 w-9" />
+                <span>CareerPilot</span>
+              </Link>
+              <div className="flex items-center gap-3">
+                <div className="hidden text-right sm:block">
+                  <p className="text-xs text-slate-500">Signed in as</p>
+                  <p className="text-sm font-semibold text-ink">{user.full_name}</p>
+                </div>
+                <span className="rounded-full border border-white/65 bg-white/68 px-3 py-1 text-xs font-semibold capitalize text-slate-600 shadow-sm">{user.role.replace(/_/g, " ")}</span>
+                <LogoutButton />
               </div>
-              <span className="rounded-full border border-white/65 bg-white/68 px-3 py-1 text-xs font-semibold capitalize text-slate-600 shadow-sm">{user.role.replace(/_/g, " ")}</span>
-              <LogoutButton />
+            </div>
+            <div className="border-t border-white/58 px-3 sm:px-4">
+              <TopGlassNav role={user.role} />
             </div>
           </div>
         </div>
-        <TopGlassNav role={user.role} />
       </header>
-      <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      <main className="mx-auto max-w-[1500px] px-4 py-6 pb-32 sm:px-6 lg:px-8">{children}</main>
+      <FloatingAssistant />
     </div>
   );
 }

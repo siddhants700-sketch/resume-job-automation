@@ -1,4 +1,4 @@
-import { type PdfTextRun, renderPdf, wrapText } from "@/lib/pdf";
+import { type PdfRun, renderPdf, wrapText } from "@/lib/pdf";
 import { keywordTokens, unique } from "@/lib/text";
 import { extractImportantKeywords, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
@@ -119,8 +119,8 @@ function formatReason(profile: ProfileBundle) {
 
 function pageLimits(pages: 1 | 2) {
   return pages === 1
-    ? { skills: 34, experiences: 2, bullets: 4, projects: 0, certifications: 0 }
-    : { skills: 46, experiences: 4, bullets: 5, projects: 0, certifications: 0 };
+    ? { skills: 58, experiences: 2, bullets: 5, projects: 0, certifications: 0 }
+    : { skills: 76, experiences: 4, bullets: 5, projects: 0, certifications: 0 };
 }
 
 function jobCompany(job: AtsJob) {
@@ -372,7 +372,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
             strictFormatReference:
-              "Follow this resume structure exactly: centered name, centered professional headline, centered contact line, Professional Summary paragraph, Core Skills comma-separated paragraph, Experience entries with company/location and right-aligned dates, bullet points, then Education. Below 7 years must target 1 page; above 7 years must target 2 pages. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
+              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using pipe separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Below 7 years must target 1 page; above 7 years must target 2 pages. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
@@ -415,7 +415,7 @@ export function resumeToLines(content: ResumeContent) {
   const lines = [
     content.contact.name,
     content.headline || content.targetRole,
-    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
+    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" | "),
     "",
     "PROFESSIONAL SUMMARY",
     content.professionalSummary,
@@ -454,17 +454,24 @@ export function resumeToLines(content: ResumeContent) {
 
 export function renderResumePdfBuffer(content: ResumeContent) {
   const pages = content.format?.targetPages ?? 1;
-  const runsByPage: PdfTextRun[][] = Array.from({ length: pages }, () => []);
+  const runsByPage: PdfRun[][] = Array.from({ length: pages }, () => []);
   let page = 0;
-  let y = 748.6;
   const margin = 32.4;
   const right = 579.6;
   const width = right - margin;
-  const line = (text: string, options: Omit<PdfTextRun, "text" | "x" | "y"> & { x?: number; gap?: number } = {}) => {
-    if (y < 34.6 && page < pages - 1) {
+  let y = 746.8;
+  const pageTop = 746.8;
+  const pageBottom = 32.4;
+  const small = 10;
+  const bodyGap = 10.85;
+  const ensureSpace = (minimum = 36) => {
+    if (y < pageBottom + minimum && page < pages - 1) {
       page += 1;
-      y = 748.6;
+      y = pageTop;
     }
+  };
+  const line = (text: string, options: Omit<Extract<PdfRun, { text: string }>, "text" | "x" | "y"> & { x?: number; gap?: number } = {}) => {
+    ensureSpace();
     runsByPage[page].push({
       text,
       x: options.x ?? margin,
@@ -475,30 +482,38 @@ export function renderResumePdfBuffer(content: ResumeContent) {
       font: options.font,
       align: options.align
     });
-    y -= options.gap ?? 13.55;
+    y -= options.gap ?? bodyGap;
   };
-  const paragraph = (text: string, size = 10.9, gap = 13.55) => {
+  const rule = (ruleY: number) => {
+    runsByPage[page].push({ type: "line", x1: margin, y1: ruleY, x2: right, y2: ruleY, width: 0.45 });
+  };
+  const paragraph = (text: string, size = small, gap = bodyGap) => {
     for (const wrapped of wrapText(text, width, size)) line(wrapped, { size, gap });
-    y -= 2.4;
+    y -= 3.1;
   };
   const section = (title: string) => {
-    y -= 0.2;
-    line(title, { size: 12, bold: true, gap: 23.4 });
+    ensureSpace(46);
+    y -= 0.6;
+    line(title, { size: 12, bold: true, gap: 11.2 });
+    rule(y + 4.2);
+    y -= 3.2;
   };
   const bullet = (text: string) => {
-    const wrapped = wrapText(text, width - 16.4, 10.9);
+    const wrapped = wrapText(text, width - 15, small);
     wrapped.forEach((wrappedLine, index) => {
-      if (index === 0) runsByPage[page].push({ text: "bullet", x: margin + 5.5, y, size: 10.9, font: "symbol" });
-      line(wrappedLine, { x: index === 0 ? margin + 16.4 : margin + 16.4, size: 10.9, gap: 13.55 });
+      ensureSpace(20);
+      if (index === 0) runsByPage[page].push({ text: "bullet", x: margin + 5.8, y, size: small, font: "symbol" });
+      line(wrappedLine, { x: margin + 15, size: small, gap: bodyGap });
     });
   };
 
-  line(content.contact.name, { x: 306, align: "center", size: 14.3, bold: true, gap: 12.4 });
-  line(content.headline || content.targetRole, { x: 306, align: "center", size: 10.9, gap: 12.5 });
+  line(content.contact.name, { x: 306, align: "center", size: 14.4, bold: true, gap: 12.8 });
+  line(content.headline || content.targetRole, { x: 306, align: "center", size: 11, gap: 11.9 });
   line(
-    [content.contact.phone, content.contact.email, content.contact.location, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
-    { x: 306, align: "center", size: 10, gap: 27.9 }
+    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" | "),
+    { x: 306, align: "center", size: 9.6, gap: 14.2 }
   );
+  y += 2.4;
 
   section("Professional Summary");
   paragraph(content.professionalSummary);
@@ -508,25 +523,23 @@ export function renderResumePdfBuffer(content: ResumeContent) {
 
   section("Experience");
   content.workExperience.forEach((experience) => {
-    if (y < 86 && page < pages - 1) {
-      page += 1;
-      y = 748.6;
-    }
-    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: 10.9, bold: true, gap: 0 });
-    runsByPage[page].push({ text: experience.dates, x: right, y, size: 10.9, align: "right" });
-    y -= 13.55;
-    line(experience.job_title, { size: 10.9, italic: true, gap: 15.4 });
+    ensureSpace(78);
+    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: small, bold: true, gap: 0 });
+    runsByPage[page].push({ text: experience.dates, x: right, y, size: small, align: "right" });
+    y -= bodyGap;
+    line(experience.job_title, { size: small, italic: true, gap: 7.4 });
     experience.bullets.forEach(bullet);
-    y -= 1.8;
+    y -= 2.2;
   });
 
   section("Education");
   content.education.forEach((education) => {
+    ensureSpace(28);
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
-    line(degree, { size: 10.9, bold: true, gap: 0 });
-    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: 10.9, align: "right" });
-    y -= 13.55;
-    line(education.school_name, { size: 10.9, gap: 13.55 });
+    line(degree, { size: small, bold: true, gap: 0 });
+    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: small, align: "right" });
+    y -= bodyGap;
+    line(education.school_name, { size: small, gap: bodyGap });
   });
 
   return renderPdf(runsByPage);

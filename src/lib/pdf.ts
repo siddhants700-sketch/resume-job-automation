@@ -11,6 +11,17 @@ export type PdfTextRun = {
   align?: "left" | "center" | "right";
 };
 
+export type PdfLineRun = {
+  type: "line";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width?: number;
+};
+
+export type PdfRun = PdfTextRun | PdfLineRun;
+
 const pageWidth = 612;
 const pageHeight = 792;
 
@@ -62,7 +73,19 @@ function textCommand(run: PdfTextRun) {
   return `BT /${font} ${size} Tf ${x.toFixed(2)} ${run.y.toFixed(2)} Td (${escapePdfText(text)}) Tj ET`;
 }
 
-export function renderPdf(runsByPage: PdfTextRun[][]) {
+function lineCommand(run: PdfLineRun) {
+  return `${(run.width ?? 0.45).toFixed(2)} w ${run.x1.toFixed(2)} ${run.y1.toFixed(2)} m ${run.x2.toFixed(2)} ${run.y2.toFixed(2)} l S`;
+}
+
+function isLineRun(run: PdfRun): run is PdfLineRun {
+  return "type" in run && run.type === "line";
+}
+
+function runCommand(run: PdfRun) {
+  return isLineRun(run) ? lineCommand(run) : textCommand(run);
+}
+
+export function renderPdf(runsByPage: PdfRun[][]) {
   const pages = Math.max(1, runsByPage.length);
   const fontObjectId = 3 + pages * 2;
   const boldFontObjectId = fontObjectId + 1;
@@ -76,7 +99,7 @@ export function renderPdf(runsByPage: PdfTextRun[][]) {
   runsByPage.forEach((runs, index) => {
     const pageObjectId = 3 + index * 2;
     const contentObjectId = pageObjectId + 1;
-    const stream = runs.map(textCommand).join("\n");
+    const stream = runs.map(runCommand).join("\n");
     objects.push(
       `${pageObjectId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Contents ${contentObjectId} 0 R /Resources << /Font << /F1 ${fontObjectId} 0 R /F2 ${boldFontObjectId} 0 R /F3 ${italicFontObjectId} 0 R /F4 ${symbolFontObjectId} 0 R >> >> >> endobj`,
       `${contentObjectId} 0 obj << /Length ${Buffer.byteLength(stream)} >> stream\n${stream}\nendstream endobj`

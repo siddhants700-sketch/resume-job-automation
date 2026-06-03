@@ -4,7 +4,7 @@ import { FileText, Radar, ShieldCheck } from "lucide-react";
 
 export function Hero3DScrollStack() {
   return (
-    <div data-testid="hero-3d-scroll-stack" aria-hidden="true" className="pointer-events-none absolute right-2 top-[16%] z-[7] h-[430px] w-[52vw] min-w-[300px] max-w-[720px] opacity-55 [perspective:1400px] sm:right-8 sm:opacity-100 max-[520px]:hidden">
+    <div data-testid="hero-3d-scroll-stack" aria-hidden="true" className="pointer-events-none absolute right-2 top-[16%] z-[7] hidden h-[430px] w-[52vw] min-w-[300px] max-w-[720px] opacity-55 [perspective:1400px] sm:right-8 sm:opacity-100 lg:block">
       <div className="absolute inset-0 [transform-style:preserve-3d]">
         <div
           className="hero-scroll-card-one absolute right-[18%] top-4 h-56 w-[390px] max-w-[70vw] rounded-lg border border-white/70 bg-white/84 p-5 shadow-[0_42px_120px_rgba(18,27,26,0.2)] backdrop-blur-xl"
@@ -13,13 +13,13 @@ export function Hero3DScrollStack() {
             <span className="text-xs font-semibold uppercase tracking-[0.18em] text-brand">ATS profile</span>
             <Radar className="h-5 w-5 text-brand" />
           </div>
-          <div className="mt-10 h-3 w-3/4 rounded-full bg-[#dce5df]" />
-          <div className="mt-4 h-3 w-11/12 rounded-full bg-[#dce5df]" />
-          <div className="mt-4 h-3 w-2/3 rounded-full bg-[#dce5df]" />
-          <div className="mt-8 grid grid-cols-3 gap-3">
-            <div className="h-12 rounded-md bg-[#101716] shadow-inner" />
-            <div className="h-12 rounded-md bg-[#70f0c7]" />
-            <div className="h-12 rounded-md bg-[#e5a23b]" />
+          <div className="mt-5 overflow-hidden rounded-md border border-white/80 bg-white shadow-[0_18px_48px_rgba(18,27,26,0.16)]">
+            <img src="/hero-career-dashboard.png" alt="" className="h-32 w-full object-cover" />
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <div className="h-9 rounded-md bg-[#101716] shadow-inner" />
+            <div className="h-9 rounded-md bg-[#70f0c7]" />
+            <div className="h-9 rounded-md bg-[#e5a23b]" />
           </div>
         </div>
         <div

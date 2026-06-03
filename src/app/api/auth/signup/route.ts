@@ -30,8 +30,7 @@ export async function POST(request: NextRequest) {
         requiresPasswordSetup: true,
         email: existing.email,
         emailDelivery: emailResult.status,
-        warning: emailResult.status === "skipped" ? emailResult.reason : undefined,
-        debugCode: emailResult.debugCode
+        warning: emailResult.status === "skipped" ? emailResult.reason : undefined
       });
     }
 
@@ -54,8 +53,7 @@ export async function POST(request: NextRequest) {
         requiresPasswordSetup: true,
         email: user.email,
         emailDelivery: emailResult.status,
-        warning: emailResult.status === "skipped" ? emailResult.reason : undefined,
-        debugCode: emailResult.debugCode
+        warning: emailResult.status === "skipped" ? emailResult.reason : undefined
       },
       { status: 201 }
     );

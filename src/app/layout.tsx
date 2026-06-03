@@ -3,7 +3,12 @@ import "@/app/globals.css";
 
 export const metadata: Metadata = {
   title: "CareerPilot",
-  description: "Private resume tailoring and user-approved job application preparation."
+  description: "Private resume tailoring and user-approved job application preparation.",
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg"
+  }
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

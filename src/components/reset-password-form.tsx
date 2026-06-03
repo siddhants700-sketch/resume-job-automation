@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { PasswordField } from "@/components/password-field";
 
 export function ResetPasswordForm({ initialEmail, initialToken }: { initialEmail: string; initialToken: string }) {
   const router = useRouter();
@@ -58,14 +59,8 @@ export function ResetPasswordForm({ initialEmail, initialToken }: { initialEmail
           <input name="token" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
         </label>
       )}
-      <label className="block">
-        <span className="text-sm font-semibold text-slate-700">New password</span>
-        <input name="password" type="password" required minLength={10} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
-      </label>
-      <label className="block">
-        <span className="text-sm font-semibold text-slate-700">Confirm new password</span>
-        <input name="confirm_password" type="password" required minLength={10} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
-      </label>
+      <PasswordField name="password" label="New password" minLength={10} autoComplete="new-password" />
+      <PasswordField name="confirm_password" label="Confirm new password" minLength={10} autoComplete="new-password" />
       {error ? <p className="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       <button disabled={loading} className="focus-ring w-full rounded-md bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand/90 disabled:opacity-60">
         {loading ? "Resetting..." : "Reset Password"}

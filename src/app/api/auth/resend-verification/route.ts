@@ -16,8 +16,7 @@ export async function POST(request: NextRequest) {
       requiresEmailVerification: true,
       email: user.email,
       emailDelivery: emailResult.status,
-      warning: emailResult.status === "skipped" ? emailResult.reason : undefined,
-      debugCode: emailResult.debugCode
+      warning: emailResult.status === "skipped" ? emailResult.reason : undefined
     });
   } catch (error) {
     return apiError("Could not resend code", 400, error instanceof Error ? error.message : error);

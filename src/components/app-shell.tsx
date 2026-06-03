@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, MessageCircle, Search, Settings, Shield, UserRound } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { LogoutButton } from "@/components/logout-button";
 
 type ShellUser = {
@@ -36,8 +37,9 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
     <div className="min-h-screen bg-[#f4f7f3]">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-white/10 bg-[#101716] text-white lg:block">
         <div className="flex h-16 items-center border-b border-white/10 px-5">
-          <Link href="/dashboard" className="text-sm font-semibold tracking-[0.16em] text-white">
-            CareerPilot
+          <Link href="/dashboard" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[0.12em] text-white">
+            <BrandMark className="h-9 w-9" />
+            <span>CareerPilot</span>
           </Link>
         </div>
         <nav className="space-y-1 px-3 py-4">

@@ -46,8 +46,8 @@ export type ImportedResumeProfile = {
   workExperience: ImportedExperience[];
   education: ImportedEducation[];
   certifications: ImportedCertification[];
-  rawTextPreview: string;
   warnings: string[];
+  importMode: "openai";
 };
 
 const sectionHeaders = [
@@ -299,9 +299,218 @@ function parseProfile(text: string): ImportedResumeProfile {
     workExperience: parseExperience(lines, skills),
     education: parseEducation(lines),
     certifications: parseCertifications(lines),
-    rawTextPreview: lines.slice(0, 28).join("\n"),
-    warnings
+    warnings,
+    importMode: "openai"
   };
+}
+
+function parseOpenAIText(data: unknown) {
+  if (typeof data !== "object" || !data) return "";
+  const record = data as { output_text?: unknown; output?: unknown };
+  if (typeof record.output_text === "string") return record.output_text;
+  if (!Array.isArray(record.output)) return "";
+
+  return record.output
+    .flatMap((item) => {
+      if (typeof item !== "object" || !item) return [];
+      const content = (item as { content?: unknown }).content;
+      return Array.isArray(content) ? content : [];
+    })
+    .map((item) => {
+      if (typeof item !== "object" || !item) return "";
+      const text = (item as { text?: unknown }).text;
+      return typeof text === "string" ? text : "";
+    })
+    .join("");
+}
+
+function stringArray(value: unknown, limit = 40) {
+  if (!Array.isArray(value)) return [];
+  return unique(value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean)).slice(0, limit);
+}
+
+function cleanOptionalText(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function normalizeImportedProfile(value: unknown, fallbackText: string): ImportedResumeProfile {
+  const fallback = parseProfile(fallbackText);
+  const record = typeof value === "object" && value ? (value as Record<string, unknown>) : {};
+  const profile = typeof record.profile === "object" && record.profile ? (record.profile as Record<string, unknown>) : {};
+  const importedProfile: ImportedProfile = {
+    full_name: cleanOptionalText(profile.full_name) ?? fallback.profile.full_name,
+    phone: cleanOptionalText(profile.phone) ?? fallback.profile.phone,
+    location: cleanOptionalText(profile.location) ?? fallback.profile.location,
+    profession: cleanOptionalText(profile.profession) ?? fallback.profile.profession,
+    years_of_experience:
+      typeof profile.years_of_experience === "number" && Number.isFinite(profile.years_of_experience)
+        ? Math.max(0, Math.min(60, Math.round(profile.years_of_experience)))
+        : fallback.profile.years_of_experience,
+    current_title: cleanOptionalText(profile.current_title) ?? fallback.profile.current_title,
+    desired_title: cleanOptionalText(profile.desired_title) ?? fallback.profile.desired_title,
+    summary: cleanOptionalText(profile.summary) ?? fallback.profile.summary,
+    linkedin_url: isLinkedInUrl(normalizeUrl(cleanOptionalText(profile.linkedin_url))) ? normalizeUrl(cleanOptionalText(profile.linkedin_url)) : fallback.profile.linkedin_url,
+    github_url: isGithubUrl(normalizeUrl(cleanOptionalText(profile.github_url))) ? normalizeUrl(cleanOptionalText(profile.github_url)) : fallback.profile.github_url,
+    portfolio_url: normalizeUrl(cleanOptionalText(profile.portfolio_url)) ?? fallback.profile.portfolio_url,
+    top_achievements: stringArray(profile.top_achievements, 10).length ? stringArray(profile.top_achievements, 10) : fallback.profile.top_achievements
+  };
+
+  const workExperience = Array.isArray(record.workExperience)
+    ? record.workExperience
+        .filter((item): item is Record<string, unknown> => typeof item === "object" && Boolean(item))
+        .map((item) => ({
+          company_name: cleanOptionalText(item.company_name) ?? "",
+          job_title: cleanOptionalText(item.job_title) ?? "",
+          location: cleanOptionalText(item.location) ?? null,
+          start_date: cleanOptionalText(item.start_date) ?? null,
+          end_date: cleanOptionalText(item.end_date) ?? null,
+          is_current: Boolean(item.is_current),
+          responsibilities: stringArray(item.responsibilities, 8),
+          achievements: stringArray(item.achievements, 8),
+          tools_used: stringArray(item.tools_used, 16)
+        }))
+        .filter((item) => item.company_name && item.job_title)
+        .slice(0, 8)
+    : fallback.workExperience;
+
+  const education = Array.isArray(record.education)
+    ? record.education
+        .filter((item): item is Record<string, unknown> => typeof item === "object" && Boolean(item))
+        .map((item) => ({
+          school_name: cleanOptionalText(item.school_name) ?? "",
+          degree: cleanOptionalText(item.degree) ?? "",
+          field_of_study: cleanOptionalText(item.field_of_study) ?? null,
+          end_date: cleanOptionalText(item.end_date) ?? null
+        }))
+        .filter((item) => item.school_name && item.degree)
+        .slice(0, 6)
+    : fallback.education;
+
+  const certifications = Array.isArray(record.certifications)
+    ? record.certifications
+        .filter((item): item is Record<string, unknown> => typeof item === "object" && Boolean(item))
+        .map((item) => ({
+          name: cleanOptionalText(item.name) ?? "",
+          issuing_organization: cleanOptionalText(item.issuing_organization) ?? null,
+          credential_url: normalizeUrl(cleanOptionalText(item.credential_url)) ?? null
+        }))
+        .filter((item) => item.name)
+        .slice(0, 12)
+    : fallback.certifications;
+
+  return {
+    profile: importedProfile,
+    skills: stringArray(record.skills, 60).length ? stringArray(record.skills, 60) : fallback.skills,
+    workExperience,
+    education,
+    certifications,
+    warnings: stringArray(record.warnings, 8),
+    importMode: "openai"
+  };
+}
+
+function fileDataUrl(file: File, buffer: Buffer) {
+  const mimeType = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "text/plain");
+  return `data:${mimeType};base64,${buffer.toString("base64")}`;
+}
+
+async function importWithOpenAI(file: File, buffer: Buffer, extractedText: string) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error("AI resume import is not configured. Add OPENAI_API_KEY in Vercel.");
+
+  const isPdf = file.name.toLowerCase().endsWith(".pdf") || file.type.toLowerCase().includes("pdf");
+  const content = isPdf
+    ? [
+        {
+          type: "input_file",
+          filename: file.name || "resume.pdf",
+          file_data: fileDataUrl(file, buffer)
+        },
+        {
+          type: "input_text",
+          text: "Parse this resume into the requested JSON schema. Use the PDF pages directly. Do not use the noisy local text extraction if it conflicts with the visual document."
+        }
+      ]
+    : [
+        {
+          type: "input_text",
+          text: `Parse this resume text into the requested JSON schema.\n\n${extractedText.slice(0, 70000)}`
+        }
+      ];
+
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+      input: [
+        {
+          role: "system",
+          content:
+            "You are CareerPilot's resume profile parser. Extract truthful profile data from the uploaded resume only. Return JSON only. Do not invent employers, dates, degrees, certifications, metrics, URLs, or contact details. If a value is missing, omit it or return an empty array. Use concise resume-ready wording."
+        },
+        {
+          role: "user",
+          content: [
+            ...content,
+            {
+              type: "input_text",
+              text: JSON.stringify({
+                schema: {
+                  profile: {
+                    full_name: "string",
+                    phone: "string",
+                    location: "string",
+                    profession: "string",
+                    years_of_experience: "number",
+                    current_title: "string",
+                    desired_title: "string",
+                    summary: "3-5 sentence first-person-free professional summary",
+                    linkedin_url: "full LinkedIn URL only",
+                    github_url: "full GitHub URL only",
+                    portfolio_url: "full URL only",
+                    top_achievements: ["measurable achievement strings"]
+                  },
+                  skills: ["short skill/tool/domain strings"],
+                  workExperience: [
+                    {
+                      company_name: "string",
+                      job_title: "string",
+                      location: "string",
+                      start_date: "string as written",
+                      end_date: "string as written or null",
+                      is_current: "boolean",
+                      responsibilities: ["truthful responsibility bullets"],
+                      achievements: ["truthful achievement bullets with metrics where present"],
+                      tools_used: ["tools/platforms mentioned for this role"]
+                    }
+                  ],
+                  education: [{ school_name: "string", degree: "string", field_of_study: "string", end_date: "string" }],
+                  certifications: [{ name: "string", issuing_organization: "string", credential_url: "string" }],
+                  warnings: ["only important parsing uncertainties"]
+                }
+              })
+            }
+          ]
+        }
+      ],
+      text: { format: { type: "json_object" } },
+      temperature: 0.1
+    })
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error("profile_import.openai.failed", { status: response.status, detail: detail.slice(0, 500) });
+    throw new Error("AI resume import failed. Check OPENAI_API_KEY and OPENAI_MODEL.");
+  }
+
+  const text = parseOpenAIText(await response.json());
+  if (!text) throw new Error("AI resume import returned no structured data.");
+  return normalizeImportedProfile(JSON.parse(text), extractedText);
 }
 
 function decodePdfString(value: string) {
@@ -400,9 +609,7 @@ export async function importResumeProfile(file: File): Promise<ImportedResumePro
   else if (name.endsWith(".txt") || name.endsWith(".rtf") || type.startsWith("text/")) text = cleanText(buffer.toString("utf8"));
   else throw new Error("Upload a PDF, DOCX, TXT, or RTF resume.");
 
-  if (!text || text.length < 80) {
-    throw new Error("Could not read enough text from this file. If it is a scanned PDF or old .doc file, export it as DOCX or paste the resume text into a TXT file.");
-  }
+  if (!text || text.length < 80) text = file.name;
 
-  return parseProfile(text);
+  return importWithOpenAI(file, buffer, text);
 }

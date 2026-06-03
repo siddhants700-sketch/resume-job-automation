@@ -21,7 +21,6 @@ type ImportedSuggestion = {
   education?: any[];
   certifications?: any[];
   warnings?: string[];
-  rawTextPreview?: string;
 };
 
 type DraftProfile = Record<string, string | boolean>;
@@ -115,6 +114,38 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     setDraft((current) => ({ ...current, [name]: value }));
   }
 
+  async function postJson(endpoint: string, payload: unknown) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(responseMessage(data, "Save failed"));
+  }
+
+  async function saveImportedRelated(importedData: ImportedSuggestion) {
+    const skills = importedData.skills ?? [];
+    const experience = importedData.workExperience ?? [];
+    const education = importedData.education ?? [];
+    const certifications = importedData.certifications ?? [];
+
+    await Promise.all([
+      ...skills.map((name) => postJson("/api/profile/skills", { name })),
+      ...experience.map((item) => postJson("/api/profile/experience", item)),
+      ...education.map((item) => postJson("/api/profile/education", item)),
+      ...certifications.map((item) => postJson("/api/profile/certifications", item))
+    ]);
+
+    const parts = [
+      skills.length ? `${skills.length} skills` : "",
+      experience.length ? `${experience.length} experience item${experience.length === 1 ? "" : "s"}` : "",
+      education.length ? `${education.length} education item${education.length === 1 ? "" : "s"}` : "",
+      certifications.length ? `${certifications.length} certification${certifications.length === 1 ? "" : "s"}` : ""
+    ].filter(Boolean);
+    return parts.length ? ` Also saved ${parts.join(", ")} from the AI import.` : "";
+  }
+
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -149,7 +180,18 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       body: JSON.stringify(payload)
     });
     const data = await response.json().catch(() => ({}));
-    setMessage(response.ok ? "Profile saved" : responseMessage(data, "Profile save failed"));
+    if (!response.ok) {
+      setMessage(responseMessage(data, "Profile save failed"));
+      return;
+    }
+
+    try {
+      const importedMessage = imported ? await saveImportedRelated(imported) : "";
+      setImported(null);
+      setMessage(`Profile saved.${importedMessage}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? `Profile saved, but imported resume details need review: ${error.message}` : "Profile saved, but imported resume details need review.");
+    }
     router.refresh();
   }
 
@@ -178,7 +220,8 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       });
       return next;
     });
-    setMessage("Imported what I could read. Review the prefilled fields, then save.");
+    const relatedCount = (importedData.skills?.length ?? 0) + (importedData.workExperience?.length ?? 0) + (importedData.education?.length ?? 0) + (importedData.certifications?.length ?? 0);
+    setMessage(`AI filled the profile fields. Review them, then click Save Profile${relatedCount ? ` to save ${relatedCount} resume details too` : ""}.`);
   }
 
   async function addQuick(endpoint: string, payload: unknown, form?: HTMLFormElement) {
@@ -194,31 +237,6 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     return response.ok;
   }
 
-  async function saveImportedSuggestions(kind: "skills" | "education" | "experience" | "certifications") {
-    if (!imported) return;
-    if (kind === "skills") {
-      const skills = imported.skills ?? [];
-      await Promise.all(skills.map((name) => addQuick("/api/profile/skills", { name })));
-      setMessage(`Saved ${skills.length} imported skills`);
-    }
-    if (kind === "education") {
-      const items = imported.education ?? [];
-      await Promise.all(items.map((item) => addQuick("/api/profile/education", item)));
-      setMessage(`Saved ${items.length} imported education item${items.length === 1 ? "" : "s"}`);
-    }
-    if (kind === "experience") {
-      const items = imported.workExperience ?? [];
-      await Promise.all(items.map((item) => addQuick("/api/profile/experience", item)));
-      setMessage(`Saved ${items.length} imported experience item${items.length === 1 ? "" : "s"}`);
-    }
-    if (kind === "certifications") {
-      const items = imported.certifications ?? [];
-      await Promise.all(items.map((item) => addQuick("/api/profile/certifications", item)));
-      setMessage(`Saved ${items.length} imported certification${items.length === 1 ? "" : "s"}`);
-    }
-    router.refresh();
-  }
-
   return (
     <div className="space-y-6">
       <form onSubmit={importResume} className="rounded-lg border border-line bg-white p-5 shadow-sm">
@@ -230,7 +248,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
             </p>
             <h2 className="mt-2 text-xl font-semibold text-ink">Upload a resume to prefill this page</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-              Upload PDF, DOCX, TXT, or RTF. CareerPilot extracts likely contact details, titles, skills, experience, education, and certifications, then lets you review before saving.
+              Upload PDF, DOCX, TXT, or RTF. CareerPilot uses AI to read the resume, fill this form, and save resume details after you review and click Save Profile.
             </p>
           </div>
           <div className="grid gap-2 sm:min-w-[360px]">
@@ -244,7 +262,12 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
             </button>
           </div>
         </div>
-        {imported?.warnings?.length ? <p className="mt-4 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{imported.warnings.join(" ")}</p> : null}
+        {imported ? (
+          <p className="mt-4 rounded-md border border-brand/20 bg-brand/10 px-3 py-2 text-sm text-brand">
+            AI import is ready. Review the filled fields and click Save Profile to save profile details, skills, experience, education, and certifications.
+          </p>
+        ) : null}
+        {imported?.warnings?.length ? <p className="mt-3 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{imported.warnings.join(" ")}</p> : null}
       </form>
 
       <form onSubmit={saveProfile} className="rounded-lg border border-line bg-white p-5 shadow-sm">
@@ -289,20 +312,6 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           {message ? <p className="text-sm text-slate-600">{message}</p> : null}
         </div>
       </form>
-
-      {imported ? (
-        <section className="rounded-lg border border-line bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-ink">Extracted suggestions</h2>
-          <p className="mt-1 text-sm text-slate-600">Review before saving. Imported suggestions can be imperfect, especially from scanned PDFs.</p>
-          <div className="mt-4 grid gap-3 lg:grid-cols-4">
-            <SuggestionBlock title="Skills" items={imported.skills ?? []} actionLabel="Save skills" onAction={() => saveImportedSuggestions("skills")} />
-            <SuggestionBlock title="Experience" items={(imported.workExperience ?? []).map((item) => `${item.job_title} at ${item.company_name}`)} actionLabel="Save experience" onAction={() => saveImportedSuggestions("experience")} />
-            <SuggestionBlock title="Education" items={(imported.education ?? []).map((item) => `${item.degree} - ${item.school_name}`)} actionLabel="Save education" onAction={() => saveImportedSuggestions("education")} />
-            <SuggestionBlock title="Certifications" items={(imported.certifications ?? []).map((item) => item.name)} actionLabel="Save certifications" onAction={() => saveImportedSuggestions("certifications")} />
-          </div>
-          {imported.rawTextPreview ? <details className="mt-4 rounded-md border border-line bg-field p-3 text-sm text-slate-600"><summary className="cursor-pointer font-semibold text-ink">Preview extracted text</summary><pre className="mt-3 whitespace-pre-wrap font-sans text-xs leading-5">{imported.rawTextPreview}</pre></details> : null}
-        </section>
-      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <form
@@ -374,23 +383,6 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           <p className="mt-3 text-sm text-slate-500">{bundle.certifications.map((item) => item.name).join(", ") || "No certifications yet"}</p>
         </form>
       </div>
-    </div>
-  );
-}
-
-function SuggestionBlock({ title, items, actionLabel, onAction }: { title: string; items: string[]; actionLabel: string; onAction: () => void }) {
-  return (
-    <div className="rounded-md border border-line bg-field p-3">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="font-semibold text-ink">{title}</h3>
-        <span className="text-xs font-semibold text-slate-500">{items.length}</span>
-      </div>
-      <ul className="mt-3 max-h-36 space-y-1 overflow-auto text-sm text-slate-600">
-        {items.length ? items.slice(0, 12).map((item) => <li key={item}>- {item}</li>) : <li>Nothing confident found</li>}
-      </ul>
-      <button type="button" disabled={!items.length} onClick={onAction} className="focus-ring mt-3 rounded-md bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm disabled:opacity-50">
-        {actionLabel}
-      </button>
     </div>
   );
 }

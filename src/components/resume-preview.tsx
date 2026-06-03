@@ -6,8 +6,8 @@ export type ResumePreviewContent = {
   targetRole?: string;
   professionalSummary?: string;
   coreSkills?: string[];
-  workExperience?: { company_name: string; job_title: string; bullets: string[]; tools: string[] }[];
-  education?: { degree: string; school_name: string; field_of_study?: string | null }[];
+  workExperience?: { company_name: string; job_title: string; dates?: string; location?: string | null; bullets: string[]; tools: string[] }[];
+  education?: { degree: string; school_name: string; field_of_study?: string | null; end_date?: string | null }[];
   format?: { targetPages?: 1 | 2; reason?: string; generationMode?: string; warning?: string };
 };
 
@@ -18,7 +18,7 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
         <div>
           <h2 className="text-xl font-semibold text-ink">{content.contact?.name}</h2>
           <p className="mt-1 text-sm font-semibold text-slate-700">{content.headline ?? content.targetRole}</p>
-          <p className="mt-1 text-sm text-slate-600">{[content.contact?.phone, content.contact?.email, content.contact?.linkedin_url ?? content.contact?.github_url ?? content.contact?.portfolio_url].filter(Boolean).join(" - ")}</p>
+          <p className="mt-1 text-sm text-slate-600">{[content.contact?.phone, content.contact?.email, content.contact?.location, content.contact?.linkedin_url ?? content.contact?.github_url ?? content.contact?.portfolio_url].filter(Boolean).join(" - ")}</p>
         </div>
         <div className="grid gap-2 sm:justify-items-end">
           <AtsMeter score={score} />
@@ -41,12 +41,25 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
         <h3 className="text-sm font-semibold uppercase text-slate-500">Experience</h3>
         {content.workExperience?.map((experience) => (
           <div key={`${experience.company_name}-${experience.job_title}`}>
-            <p className="font-semibold text-ink">{experience.job_title} - {experience.company_name}</p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-semibold text-ink">{experience.job_title} - {experience.company_name}</p>
+              {experience.dates ? <p className="text-xs font-semibold text-slate-500">{experience.dates}</p> : null}
+            </div>
+            {experience.location ? <p className="text-xs text-slate-500">{experience.location}</p> : null}
             <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">
               {experience.bullets.map((bullet) => (
                 <li key={bullet}>{bullet}</li>
               ))}
             </ul>
+          </div>
+        ))}
+      </section>
+      <section className="mt-4 space-y-2">
+        <h3 className="text-sm font-semibold uppercase text-slate-500">Education</h3>
+        {content.education?.map((education) => (
+          <div key={`${education.degree}-${education.school_name}`} className="text-sm text-slate-700">
+            <p className="font-semibold text-ink">{[education.degree, education.field_of_study].filter(Boolean).join(" in ")}</p>
+            <p>{[education.school_name, education.end_date].filter(Boolean).join(" - ")}</p>
           </div>
         ))}
       </section>

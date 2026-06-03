@@ -6,6 +6,8 @@ export type PdfTextRun = {
   y: number;
   size?: number;
   bold?: boolean;
+  italic?: boolean;
+  font?: "regular" | "bold" | "italic" | "symbol";
   align?: "left" | "center" | "right";
 };
 
@@ -26,7 +28,7 @@ export function normalizePdfText(value: string) {
 }
 
 export function approximateTextWidth(text: string, size: number) {
-  return normalizePdfText(text).length * size * 0.52;
+  return normalizePdfText(text).length * size * 0.46;
 }
 
 export function wrapText(text: string, maxWidth: number, size = 10) {
@@ -50,7 +52,10 @@ export function wrapText(text: string, maxWidth: number, size = 10) {
 
 function textCommand(run: PdfTextRun) {
   const size = run.size ?? 10;
-  const font = run.bold ? "F2" : "F1";
+  const font = run.font === "symbol" ? "F4" : run.font === "italic" || run.italic ? "F3" : run.font === "bold" || run.bold ? "F2" : "F1";
+  if (run.font === "symbol" && run.text === "bullet") {
+    return `BT /${font} ${size} Tf ${run.x.toFixed(2)} ${run.y.toFixed(2)} Td (\\267) Tj ET`;
+  }
   const text = normalizePdfText(run.text);
   const width = approximateTextWidth(text, size);
   const x = run.align === "center" ? run.x - width / 2 : run.align === "right" ? run.x - width : run.x;
@@ -61,6 +66,8 @@ export function renderPdf(runsByPage: PdfTextRun[][]) {
   const pages = Math.max(1, runsByPage.length);
   const fontObjectId = 3 + pages * 2;
   const boldFontObjectId = fontObjectId + 1;
+  const italicFontObjectId = fontObjectId + 2;
+  const symbolFontObjectId = fontObjectId + 3;
   const objects = [
     "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
     `2 0 obj << /Type /Pages /Kids [${runsByPage.map((_, index) => `${3 + index * 2} 0 R`).join(" ")}] /Count ${pages} >> endobj`
@@ -71,14 +78,16 @@ export function renderPdf(runsByPage: PdfTextRun[][]) {
     const contentObjectId = pageObjectId + 1;
     const stream = runs.map(textCommand).join("\n");
     objects.push(
-      `${pageObjectId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Contents ${contentObjectId} 0 R /Resources << /Font << /F1 ${fontObjectId} 0 R /F2 ${boldFontObjectId} 0 R >> >> >> endobj`,
+      `${pageObjectId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Contents ${contentObjectId} 0 R /Resources << /Font << /F1 ${fontObjectId} 0 R /F2 ${boldFontObjectId} 0 R /F3 ${italicFontObjectId} 0 R /F4 ${symbolFontObjectId} 0 R >> >> >> endobj`,
       `${contentObjectId} 0 obj << /Length ${Buffer.byteLength(stream)} >> stream\n${stream}\nendstream endobj`
     );
   });
 
   objects.push(
-    `${fontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj`,
-    `${boldFontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj`
+    `${fontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >> endobj`,
+    `${boldFontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >> endobj`,
+    `${italicFontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >> endobj`,
+    `${symbolFontObjectId} 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Symbol >> endobj`
   );
 
   let pdf = "%PDF-1.4\n";

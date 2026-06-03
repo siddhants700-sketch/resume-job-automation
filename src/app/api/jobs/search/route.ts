@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = jobSearchSchema.parse(await parseJson(request));
     const profile = await getProfileBundle(auth.user.id);
-    if (!profile?.profile) return apiError("Complete your profile before searching jobs.", 422);
+    if (!profile) return apiError("User profile not found.", 404);
 
     await prisma.jobSearchPreference.create({
       data: {

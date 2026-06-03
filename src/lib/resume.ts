@@ -1,6 +1,6 @@
 import { type PdfTextRun, renderPdf, wrapText } from "@/lib/pdf";
-import { unique } from "@/lib/text";
-import { scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
+import { keywordTokens, unique } from "@/lib/text";
+import { extractImportantKeywords, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
 export type ResumeContent = {
   contact: {
@@ -92,6 +92,22 @@ type ProfileBundle = Omit<AtsProfile, "workExperience" | "education" | "certific
   }[];
 };
 
+const weakResumeKeywords = new Set([
+  "client",
+  "clients",
+  "including",
+  "lead",
+  "manager",
+  "management",
+  "role",
+  "strong",
+  "requires",
+  "familiarity",
+  "member",
+  "members",
+  "general"
+]);
+
 function targetPageCount(profile: ProfileBundle): 1 | 2 {
   return (profile.profile?.years_of_experience ?? 0) > 7 ? 2 : 1;
 }
@@ -105,6 +121,60 @@ function pageLimits(pages: 1 | 2) {
   return pages === 1
     ? { skills: 34, experiences: 2, bullets: 4, projects: 0, certifications: 0 }
     : { skills: 46, experiences: 4, bullets: 5, projects: 0, certifications: 0 };
+}
+
+function jobCompany(job: AtsJob) {
+  const value = (job as AtsJob & { company_name?: unknown }).company_name;
+  return typeof value === "string" && value.trim() ? value.trim() : "";
+}
+
+function hasProfileEvidence(profile: ProfileBundle) {
+  return Boolean(
+    profile.profile?.summary ||
+      profile.profile?.profession ||
+      profile.profile?.current_title ||
+      profile.skills.length ||
+      profile.workExperience.length ||
+      profile.education.length ||
+      profile.certifications.length
+  );
+}
+
+function jobKeywordBank(job: AtsJob, ats: ReturnType<typeof scoreAtsMatch>) {
+  const explicitTerms = [...job.requirements, ...(job.preferred_qualifications ?? [])];
+  const explicitWords = new Set(explicitTerms.flatMap((term) => keywordTokens(term)));
+  const extractedTerms = [...ats.matchedKeywords, ...ats.missingKeywords, ...extractImportantKeywords(job), ...keywordTokens(job.job_title)].filter((keyword) => {
+    const normalized = keyword.toLowerCase().trim();
+    if (weakResumeKeywords.has(normalized)) return false;
+    if (!normalized.includes(" ") && explicitWords.has(normalized)) return false;
+    return normalized.includes(" ") || normalized.length >= 4;
+  });
+
+  return unique([...explicitTerms, ...extractedTerms])
+    .map((keyword) => keyword.trim())
+    .filter((keyword) => keyword.length >= 3)
+    .slice(0, 48);
+}
+
+function conciseList(items: string[], fallback: string) {
+  const values = items.filter(Boolean).slice(0, 5);
+  return values.length ? values.join(", ") : fallback;
+}
+
+function jobDraftBullets(job: AtsJob, keywords: string[], limit: number) {
+  const role = job.job_title;
+  const company = jobCompany(job);
+  const focus = conciseList(keywords, "role requirements, core responsibilities, stakeholder needs, and measurable outcomes");
+  const requirements = conciseList(job.requirements, focus);
+  const preferred = conciseList(job.preferred_qualifications ?? [], focus);
+  const descriptionTerms = conciseList(keywordTokens(job.description).slice(0, 8), focus);
+
+  return [
+    `Targeted ${role}${company ? ` at ${company}` : ""} draft aligned to the job description's emphasis on ${focus}.`,
+    `Translate verified background into examples covering ${requirements}; replace this draft line with truthful achievements before applying.`,
+    `Prepare concise evidence for ${preferred}, including tools, controls, platforms, metrics, or stakeholder outcomes that are accurate for the candidate.`,
+    `Mirror role language around ${descriptionTerms} while preserving truthful scope, dates, employers, education, and credentials.`
+  ].slice(0, limit);
 }
 
 function relevantBullets(experience: ProfileBundle["workExperience"][number], keywords: string[], limit: number) {
@@ -122,10 +192,13 @@ function relevantBullets(experience: ProfileBundle["workExperience"][number], ke
 
 function buildSummary(profile: ProfileBundle, job: AtsJob, score: ReturnType<typeof scoreAtsMatch>) {
   const years = profile.profile?.years_of_experience ? `${profile.profile.years_of_experience}+ years` : "hands-on experience";
-  const matched = score.matchedKeywords.slice(0, 5).join(", ");
-  const base =
-    profile.profile?.summary ??
-    `${profile.profile?.current_title ?? profile.profile?.profession ?? "Professional"} with ${years} building reliable products and cross-functional workflows.`;
+  const matched = jobKeywordBank(job, score).slice(0, 6).join(", ");
+  const hasEvidence = hasProfileEvidence(profile);
+  const base = profile.profile?.summary
+    ? profile.profile.summary
+    : hasEvidence
+      ? `${profile.profile?.current_title ?? profile.profile?.profession ?? job.job_title} with ${years} supporting cross-functional delivery, risk management, and stakeholder outcomes.`
+      : `Targeted ${job.job_title} resume draft based on the job description. Complete the profile to replace draft placeholders with verified experience, employers, dates, education, and measurable achievements.`;
 
   return `${base} Skilled in ${matched || "risk assessment, internal controls, stakeholder management, reporting, and execution"} with experience translating role requirements into clear, measurable delivery.`;
 }
@@ -135,16 +208,53 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
   const pages = targetPageCount(profile);
   const limits = pageLimits(pages);
   const matched = ats.matchedKeywords.map((keyword) => keyword.toLowerCase());
+  const keywordBank = jobKeywordBank(job, ats);
+  const hasCandidateSkills = Boolean(profile.skills.length || profile.workExperience.some((experience) => experience.tools_used.length));
   const skills = unique([
     ...profile.skills.map((skill) => skill.name),
-    ...profile.workExperience.flatMap((experience) => experience.tools_used)
+    ...profile.workExperience.flatMap((experience) => experience.tools_used),
+    ...keywordBank
   ]);
 
-  const sortedSkills = skills.sort((a, b) => {
+  const sortedSkills = hasCandidateSkills ? skills.sort((a, b) => {
     const aMatch = matched.includes(a.toLowerCase()) ? 1 : 0;
     const bMatch = matched.includes(b.toLowerCase()) ? 1 : 0;
     return bMatch - aMatch || a.localeCompare(b);
-  });
+  }) : skills;
+
+  const workExperience = profile.workExperience.length
+    ? profile.workExperience.slice(0, limits.experiences).map((experience) => {
+        const bullets = relevantBullets(experience, keywordBank, limits.bullets);
+        return {
+          company_name: experience.company_name,
+          job_title: experience.job_title,
+          dates: `${experience.start_date ?? ""}${experience.end_date ? ` - ${experience.end_date}` : experience.is_current ? " - Present" : ""}`,
+          location: experience.location,
+          bullets: bullets.length ? bullets : jobDraftBullets(job, keywordBank, limits.bullets),
+          tools: experience.tools_used.length ? experience.tools_used : keywordBank.slice(0, 10)
+        };
+      })
+    : [
+        {
+          company_name: "Work history needed",
+          job_title: job.job_title,
+          dates: "Profile details needed",
+          location: profile.profile?.location ?? null,
+          bullets: jobDraftBullets(job, keywordBank, limits.bullets),
+          tools: keywordBank.slice(0, 10)
+        }
+      ];
+
+  const education = profile.education.length
+    ? profile.education
+    : [
+        {
+          school_name: "Education details needed",
+          degree: "Add verified degree, institution, and graduation date",
+          field_of_study: null,
+          end_date: null
+        }
+      ];
 
   return {
     contact: {
@@ -160,16 +270,9 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
     headline: profile.profile?.desired_title || profile.profile?.current_title || profile.profile?.profession || job.job_title,
     professionalSummary: buildSummary(profile, job, ats),
     coreSkills: sortedSkills.slice(0, limits.skills),
-    workExperience: profile.workExperience.slice(0, limits.experiences).map((experience) => ({
-      company_name: experience.company_name,
-      job_title: experience.job_title,
-      dates: `${experience.start_date ?? ""}${experience.end_date ? ` - ${experience.end_date}` : experience.is_current ? " - Present" : ""}`,
-      location: experience.location,
-      bullets: relevantBullets(experience, ats.matchedKeywords, limits.bullets),
-      tools: experience.tools_used
-    })),
+    workExperience,
     projects: profile.projects.slice(0, limits.projects),
-    education: profile.education,
+    education,
     certifications: profile.certifications.slice(0, limits.certifications),
     format: {
       targetPages: pages,
@@ -205,12 +308,15 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
   if (typeof candidate !== "object" || !candidate) return fallback;
   const value = candidate as Partial<ResumeContent>;
   const limits = pageLimits(fallback.format.targetPages);
+  const aiSkills = Array.isArray(value.coreSkills)
+    ? value.coreSkills.filter((skill): skill is string => typeof skill === "string" && Boolean(skill.trim())).slice(0, limits.skills)
+    : [];
 
   return {
     ...fallback,
     headline: typeof value.headline === "string" && value.headline.trim() ? value.headline.trim() : fallback.headline,
     professionalSummary: typeof value.professionalSummary === "string" && value.professionalSummary.trim() ? value.professionalSummary.trim() : fallback.professionalSummary,
-    coreSkills: Array.isArray(value.coreSkills) ? value.coreSkills.filter((skill): skill is string => typeof skill === "string").slice(0, limits.skills) : fallback.coreSkills,
+    coreSkills: aiSkills.length ? aiSkills : fallback.coreSkills,
     workExperience: Array.isArray(value.workExperience)
       ? value.workExperience
           .filter((experience) => typeof experience === "object" && experience)
@@ -223,7 +329,9 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
               job_title: base?.job_title ?? String(item.job_title ?? ""),
               dates: base?.dates ?? String(item.dates ?? ""),
               location: base?.location ?? item.location,
-              bullets: Array.isArray(item.bullets) ? item.bullets.filter((bullet): bullet is string => typeof bullet === "string").slice(0, limits.bullets) : base?.bullets ?? [],
+              bullets: Array.isArray(item.bullets) && item.bullets.length
+                ? item.bullets.filter((bullet): bullet is string => typeof bullet === "string" && Boolean(bullet.trim())).slice(0, limits.bullets)
+                : base?.bullets ?? [],
               tools: base?.tools ?? []
             };
           })
@@ -256,7 +364,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
         {
           role: "system",
           content:
-            "You generate concise ATS-friendly resume JSON. Use only facts present in the provided profile and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. Return JSON only."
+            "You generate dense ATS-friendly resume JSON in the provided template. Use only facts present in the profile, job description, and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. If the profile is thin, keep honest draft/placeholders from the fallback instead of leaving sections blank. Return JSON only."
         },
         {
           role: "user",
@@ -264,7 +372,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
             strictFormatReference:
-              "Follow this resume structure exactly: centered name, centered professional headline, centered contact line, Professional Summary paragraph, Core Skills comma-separated paragraph, Experience entries with company/location and dates, bullet points, then Education. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
+              "Follow this resume structure exactly: centered name, centered professional headline, centered contact line, Professional Summary paragraph, Core Skills comma-separated paragraph, Experience entries with company/location and right-aligned dates, bullet points, then Education. Below 7 years must target 1 page; above 7 years must target 2 pages. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
@@ -348,65 +456,77 @@ export function renderResumePdfBuffer(content: ResumeContent) {
   const pages = content.format?.targetPages ?? 1;
   const runsByPage: PdfTextRun[][] = Array.from({ length: pages }, () => []);
   let page = 0;
-  let y = 762;
-  const margin = 42;
-  const right = 570;
+  let y = 748.6;
+  const margin = 32.4;
+  const right = 579.6;
   const width = right - margin;
   const line = (text: string, options: Omit<PdfTextRun, "text" | "x" | "y"> & { x?: number; gap?: number } = {}) => {
-    if (y < 48 && page < pages - 1) {
+    if (y < 34.6 && page < pages - 1) {
       page += 1;
-      y = 762;
+      y = 748.6;
     }
-    runsByPage[page].push({ text, x: options.x ?? margin, y, size: options.size, bold: options.bold, align: options.align });
-    y -= options.gap ?? (options.size && options.size >= 12 ? 15 : 12);
+    runsByPage[page].push({
+      text,
+      x: options.x ?? margin,
+      y,
+      size: options.size,
+      bold: options.bold,
+      italic: options.italic,
+      font: options.font,
+      align: options.align
+    });
+    y -= options.gap ?? 13.55;
   };
-  const paragraph = (text: string, size = 9.3, gap = 11) => {
+  const paragraph = (text: string, size = 10.9, gap = 13.55) => {
     for (const wrapped of wrapText(text, width, size)) line(wrapped, { size, gap });
-    y -= 4;
+    y -= 2.4;
   };
   const section = (title: string) => {
-    y -= 3;
-    line(title, { size: 10.4, bold: true, gap: 13 });
+    y -= 0.2;
+    line(title, { size: 12, bold: true, gap: 23.4 });
   };
   const bullet = (text: string) => {
-    const wrapped = wrapText(text, width - 14, 9.1);
-    wrapped.forEach((wrappedLine, index) => line(`${index === 0 ? "\u2022 " : "  "}${wrappedLine}`, { x: margin + 8, size: 9.1, gap: 10.8 }));
+    const wrapped = wrapText(text, width - 16.4, 10.9);
+    wrapped.forEach((wrappedLine, index) => {
+      if (index === 0) runsByPage[page].push({ text: "bullet", x: margin + 5.5, y, size: 10.9, font: "symbol" });
+      line(wrappedLine, { x: index === 0 ? margin + 16.4 : margin + 16.4, size: 10.9, gap: 13.55 });
+    });
   };
 
-  line(content.contact.name, { x: 306, align: "center", size: 16, bold: true, gap: 16 });
-  line(content.headline || content.targetRole, { x: 306, align: "center", size: 10.8, bold: true, gap: 14 });
+  line(content.contact.name, { x: 306, align: "center", size: 14.3, bold: true, gap: 12.4 });
+  line(content.headline || content.targetRole, { x: 306, align: "center", size: 10.9, gap: 12.5 });
   line(
-    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
-    { x: 306, align: "center", size: 9.6, gap: 18 }
+    [content.contact.phone, content.contact.email, content.contact.location, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" - "),
+    { x: 306, align: "center", size: 10, gap: 27.9 }
   );
 
   section("Professional Summary");
-  paragraph(content.professionalSummary, 9.3, 11);
+  paragraph(content.professionalSummary);
 
   section("Core Skills");
-  paragraph(content.coreSkills.join(", "), 9.1, 10.8);
+  paragraph(content.coreSkills.join(", "));
 
   section("Experience");
   content.workExperience.forEach((experience) => {
-    if (y < 100 && page < pages - 1) {
+    if (y < 86 && page < pages - 1) {
       page += 1;
-      y = 762;
+      y = 748.6;
     }
-    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: 9.8, bold: true, gap: 0 });
-    runsByPage[page].push({ text: experience.dates, x: right, y, size: 9.4, bold: true, align: "right" });
-    y -= 12;
-    line(experience.job_title, { size: 9.5, bold: true, gap: 11 });
+    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: 10.9, bold: true, gap: 0 });
+    runsByPage[page].push({ text: experience.dates, x: right, y, size: 10.9, align: "right" });
+    y -= 13.55;
+    line(experience.job_title, { size: 10.9, italic: true, gap: 15.4 });
     experience.bullets.forEach(bullet);
-    y -= 3;
+    y -= 1.8;
   });
 
   section("Education");
   content.education.forEach((education) => {
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
-    line(degree, { size: 9.6, bold: true, gap: 0 });
-    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: 9.2, bold: true, align: "right" });
-    y -= 12;
-    line(education.school_name, { size: 9.2, gap: 11 });
+    line(degree, { size: 10.9, bold: true, gap: 0 });
+    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: 10.9, align: "right" });
+    y -= 13.55;
+    line(education.school_name, { size: 10.9, gap: 13.55 });
   });
 
   return renderPdf(runsByPage);

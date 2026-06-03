@@ -1,5 +1,5 @@
 import { type AtsProfile, scoreAtsMatch } from "@/lib/ats";
-import { unique } from "@/lib/text";
+import { keywordTokens, unique } from "@/lib/text";
 
 export type JobSearchInput = {
   target_job_title: string;
@@ -37,6 +37,7 @@ type UnknownRecord = Record<string, unknown>;
 
 const requestTimeoutMs = 12000;
 const minimumDiscoveryCount = 20;
+const weakLocationTerms = new Set(["united", "states", "usa", "remote", "worldwide", "global"]);
 
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
@@ -110,8 +111,91 @@ function buildQuery(input: JobSearchInput, siteFilter?: string) {
     input.remote_type || undefined,
     input.experience_level || undefined,
     input.industry || undefined,
-    input.keywords.slice(0, 5).join(" ")
+    input.keywords.slice(0, 5).join(" "),
+    input.job_description ? keywordTokens(input.job_description).slice(0, 5).join(" ") : undefined
   ]).join(" ");
+}
+
+function jobSearchText(job: SearchJobCandidate) {
+  return [
+    job.job_title,
+    job.company_name,
+    job.location,
+    job.description,
+    ...job.requirements,
+    ...job.preferred_qualifications,
+    job.remote_type,
+    job.employment_type
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function titleCoverage(job: SearchJobCandidate, input: JobSearchInput) {
+  const roleTokens = keywordTokens(input.target_job_title);
+  if (!roleTokens.length) return 1;
+  const titleText = job.job_title.toLowerCase();
+  const matches = roleTokens.filter((token) => titleText.includes(token)).length;
+  return matches / roleTokens.length;
+}
+
+function requestedRemote(input: JobSearchInput) {
+  return /\b(remote|flexible|hybrid)\b/i.test(input.remote_type ?? "");
+}
+
+function isRemoteJob(job: SearchJobCandidate) {
+  return /\b(remote|anywhere|worldwide|work from home)\b/i.test(`${job.location ?? ""} ${job.remote_type ?? ""}`);
+}
+
+function locationMatches(job: SearchJobCandidate, input: JobSearchInput) {
+  const requestedLocation = input.location?.trim();
+  if (!requestedLocation) return true;
+  if (requestedRemote(input) && isRemoteJob(job)) return true;
+
+  const jobLocation = (job.location ?? "").toLowerCase();
+  if (!jobLocation) return false;
+  if (jobLocation.includes(requestedLocation.toLowerCase())) return true;
+
+  const requestedTerms = keywordTokens(requestedLocation).filter((term) => !weakLocationTerms.has(term));
+  if (!requestedTerms.length) return true;
+  return requestedTerms.some((term) => jobLocation.includes(term));
+}
+
+function relevanceScore(job: SearchJobCandidate, input: JobSearchInput) {
+  const text = jobSearchText(job);
+  const roleTokens = keywordTokens(input.target_job_title);
+  const searchTerms = unique([
+    ...roleTokens,
+    ...input.keywords.flatMap((keyword) => keywordTokens(keyword)),
+    ...(input.job_description ? keywordTokens(input.job_description).slice(0, 20) : [])
+  ]).slice(0, 36);
+  const titleMatches = roleTokens.filter((token) => job.job_title.toLowerCase().includes(token)).length;
+  const bodyMatches = searchTerms.filter((token) => text.includes(token)).length;
+  const requiredMatches = input.keywords.filter((keyword) => text.includes(keyword.toLowerCase())).length;
+  const exactTitle = job.job_title.toLowerCase().includes(input.target_job_title.toLowerCase());
+  const locationOk = locationMatches(job, input);
+
+  return (
+    titleMatches * 12 +
+    bodyMatches * 2 +
+    requiredMatches * 5 +
+    (exactTitle ? 20 : 0) +
+    (locationOk ? 14 : -35)
+  );
+}
+
+function filterAndRankJobs(jobs: SearchJobCandidate[], input: JobSearchInput) {
+  return jobs
+    .map((job) => ({
+      job,
+      score: relevanceScore(job, input),
+      coverage: titleCoverage(job, input),
+      locationOk: locationMatches(job, input)
+    }))
+    .filter(({ score, coverage, locationOk }) => locationOk && score >= 18 && (coverage >= 0.34 || score >= 32))
+    .sort((a, b) => b.score - a.score)
+    .map(({ job }) => job);
 }
 
 function discoveryTargetCount(input: JobSearchInput) {
@@ -750,7 +834,8 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
   const target = discoveryTargetCount(input);
   const discoveredJobs = await progressiveProviderJobs(input);
-  const rawJobs = discoveredJobs.length ? dedupeJobs(discoveredJobs) : sampleJobs(input);
+  const rankedJobs = filterAndRankJobs(dedupeJobs(discoveredJobs), input);
+  const rawJobs = rankedJobs.length ? rankedJobs : sampleJobs(input);
 
   return rawJobs
     .filter((job) =>

@@ -2,7 +2,60 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Copy, ShieldCheck, Terminal } from "lucide-react";
 import type { AutopilotRules } from "@/lib/autopilot";
+
+function chromeCommand(port: number) {
+  return `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=${port} --user-data-dir="$HOME/.careerpilot-browser"`;
+}
+
+export function BrowserSessionPanel({ rules }: { rules: AutopilotRules }) {
+  const [copied, setCopied] = useState(false);
+  const command = chromeCommand(rules.localBrowserPort);
+
+  async function copyCommand() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+      <div className="flex items-start gap-3">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white">
+          <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+        </span>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">LinkedIn access</p>
+          <h2 className="mt-1 text-xl font-semibold text-ink">Use a logged-in browser, not saved passwords</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Inspired by Jobber's local-browser model: open Chrome with remote debugging, log into LinkedIn or Indeed yourself, then let the runner use that browser session for approved jobs.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-md border border-line bg-[#101716] p-3 text-white">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/60">
+          <Terminal aria-hidden="true" className="h-4 w-4" />
+          Mac Chrome command
+        </div>
+        <code className="mt-2 block overflow-x-auto whitespace-pre-wrap break-words text-xs leading-5 text-emerald-100">{command}</code>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={copyCommand} className="focus-ring inline-flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
+          <Copy aria-hidden="true" className="h-4 w-4" />
+          {copied ? "Copied" : "Copy command"}
+        </button>
+        <p className="text-sm text-slate-600">After Chrome opens, log into LinkedIn/Indeed in that window, then check the access box below and save.</p>
+      </div>
+    </section>
+  );
+}
 
 export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
@@ -24,6 +77,8 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       wakeForLoginOrCaptcha: form.get("wakeForLoginOrCaptcha") === "on",
       useFallbackForNonSensitiveUnknowns: form.get("useFallbackForNonSensitiveUnknowns") === "on",
       nonSensitiveFallbackValue: String(form.get("nonSensitiveFallbackValue") ?? "*"),
+      linkedInAccessConfirmed: form.get("linkedInAccessConfirmed") === "on",
+      localBrowserPort: Number(form.get("localBrowserPort") || 9222),
       batchAuthorizationText: String(form.get("batchAuthorizationText") ?? "")
     };
     const response = await fetch("/api/autopilot/settings", {
@@ -70,6 +125,17 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
               {label}
             </label>
           ))}
+        </div>
+        <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
+          <p className="text-sm font-semibold text-slate-700">LinkedIn/Indeed browser session</p>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input name="linkedInAccessConfirmed" type="checkbox" defaultChecked={rules.linkedInAccessConfirmed} className="mt-1 h-4 w-4 rounded border-line text-brand" />
+            <span>I logged into LinkedIn/Indeed in the connected Chrome session. Do not store or reuse my LinkedIn password.</span>
+          </label>
+          <label className="block max-w-xs">
+            <span className="text-sm font-semibold text-slate-700">Local browser port</span>
+            <input name="localBrowserPort" type="number" min="1024" max="65535" defaultValue={rules.localBrowserPort} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
+          </label>
         </div>
         <div className="grid gap-2 rounded-md border border-line bg-field p-3 md:col-span-2">
           <p className="text-sm font-semibold text-slate-700">Wake me only for</p>

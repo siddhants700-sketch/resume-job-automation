@@ -34,6 +34,8 @@ export async function POST(request: NextRequest) {
       wakeForLoginOrCaptcha: booleanValue(body.wakeForLoginOrCaptcha, defaultAutopilotRules.wakeForLoginOrCaptcha),
       useFallbackForNonSensitiveUnknowns: booleanValue(body.useFallbackForNonSensitiveUnknowns, defaultAutopilotRules.useFallbackForNonSensitiveUnknowns),
       nonSensitiveFallbackValue: typeof body.nonSensitiveFallbackValue === "string" ? body.nonSensitiveFallbackValue.trim().slice(0, 12) || "*" : defaultAutopilotRules.nonSensitiveFallbackValue,
+      linkedInAccessConfirmed: booleanValue(body.linkedInAccessConfirmed, defaultAutopilotRules.linkedInAccessConfirmed),
+      localBrowserPort: numberValue(body.localBrowserPort, defaultAutopilotRules.localBrowserPort, 1024, 65535),
       batchAuthorizationText: typeof body.batchAuthorizationText === "string" ? body.batchAuthorizationText.trim().slice(0, 1000) : ""
     };
 

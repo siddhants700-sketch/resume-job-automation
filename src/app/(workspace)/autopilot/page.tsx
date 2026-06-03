@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
-import { AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
+import { AutopilotAuthorizeForm, AutopilotSettingsForm, BrowserSessionPanel } from "@/components/autopilot-controls";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -53,6 +53,7 @@ export default async function AutopilotPage() {
 
       <div className="grid gap-5 xl:grid-cols-[0.92fr_1.08fr]">
         <div className="space-y-5">
+          <BrowserSessionPanel rules={plan.rules} />
           <AutopilotSettingsForm rules={plan.rules} />
           <AutopilotAuthorizeForm defaultAuthorization={plan.rules.batchAuthorizationText} />
         </div>

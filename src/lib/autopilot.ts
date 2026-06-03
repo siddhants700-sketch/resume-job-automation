@@ -16,6 +16,8 @@ export type AutopilotRules = {
   wakeForLoginOrCaptcha: boolean;
   useFallbackForNonSensitiveUnknowns: boolean;
   nonSensitiveFallbackValue: string;
+  linkedInAccessConfirmed: boolean;
+  localBrowserPort: number;
   batchAuthorizationText?: string;
 };
 
@@ -32,6 +34,8 @@ export const defaultAutopilotRules: AutopilotRules = {
   wakeForLoginOrCaptcha: true,
   useFallbackForNonSensitiveUnknowns: true,
   nonSensitiveFallbackValue: "*",
+  linkedInAccessConfirmed: false,
+  localBrowserPort: 9222,
   batchAuthorizationText: ""
 };
 
@@ -54,7 +58,7 @@ function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
 
 function portalCautions(method: ApplicationMethod) {
   if (method === "workday") return ["Workday often needs account creation, login, and custom employer questions."];
-  if (method === "easy_apply") return ["LinkedIn/Indeed may require a logged-in browser session, CAPTCHA, or final portal confirmation."];
+  if (method === "easy_apply") return ["LinkedIn/Indeed requires a user-controlled logged-in browser session and can still pause for CAPTCHA, OTP, or final portal confirmation."];
   if (method === "manual") return ["Manual/company pages may vary; the runner should stop on unknown questions."];
   return [];
 }
@@ -97,10 +101,12 @@ export async function getAutopilotPlan(userId: string) {
       ...blockerFields.map((field) => `Missing saved answer: ${fieldLabel(field)}`),
       ...(latestResume ? [] : ["Tailored resume not generated yet"]),
       ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
-      ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`])
+      ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`]),
+      ...(method === "easy_apply" && !rules.linkedInAccessConfirmed ? ["Connect a logged-in LinkedIn/Indeed browser session before Easy Apply jobs can run"] : [])
     ];
     const cautions = [
       ...portalCautions(method),
+      ...(method === "easy_apply" && rules.linkedInAccessConfirmed ? [`Will use the user's logged-in Chrome session on local port ${rules.localBrowserPort}.`] : []),
       ...(fallbackAnswers.length ? [`Will use "${rules.nonSensitiveFallbackValue || "*"}" for missing non-sensitive fields: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
@@ -126,6 +132,11 @@ export async function getAutopilotPlan(userId: string) {
   const cappedItems = items.slice(0, rules.maxJobsPerRun);
   return {
     rules,
+    runner: {
+      mode: rules.linkedInAccessConfirmed ? "local_logged_in_browser" : "not_connected",
+      localBrowserPort: rules.localBrowserPort,
+      requiresLocalRunner: true
+    },
     totals: {
       selected: jobs.length,
       inRunLimit: cappedItems.length,

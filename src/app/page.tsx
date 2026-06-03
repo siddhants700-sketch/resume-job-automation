@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FileText, Lock, Radar, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Bot, CheckCircle2, Database, FileCheck2, FileText, Lock, Radar, SearchCheck, ShieldCheck, Sparkles, Workflow, XCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { CareerOrbitScene } from "@/components/career-orbit-scene";
 import { Hero3DScrollStack } from "@/components/hero-3d-scroll-stack";
@@ -14,7 +14,7 @@ const productMoments = [
   {
     label: "Match",
     title: "Every resume responds to the role.",
-    body: "ATS estimates, keyword coverage, and transparent skill gaps are generated from truthful profile data only.",
+    body: "Resume fit signals, keyword coverage, and transparent skill gaps are generated from truthful profile data only.",
     icon: Radar
   },
   {
@@ -30,6 +30,22 @@ const metrics = [
   ["0", "unapproved submissions"],
   ["2", "strict user roles"],
   ["100%", "user-scoped records"]
+];
+
+const agentPipeline = [
+  { icon: Database, title: "Profile agent", text: "Parses the resume, asks knockout questions once, and stores reusable answers." },
+  { icon: SearchCheck, title: "Scout agent", text: "Filters titles, locations, portals, seniority, and run limits before a job enters the queue." },
+  { icon: Sparkles, title: "Tailor agent", text: "Creates the strict resume format and optional cover letter from the resume plus job description." },
+  { icon: Bot, title: "Apply agent", text: "Prefills known fields, uses allowed non-sensitive fallbacks, and pauses on exceptions." },
+  { icon: FileCheck2, title: "Receipt agent", text: "Records applied jobs only after external portal evidence is captured." },
+  { icon: Workflow, title: "Learning loop", text: "Drafts and missing fields feed back into the profile so each run needs less input." }
+];
+
+const guardrails = [
+  "No fake identity or burner account creation.",
+  "No CAPTCHA, OTP, login, or security-control bypassing.",
+  "No job marked as applied without external portal evidence.",
+  "No unlimited mass spam; match thresholds and run caps stay enforced."
 ];
 
 export default function LandingPage() {
@@ -134,6 +150,52 @@ export default function LandingPage() {
                 <p className="text-base leading-7 text-white/66">{body}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-[#f8faf7] px-5 py-16 sm:px-8 lg:px-10">
+        <div className="mx-auto max-w-7xl">
+          <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand">How Autopilot Works</p>
+              <h2 className="mt-4 text-4xl font-semibold leading-none tracking-normal text-ink sm:text-5xl">
+                A job-search agent team with checkpoints.
+              </h2>
+              <p className="mt-5 text-base leading-7 text-slate-600">
+                CareerPilot uses a guided agent flow: profile, scout, tailor, apply, receipt, and learning loop. The goal is fewer repeated clicks without pretending to be the user.
+              </p>
+              <div className="mt-6 rounded-lg border border-[#f0d2b6] bg-[#fff8ef] p-5">
+                <div className="flex items-center gap-3">
+                  <ShieldCheck aria-hidden="true" className="h-5 w-5 text-[#b45309]" />
+                  <h3 className="font-semibold text-ink">Guardrails</h3>
+                </div>
+                <ul className="mt-4 space-y-3">
+                  {guardrails.map((guardrail) => (
+                    <li key={guardrail} className="flex items-start gap-2 text-sm leading-6 text-slate-700">
+                      <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" />
+                      <span>{guardrail}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {agentPipeline.map((agent) => {
+                const Icon = agent.icon;
+                return (
+                  <article key={agent.title} className="rounded-lg border border-line bg-white p-5 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#13231f] text-white">
+                        <Icon aria-hidden="true" className="h-4 w-4" />
+                      </span>
+                      <h3 className="font-semibold text-ink">{agent.title}</h3>
+                    </div>
+                    <p className="mt-3 text-sm leading-6 text-slate-600">{agent.text}</p>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

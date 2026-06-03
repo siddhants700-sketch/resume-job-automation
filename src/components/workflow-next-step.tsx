@@ -136,7 +136,7 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
           </Link>
         </div>
       </section>
-      <div className="pointer-events-none fixed inset-x-3 bottom-3 z-30 sm:inset-x-auto sm:left-6 sm:w-[360px]">
+      <div className="pointer-events-none fixed inset-x-3 bottom-3 z-30 sm:left-1/2 sm:right-auto sm:w-[360px] sm:-translate-x-1/2 lg:hidden">
         <Link
           href={step.href}
           className="focus-ring pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-white/65 bg-white/88 px-4 py-3 text-sm font-semibold text-ink shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl hover:bg-white"

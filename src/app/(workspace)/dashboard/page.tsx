@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Briefcase, ClipboardList, FileText, Gauge } from "lucide-react";
-import { AtsMeter } from "@/components/ats-meter";
 import { EmptyState } from "@/components/empty-state";
 import { MetricCard } from "@/components/metric-card";
 import { StatusBadge } from "@/components/status-badge";
@@ -40,7 +39,7 @@ export default async function DashboardPage() {
           <div className="space-y-3">
             {recentJobs.map((job) => (
               <Link key={job.id} href={`/jobs/${job.id}`} className="flex flex-col gap-4 rounded-lg border border-line bg-white p-4 shadow-sm hover:border-brand/40 md:flex-row md:items-center md:justify-between">
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold text-ink">{job.job_title}</p>
                   <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
                   <div className="mt-2 flex gap-2">
@@ -48,7 +47,7 @@ export default async function DashboardPage() {
                     <StatusBadge value={job.application_method} />
                   </div>
                 </div>
-                <AtsMeter score={job.estimated_match_score} />
+                <span className="text-sm font-semibold text-brand">Open job</span>
               </Link>
             ))}
           </div>

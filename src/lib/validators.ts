@@ -158,5 +158,7 @@ export const draftUpdateSchema = z.object({
 export const submitSchema = z.object({
   confirmation: z.literal(true),
   accuracy_checked: z.literal(true),
+  external_submission_confirmed: z.literal(true),
+  portal_confirmation: z.string().optional().nullable(),
   notes: z.string().optional().nullable()
 });

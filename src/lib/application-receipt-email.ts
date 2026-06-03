@@ -48,7 +48,7 @@ export async function sendApplicationReceiptEmail(input: ApplicationReceiptInput
   const text = [
     `Hi ${input.userName},`,
     "",
-    "CareerPilot recorded your application submission.",
+    "CareerPilot recorded your external application submission.",
     "",
     `Job: ${jobTitle}`,
     `Source: ${input.job.source}`,
@@ -58,7 +58,7 @@ export async function sendApplicationReceiptEmail(input: ApplicationReceiptInput
     location.trim(),
     `Job link: ${input.job.job_url}`,
     "",
-    "Important: this is CareerPilot's receipt that you confirmed the submission in your workspace. If LinkedIn or the employer portal sends a separate confirmation email, keep that email too."
+    "Important: this is CareerPilot's receipt that you confirmed the application was submitted on the external portal. If LinkedIn or the employer portal sends a separate confirmation email, keep that email too."
   ]
     .filter(Boolean)
     .join("\n");
@@ -66,7 +66,7 @@ export async function sendApplicationReceiptEmail(input: ApplicationReceiptInput
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.55;color:#17211f">
       <p>Hi ${escapeHtml(input.userName)},</p>
-      <p><strong>CareerPilot recorded your application submission.</strong></p>
+      <p><strong>CareerPilot recorded your external application submission.</strong></p>
       <table style="border-collapse:collapse;margin:16px 0;width:100%;max-width:640px">
         <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Job</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(jobTitle)}</td></tr>
         <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Source</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(input.job.source)}</td></tr>
@@ -80,7 +80,7 @@ export async function sendApplicationReceiptEmail(input: ApplicationReceiptInput
         }
       </table>
       <p><a href="${escapeHtml(input.job.job_url)}">Open job link</a></p>
-      <p style="color:#5c6b66">Important: this is CareerPilot's receipt that you confirmed the submission in your workspace. If LinkedIn or the employer portal sends a separate confirmation email, keep that email too.</p>
+      <p style="color:#5c6b66">Important: this is CareerPilot's receipt that you confirmed the application was submitted on the external portal. If LinkedIn or the employer portal sends a separate confirmation email, keep that email too.</p>
     </div>
   `;
 

@@ -18,6 +18,9 @@ export default async function ResumesPage() {
       <div>
         <h1 className="text-2xl font-semibold text-ink">Resumes</h1>
         <p className="mt-1 text-sm text-slate-600">ATS-friendly resumes generated from truthful profile data and selected job descriptions.</p>
+        <Link href="/resume-lab" className="focus-ring mt-3 inline-flex rounded-md bg-[#13231f] px-3 py-2 text-sm font-semibold text-white hover:bg-black">
+          Create resume from JD
+        </Link>
       </div>
       {resumes.length ? (
         <div className="space-y-3">

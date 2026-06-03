@@ -44,6 +44,14 @@ select {
   @apply focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .hero-scroll-card-one {
   transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px);
   transform-style: preserve-3d;

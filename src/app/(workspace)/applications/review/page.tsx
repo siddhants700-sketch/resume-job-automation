@@ -17,7 +17,7 @@ export default async function ApplicationReviewPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Application Review</h1>
-        <p className="mt-1 text-sm text-slate-600">Final confirmation is required before CareerPilot records an application and emails your receipt.</p>
+        <p className="mt-1 text-sm text-slate-600">Open the external portal, submit there, then record the confirmation in CareerPilot.</p>
       </div>
       {applications.length ? (
         <div className="space-y-4">
@@ -38,7 +38,7 @@ export default async function ApplicationReviewPage() {
                   </div>
                   {application.notes ? <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">{application.notes}</p> : null}
                 </div>
-                {application.application_status === "ready_for_review" ? <div className="w-full max-w-md"><ApplicationSubmitPanel applicationId={application.id} /></div> : null}
+                {application.application_status === "ready_for_review" ? <div className="w-full max-w-md"><ApplicationSubmitPanel applicationId={application.id} jobUrl={application.job_listing.job_url} /></div> : null}
                 {application.application_status !== "ready_for_review" ? (
                   <Link href="/drafts" className="focus-ring h-fit rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
                     Complete Draft

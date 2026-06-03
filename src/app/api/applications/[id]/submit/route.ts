@@ -38,7 +38,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         application_status: "submitted",
         submitted_at: submittedAt,
         confirmation_number: confirmationNumber,
-        notes: [application.notes, body.notes, "Recorded after explicit user confirmation. No security controls or third-party restrictions were bypassed."]
+        notes: [
+          application.notes,
+          body.portal_confirmation ? `External portal confirmation: ${body.portal_confirmation}` : "",
+          body.notes,
+          "Recorded after explicit user confirmation that the external portal submission was completed. No security controls or third-party restrictions were bypassed."
+        ]
           .filter(Boolean)
           .join("\n"),
         confirmation_snapshot: {
@@ -47,7 +52,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           method: application.application_method,
           jobUrl: application.job_listing.job_url,
           resumeId: application.generated_resume_id,
-          accuracyChecked: body.accuracy_checked
+          accuracyChecked: body.accuracy_checked,
+          externalSubmissionConfirmed: body.external_submission_confirmed,
+          portalConfirmation: body.portal_confirmation
         }
       }
     });
@@ -82,7 +89,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return ok({
       application: updated,
       emailDelivery,
-      complianceNotice: "Submission was recorded only after user confirmation. External portal automation must be connected through official/compliant integrations."
+      complianceNotice: "Submission was recorded only after the user confirmed the external portal submission was completed."
     });
   } catch (error) {
     return apiError("Submission failed", 400, error instanceof Error ? error.message : error);

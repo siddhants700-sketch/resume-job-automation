@@ -61,8 +61,8 @@ function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
 }
 
 function portalCautions(method: ApplicationMethod) {
-  if (method === "workday") return ["Workday approval is recorded for this deployment; the runner still pauses for login, OTP, CAPTCHA, legal attestations, and unknown required fields."];
-  if (method === "easy_apply") return ["LinkedIn/Indeed requires a user-controlled logged-in browser session and can still pause for CAPTCHA, OTP, or final portal confirmation."];
+  if (method === "workday") return ["Workday flow can run through the connected browser; it still pauses for login, OTP, CAPTCHA, legal attestations, and unknown required fields."];
+  if (method === "easy_apply") return ["Easy Apply uses the user's connected browser session and can still pause for CAPTCHA, OTP, or final portal confirmation."];
   if (method === "manual") return ["Manual/company pages may vary; the runner should stop on unknown questions."];
   return [];
 }
@@ -110,8 +110,8 @@ export async function getAutopilotPlan(userId: string) {
       ...(latestResume ? [] : ["Tailored resume not generated yet"]),
       ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
       ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`]),
-      ...(method === "easy_apply" && !rules.linkedInAccessConfirmed ? ["Connect a logged-in LinkedIn/Indeed browser session before Easy Apply jobs can run"] : []),
-      ...(method === "workday" && !rules.workdayApprovalConfirmed ? ["Confirm Workday approval before Workday jobs can run"] : [])
+      ...(method === "easy_apply" && !rules.linkedInAccessConfirmed ? ["Connect a logged-in browser session before Easy Apply jobs can run"] : []),
+      ...(method === "workday" && !rules.workdayApprovalConfirmed ? ["Enable the Workday browser flow before Workday jobs can run"] : [])
     ];
     const cautions = [
       ...portalCautions(method),
@@ -146,8 +146,8 @@ export async function getAutopilotPlan(userId: string) {
       mode: rules.linkedInAccessConfirmed ? "local_logged_in_browser" : "not_connected",
       localBrowserPort: rules.localBrowserPort,
       requiresLocalRunner: true,
-      approvedProviders: {
-        linkedInIndeed: rules.linkedInAccessConfirmed,
+      connectedWorkflows: {
+        easyApply: rules.linkedInAccessConfirmed,
         workday: rules.workdayApprovalConfirmed
       },
       otherPortalPolicy: rules.requirePerJobPermissionForOtherPortals ? "ask_user_before_final_submit" : "batch_authorization_only"

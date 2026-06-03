@@ -77,8 +77,8 @@ export function findMissingApplicationFields(profile: ApplicationProfile, method
 
 export function applicationSupportMessage(method: ApplicationMethod) {
   if (method === "manual") return "Manual or unsupported portals require per-job user permission before final submit and must capture confirmation evidence.";
-  if (method === "workday") return "Workday is approved for this deployment. Use browser-assist and pause for login, 2FA, CAPTCHA, legal attestations, and unknown fields.";
+  if (method === "workday") return "Use browser-assist for the Workday flow and pause for login, 2FA, CAPTCHA, legal attestations, and unknown fields.";
   if (method === "easy_apply") return "Use a logged-in compliant browser session and capture the portal confirmation before recording the job as submitted.";
-  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields, then asks for per-job user permission before final submit unless that portal is separately approved.";
+  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields, then asks for per-job user permission before final submit when the portal is outside the saved setup.";
   return "Company portal support depends on the employer site. Ask for per-job user permission before final submit and record only with confirmation evidence.";
 }

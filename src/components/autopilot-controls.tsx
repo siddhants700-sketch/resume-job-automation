@@ -30,10 +30,10 @@ export function BrowserSessionPanel({ rules }: { rules: AutopilotRules }) {
           <ShieldCheck aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Provider access</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Browser access</p>
           <h2 className="mt-1 text-xl font-semibold text-ink">Use a logged-in browser, not saved passwords</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Open Chrome with remote debugging, log into LinkedIn or Indeed yourself, then let the runner use that browser session for approved jobs.
+            Open Chrome with remote debugging, log into the sites yourself, then let the runner use that browser session for eligible jobs.
           </p>
         </div>
       </div>
@@ -129,14 +129,14 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
           ))}
         </div>
         <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
-          <p className="text-sm font-semibold text-slate-700">LinkedIn/Indeed browser session</p>
+          <p className="text-sm font-semibold text-slate-700">Connected browser session</p>
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input name="linkedInAccessConfirmed" type="checkbox" defaultChecked={rules.linkedInAccessConfirmed} className="mt-1 h-4 w-4 rounded border-line text-brand" />
             <span>I logged into LinkedIn/Indeed in the connected Chrome session. Do not store or reuse my LinkedIn password.</span>
           </label>
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input name="workdayApprovalConfirmed" type="checkbox" defaultChecked={rules.workdayApprovalConfirmed} className="mt-1 h-4 w-4 rounded border-line text-brand" />
-            <span>Workday approval is confirmed for this deployment. Still pause for login, OTP, CAPTCHA, legal attestations, and unknown required fields.</span>
+            <span>Enable the Workday browser flow. Still pause for login, OTP, CAPTCHA, legal attestations, and unknown required fields.</span>
           </label>
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input name="requirePerJobPermissionForOtherPortals" type="checkbox" defaultChecked={rules.requirePerJobPermissionForOtherPortals} className="mt-1 h-4 w-4 rounded border-line text-brand" />

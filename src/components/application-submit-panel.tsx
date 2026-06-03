@@ -41,7 +41,7 @@ export function ApplicationSubmitPanel({ applicationId, jobUrl }: { applicationI
   return (
     <form onSubmit={submit} className="space-y-3">
       <p className="rounded-md border border-line bg-field px-3 py-2 text-sm leading-6 text-slate-700">
-        Open the employer or job portal. If CareerPilot browser-assist is filling the form, give per-job permission before final submit on portals outside approved providers, then record the confirmation evidence here.
+        Open the employer or job portal. If CareerPilot browser-assist is filling the form, give per-job permission before final submit when the portal is outside this saved setup, then record the confirmation evidence here.
       </p>
       <a href={jobUrl} target="_blank" rel="noreferrer" className="focus-ring inline-flex w-full justify-center rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
         Open Application Portal

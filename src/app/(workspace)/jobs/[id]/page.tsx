@@ -40,15 +40,18 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
           <div className="rounded-lg border border-line bg-white p-5 shadow-sm">
             <h2 className="font-semibold text-ink">Workflow</h2>
             <div className="mt-4 space-y-3">
-              <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} />
+              <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} successMessage="Resume ready" />
               {hasReview ? (
                 <Link href="/applications/review" className="focus-ring inline-flex rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
-                  Review & Submit
+                  Open Final Review
                 </Link>
               ) : (
-                <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Review & Submit" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+                <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Final Review" successMessage="Review step ready" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
               )}
             </div>
+            <p className="mt-3 text-xs leading-5 text-slate-500">
+              Final submission is a separate confirmation step. CareerPilot will email a receipt after you confirm.
+            </p>
           </div>
           <div className="rounded-lg border border-line bg-white p-5 shadow-sm">
             <h2 className="font-semibold text-ink">Records</h2>

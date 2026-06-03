@@ -17,7 +17,7 @@ export default async function ApplicationReviewPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Application Review</h1>
-        <p className="mt-1 text-sm text-slate-600">Final confirmation is required before an application is recorded as submitted.</p>
+        <p className="mt-1 text-sm text-slate-600">Final confirmation is required before CareerPilot records an application and emails your receipt.</p>
       </div>
       {applications.length ? (
         <div className="space-y-4">

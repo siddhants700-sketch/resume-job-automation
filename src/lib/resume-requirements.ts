@@ -60,6 +60,12 @@ function hasUsableEducation(education: ProfileForResumeRequirements["education"]
   return hasText(education.school_name) && hasText(education.degree);
 }
 
+function countExperienceBullets(profile: ProfileForResumeRequirements) {
+  return profile.workExperience
+    .flatMap((experience) => [...(experience.achievements ?? []), ...(experience.responsibilities ?? [])])
+    .filter(hasText).length;
+}
+
 export function getResumeRequirementDetails(profile: ProfileForResumeRequirements): ResumeRequirementDetails | null {
   const sections: ResumeRequirementSection[] = [];
   const profileMissing: string[] = [];
@@ -88,12 +94,19 @@ export function getResumeRequirementDetails(profile: ProfileForResumeRequirement
     });
   }
 
+  const experienceMissing: string[] = [];
   if (!profile.workExperience.some(hasUsableExperience)) {
+    experienceMissing.push("company", "job title", "dates", "responsibility or achievement");
+  }
+  if (countExperienceBullets(profile) < 7) {
+    experienceMissing.push("at least 7 responsibility or achievement lines");
+  }
+  if (experienceMissing.length) {
     sections.push({
       key: "experience",
       title: "Work experience",
-      description: "Add one verified role with employer, title, dates, and at least one real responsibility or achievement.",
-      missing: ["company", "job title", "dates", "responsibility or achievement"]
+      description: "Add verified role details and enough real bullet points to build a full one-page resume.",
+      missing: [...new Set(experienceMissing)]
     });
   }
 

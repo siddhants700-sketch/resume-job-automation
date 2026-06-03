@@ -119,8 +119,8 @@ function formatReason(profile: ProfileBundle) {
 
 function pageLimits(pages: 1 | 2) {
   return pages === 1
-    ? { skills: 58, experiences: 2, bullets: 5, projects: 0, certifications: 0 }
-    : { skills: 76, experiences: 4, bullets: 5, projects: 0, certifications: 0 };
+    ? { skills: 82, experiences: 3, bullets: 7, projects: 0, certifications: 0 }
+    : { skills: 96, experiences: 5, bullets: 7, projects: 0, certifications: 0 };
 }
 
 function jobCompany(job: AtsJob) {
@@ -173,7 +173,10 @@ function jobDraftBullets(job: AtsJob, keywords: string[], limit: number) {
     `Targeted ${role}${company ? ` at ${company}` : ""} draft aligned to the job description's emphasis on ${focus}.`,
     `Translate verified background into examples covering ${requirements}; replace this draft line with truthful achievements before applying.`,
     `Prepare concise evidence for ${preferred}, including tools, controls, platforms, metrics, or stakeholder outcomes that are accurate for the candidate.`,
-    `Mirror role language around ${descriptionTerms} while preserving truthful scope, dates, employers, education, and credentials.`
+    `Mirror role language around ${descriptionTerms} while preserving truthful scope, dates, employers, education, and credentials.`,
+    `Show measurable ownership across planning, execution, communication, issue resolution, and follow-through where the candidate has verified examples.`,
+    `Connect tools and domain terms from the posting to real projects, controls, analyses, dashboards, automations, or operating routines already in the profile.`,
+    `Keep bullets specific enough for ATS matching while leaving any missing metrics for the candidate to fill before final submission.`
   ].slice(0, limit);
 }
 
@@ -324,14 +327,15 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
           .map((experience, index) => {
             const item = experience as Partial<ResumeContent["workExperience"][number]>;
             const base = fallback.workExperience[index];
+            const aiBullets = Array.isArray(item.bullets)
+              ? item.bullets.filter((bullet): bullet is string => typeof bullet === "string" && Boolean(bullet.trim()))
+              : [];
             return {
               company_name: base?.company_name ?? String(item.company_name ?? ""),
               job_title: base?.job_title ?? String(item.job_title ?? ""),
               dates: base?.dates ?? String(item.dates ?? ""),
               location: base?.location ?? item.location,
-              bullets: Array.isArray(item.bullets) && item.bullets.length
-                ? item.bullets.filter((bullet): bullet is string => typeof bullet === "string" && Boolean(bullet.trim())).slice(0, limits.bullets)
-                : base?.bullets ?? [],
+              bullets: unique([...aiBullets, ...(base?.bullets ?? [])]).slice(0, limits.bullets),
               tools: base?.tools ?? []
             };
           })
@@ -364,7 +368,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
         {
           role: "system",
           content:
-            "You generate dense ATS-friendly resume JSON in the provided template. Use only facts present in the profile, job description, and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. If the profile is thin, keep honest draft/placeholders from the fallback instead of leaving sections blank. Return JSON only."
+            "You generate dense ATS-friendly resume JSON in the provided template. Use only facts present in the profile, job description, and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. A 1-page resume must look complete and use the page well: prefer 5-7 specific bullets across the strongest roles, a substantial summary, and a broad but truthful skills line. If the profile is thin, keep honest draft/placeholders from the fallback instead of leaving sections blank. Return JSON only."
         },
         {
           role: "user",
@@ -452,29 +456,152 @@ export function resumeToLines(content: ResumeContent) {
   return lines.filter((line, index) => line || lines[index - 1] !== "");
 }
 
-export function renderResumePdfBuffer(content: ResumeContent) {
+type ResumePdfStyle = {
+  margin: number;
+  right: number;
+  pageTop: number;
+  pageBottom: number;
+  small: number;
+  bodyGap: number;
+  paragraphAfter: number;
+  sectionSize: number;
+  sectionGap: number;
+  sectionAfter: number;
+  headerName: number;
+  headerTitle: number;
+  headerContact: number;
+  headerNameGap: number;
+  headerTitleGap: number;
+  headerContactGap: number;
+  titleGap: number;
+  bulletIndent: number;
+  bulletTextIndent: number;
+  bulletGap: number;
+  experienceAfter: number;
+};
+
+const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePdfStyle> = {
+  full: {
+    margin: 32.4,
+    right: 579.6,
+    pageTop: 747.2,
+    pageBottom: 31.6,
+    small: 11.7,
+    bodyGap: 13.75,
+    paragraphAfter: 6,
+    sectionSize: 14,
+    sectionGap: 13.8,
+    sectionAfter: 5.8,
+    headerName: 16.4,
+    headerTitle: 12.2,
+    headerContact: 10.6,
+    headerNameGap: 15.4,
+    headerTitleGap: 13.8,
+    headerContactGap: 17,
+    titleGap: 9.1,
+    bulletIndent: 6.4,
+    bulletTextIndent: 17.2,
+    bulletGap: 13.75,
+    experienceAfter: 5.4
+  },
+  balanced: {
+    margin: 32.4,
+    right: 579.6,
+    pageTop: 746.8,
+    pageBottom: 32.4,
+    small: 10.8,
+    bodyGap: 12.1,
+    paragraphAfter: 4.2,
+    sectionSize: 12.8,
+    sectionGap: 12.4,
+    sectionAfter: 4.2,
+    headerName: 15.2,
+    headerTitle: 11.4,
+    headerContact: 10,
+    headerNameGap: 14.2,
+    headerTitleGap: 12.8,
+    headerContactGap: 15.4,
+    titleGap: 8.1,
+    bulletIndent: 6,
+    bulletTextIndent: 16.2,
+    bulletGap: 12.1,
+    experienceAfter: 3.6
+  },
+  compact: {
+    margin: 32.4,
+    right: 579.6,
+    pageTop: 746.8,
+    pageBottom: 32.4,
+    small: 10.15,
+    bodyGap: 11.05,
+    paragraphAfter: 3.1,
+    sectionSize: 12.1,
+    sectionGap: 11.4,
+    sectionAfter: 3.4,
+    headerName: 14.5,
+    headerTitle: 11,
+    headerContact: 9.6,
+    headerNameGap: 13,
+    headerTitleGap: 12,
+    headerContactGap: 14.4,
+    titleGap: 7.4,
+    bulletIndent: 5.8,
+    bulletTextIndent: 15,
+    bulletGap: 11.05,
+    experienceAfter: 2.4
+  },
+  twoPage: {
+    margin: 32.4,
+    right: 579.6,
+    pageTop: 746.8,
+    pageBottom: 32.4,
+    small: 10.9,
+    bodyGap: 12.15,
+    paragraphAfter: 4.1,
+    sectionSize: 12.8,
+    sectionGap: 12.4,
+    sectionAfter: 4.1,
+    headerName: 15.2,
+    headerTitle: 11.4,
+    headerContact: 10,
+    headerNameGap: 14.2,
+    headerTitleGap: 12.8,
+    headerContactGap: 15.4,
+    titleGap: 8.1,
+    bulletIndent: 6,
+    bulletTextIndent: 16.2,
+    bulletGap: 12.15,
+    experienceAfter: 3.8
+  }
+};
+
+function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
   const pages = content.format?.targetPages ?? 1;
   const runsByPage: PdfRun[][] = Array.from({ length: pages }, () => []);
   let page = 0;
-  const margin = 32.4;
-  const right = 579.6;
-  const width = right - margin;
-  let y = 746.8;
-  const pageTop = 746.8;
-  const pageBottom = 32.4;
-  const small = 10;
-  const bodyGap = 10.85;
+  let y = style.pageTop;
+  let lowestY = style.pageTop;
+  const width = style.right - style.margin;
+
+  const pushRun = (run: PdfRun) => {
+    runsByPage[page].push(run);
+    if ("type" in run) {
+      lowestY = Math.min(lowestY, run.y1, run.y2);
+    } else {
+      lowestY = Math.min(lowestY, run.y);
+    }
+  };
   const ensureSpace = (minimum = 36) => {
-    if (y < pageBottom + minimum && page < pages - 1) {
+    if (y < style.pageBottom + minimum && page < pages - 1) {
       page += 1;
-      y = pageTop;
+      y = style.pageTop;
     }
   };
   const line = (text: string, options: Omit<Extract<PdfRun, { text: string }>, "text" | "x" | "y"> & { x?: number; gap?: number } = {}) => {
     ensureSpace();
-    runsByPage[page].push({
+    pushRun({
       text,
-      x: options.x ?? margin,
+      x: options.x ?? style.margin,
       y,
       size: options.size,
       bold: options.bold,
@@ -482,38 +609,36 @@ export function renderResumePdfBuffer(content: ResumeContent) {
       font: options.font,
       align: options.align
     });
-    y -= options.gap ?? bodyGap;
+    y -= options.gap ?? style.bodyGap;
   };
   const rule = (ruleY: number) => {
-    runsByPage[page].push({ type: "line", x1: margin, y1: ruleY, x2: right, y2: ruleY, width: 0.45 });
+    pushRun({ type: "line", x1: style.margin, y1: ruleY, x2: style.right, y2: ruleY, width: 0.45 });
   };
-  const paragraph = (text: string, size = small, gap = bodyGap) => {
+  const paragraph = (text: string, size = style.small, gap = style.bodyGap) => {
     for (const wrapped of wrapText(text, width, size)) line(wrapped, { size, gap });
-    y -= 3.1;
+    y -= style.paragraphAfter;
   };
   const section = (title: string) => {
-    ensureSpace(46);
-    y -= 0.6;
-    line(title, { size: 12, bold: true, gap: 11.2 });
-    rule(y + 4.2);
-    y -= 3.2;
+    ensureSpace(52);
+    line(title, { size: style.sectionSize, bold: true, gap: style.sectionGap });
+    rule(y + 4.6);
+    y -= style.sectionAfter;
   };
   const bullet = (text: string) => {
-    const wrapped = wrapText(text, width - 15, small);
+    const wrapped = wrapText(text, width - style.bulletTextIndent, style.small);
     wrapped.forEach((wrappedLine, index) => {
-      ensureSpace(20);
-      if (index === 0) runsByPage[page].push({ text: "bullet", x: margin + 5.8, y, size: small, font: "symbol" });
-      line(wrappedLine, { x: margin + 15, size: small, gap: bodyGap });
+      ensureSpace(24);
+      if (index === 0) pushRun({ text: "bullet", x: style.margin + style.bulletIndent, y, size: style.small, font: "symbol" });
+      line(wrappedLine, { x: style.margin + style.bulletTextIndent, size: style.small, gap: style.bulletGap });
     });
   };
 
-  line(content.contact.name, { x: 306, align: "center", size: 14.4, bold: true, gap: 12.8 });
-  line(content.headline || content.targetRole, { x: 306, align: "center", size: 11, gap: 11.9 });
+  line(content.contact.name, { x: 306, align: "center", size: style.headerName, bold: true, gap: style.headerNameGap });
+  line(content.headline || content.targetRole, { x: 306, align: "center", size: style.headerTitle, gap: style.headerTitleGap });
   line(
     [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" | "),
-    { x: 306, align: "center", size: 9.6, gap: 14.2 }
+    { x: 306, align: "center", size: style.headerContact, gap: style.headerContactGap }
   );
-  y += 2.4;
 
   section("Professional Summary");
   paragraph(content.professionalSummary);
@@ -523,24 +648,38 @@ export function renderResumePdfBuffer(content: ResumeContent) {
 
   section("Experience");
   content.workExperience.forEach((experience) => {
-    ensureSpace(78);
-    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: small, bold: true, gap: 0 });
-    runsByPage[page].push({ text: experience.dates, x: right, y, size: small, align: "right" });
-    y -= bodyGap;
-    line(experience.job_title, { size: small, italic: true, gap: 7.4 });
+    ensureSpace(90);
+    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: style.small, bold: true, gap: 0 });
+    pushRun({ text: experience.dates, x: style.right, y, size: style.small, align: "right" });
+    y -= style.bodyGap;
+    line(experience.job_title, { size: style.small, italic: true, gap: style.titleGap });
     experience.bullets.forEach(bullet);
-    y -= 2.2;
+    y -= style.experienceAfter;
   });
 
   section("Education");
   content.education.forEach((education) => {
-    ensureSpace(28);
+    ensureSpace(32);
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
-    line(degree, { size: small, bold: true, gap: 0 });
-    if (education.end_date) runsByPage[page].push({ text: education.end_date, x: right, y, size: small, align: "right" });
-    y -= bodyGap;
-    line(education.school_name, { size: small, gap: bodyGap });
+    line(degree, { size: style.small, bold: true, gap: 0 });
+    if (education.end_date) pushRun({ text: education.end_date, x: style.right, y, size: style.small, align: "right" });
+    y -= style.bodyGap;
+    line(education.school_name, { size: style.small, gap: style.bodyGap });
   });
 
-  return renderPdf(runsByPage);
+  return { runsByPage, endY: y, lowestY };
+}
+
+export function renderResumePdfBuffer(content: ResumeContent) {
+  const pages = content.format?.targetPages ?? 1;
+  if (pages === 1) {
+    const candidates = [resumeStyles.full, resumeStyles.balanced, resumeStyles.compact].map((style) => ({
+      style,
+      ...composeResumeRuns(content, style)
+    }));
+    const valid = candidates.find((candidate) => candidate.endY >= candidate.style.pageBottom - 4 && candidate.lowestY >= candidate.style.pageBottom - 6);
+    return renderPdf((valid ?? candidates[candidates.length - 1]).runsByPage);
+  }
+
+  return renderPdf(composeResumeRuns(content, resumeStyles.twoPage).runsByPage);
 }

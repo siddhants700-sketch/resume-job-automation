@@ -17,7 +17,7 @@ export default async function AppliedJobsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Applied Jobs</h1>
-        <p className="mt-1 text-sm text-slate-600">Track selected, draft, review, submitted, failed, rejected, saved, and interview statuses.</p>
+        <p className="mt-1 text-sm text-slate-600">Track application records, receipt numbers, and the resume used for each submission.</p>
       </div>
       {applications.length ? (
         <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-sm">
@@ -42,7 +42,16 @@ export default async function AppliedJobsPage() {
                   <td className="px-4 py-3">{application.job_listing.source}</td>
                   <td className="px-4 py-3"><StatusBadge value={application.application_status} /></td>
                   <td className="px-4 py-3">{application.generated_resume ? <AtsMeter score={application.generated_resume.ats_score} /> : "No resume"}</td>
-                  <td className="px-4 py-3">{application.confirmation_number ?? "None"}</td>
+                  <td className="px-4 py-3">
+                    {application.confirmation_number ? (
+                      <div>
+                        <p className="font-semibold text-ink">{application.confirmation_number}</p>
+                        <p className="text-xs text-slate-500">CareerPilot receipt</p>
+                      </div>
+                    ) : (
+                      "None"
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-2">
                       <Link href={`/jobs/${application.job_listing_id}`} className="font-semibold text-brand">Job</Link>

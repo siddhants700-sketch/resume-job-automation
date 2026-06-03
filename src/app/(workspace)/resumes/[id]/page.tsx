@@ -34,17 +34,23 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
               Download Cover Letter
             </Link>
           ) : null}
-          <ClientActionButton endpoint={`/api/resume/${resume.id}/cover-letter/generate`} label={resume.cover_letter_json ? "Regenerate Cover Letter" : "Generate Cover Letter"} className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
-          <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" />
+          <ClientActionButton endpoint={`/api/resume/${resume.id}/cover-letter/generate`} label={resume.cover_letter_json ? "Regenerate Cover Letter" : "Generate Cover Letter"} successMessage="Cover letter ready" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+          <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" successMessage="Resume updated" inferSuccessHref={false} />
           {hasReview ? (
             <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
-              Review & Submit
+              Open Final Review
             </Link>
           ) : (
-            <ClientActionButton endpoint={`/api/applications/prepare/${resume.job_listing.id}`} label="Review & Submit" className="rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black" />
+            <ClientActionButton endpoint={`/api/applications/prepare/${resume.job_listing.id}`} label="Prepare Final Review" successMessage="Review step ready" className="rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black" />
           )}
         </div>
       </div>
+      <section className="rounded-lg border border-line bg-white p-4 shadow-sm">
+        <h2 className="font-semibold text-ink">What happens next</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">
+          Prepare Final Review checks required fields and moves you to the final confirmation screen. The job is not recorded as applied until you confirm submission there.
+        </p>
+      </section>
       {resume.cover_letter_json ? (
         <section className="rounded-lg border border-line bg-white p-4 shadow-sm">
           <h2 className="font-semibold text-ink">Cover Letter Ready</h2>

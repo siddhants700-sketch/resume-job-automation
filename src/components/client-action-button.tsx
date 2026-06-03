@@ -39,6 +39,9 @@ export function ClientActionButton({
   method = "POST",
   body,
   confirmText,
+  successHref,
+  successMessage = "Done",
+  inferSuccessHref = true,
   className = "rounded-md bg-brand px-3 py-2 text-sm font-semibold text-white hover:bg-brand/90"
 }: {
   endpoint: string;
@@ -46,6 +49,9 @@ export function ClientActionButton({
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   confirmText?: string;
+  successHref?: string;
+  successMessage?: string;
+  inferSuccessHref?: boolean;
   className?: string;
 }) {
   const router = useRouter();
@@ -74,7 +80,22 @@ export function ClientActionButton({
       setMessage(data.error ?? "Action failed");
       return;
     }
-    setMessage("Done");
+    setMessage(successMessage);
+
+    const inferredHref =
+      inferSuccessHref && data?.draft
+        ? "/drafts"
+        : inferSuccessHref && data?.application
+          ? "/applications/review"
+          : inferSuccessHref && data?.resume?.id
+            ? `/resumes/${data.resume.id}`
+            : null;
+    const nextHref = successHref ?? inferredHref;
+    if (nextHref) {
+      router.push(nextHref);
+      return;
+    }
+
     router.refresh();
   }
 

@@ -154,7 +154,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="bg-[#f8faf7] px-5 py-16 sm:px-8 lg:px-10">
+      <section className="bg-[#f8faf7] px-5 pb-8 pt-14 sm:px-8 lg:px-10">
         <div className="mx-auto max-w-7xl">
           <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
             <div>
@@ -200,7 +200,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="bg-[#f8faf7] px-5 py-20 sm:px-8 lg:px-10">
+      <section className="bg-[#f8faf7] px-5 pb-16 pt-8 sm:px-8 lg:px-10">
         <div className="mx-auto max-w-7xl">
           <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
             <div>
@@ -231,6 +231,12 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+      <footer className="border-t border-line bg-white px-5 py-6 sm:px-8 lg:px-10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+          <p>Copyright © 2026 CareerPilot. All rights reserved.</p>
+          <p className="font-semibold text-ink">Made by Sid/Yad.</p>
+        </div>
+      </footer>
     </main>
   );
 }

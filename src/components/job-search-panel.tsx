@@ -11,9 +11,14 @@ type Job = {
   job_title: string;
   location?: string | null;
   source: string;
+  description: string;
+  requirements: string[];
+  preferred_qualifications?: string[];
   estimated_match_score: number;
   application_method: string;
   salary_range?: string | null;
+  employment_type?: string | null;
+  remote_type?: string | null;
 };
 
 function splitList(value: FormDataEntryValue | null) {
@@ -28,6 +33,7 @@ export function JobSearchPanel() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [requestedCount, setRequestedCount] = useState(20);
   const [loading, setLoading] = useState(false);
 
   async function search(event: React.FormEvent<HTMLFormElement>) {
@@ -35,6 +41,7 @@ export function JobSearchPanel() {
     setLoading(true);
     setMessage("");
     const form = new FormData(event.currentTarget);
+    const requested = Number(form.get("requested_count") || 20);
     const payload = {
       target_job_title: form.get("target_job_title"),
       job_description: form.get("job_description"),
@@ -43,10 +50,11 @@ export function JobSearchPanel() {
       experience_level: form.get("experience_level"),
       salary_range: form.get("salary_range"),
       industry: form.get("industry"),
-      requested_count: Number(form.get("requested_count") || 10),
+      requested_count: requested,
       keywords: splitList(form.get("keywords")),
       excluded_keywords: splitList(form.get("excluded_keywords"))
     };
+    setRequestedCount(requested);
     const response = await fetch("/api/jobs/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -60,6 +68,11 @@ export function JobSearchPanel() {
     }
     setJobs(data.jobs ?? []);
     setSelected([]);
+    setMessage(
+      (data.jobs ?? []).length < requested
+        ? `Showing ${(data.jobs ?? []).length} of ${requested} requested. The connected providers returned fewer matching roles for this exact title/location.`
+        : `Showing ${requested} matching jobs.`
+    );
   }
 
   async function selectJobs() {
@@ -127,33 +140,60 @@ export function JobSearchPanel() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-ink">Job Results</h2>
-              <p className="mt-1 text-sm text-slate-500">CareerPilot expands the search automatically when fewer than 20 jobs come back.</p>
+              <p className="mt-1 text-sm text-slate-500">Showing {jobs.length} of {requestedCount} requested roles. Open a card to read the job description before selecting.</p>
             </div>
             <button disabled={!selected.length} onClick={selectJobs} className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
               Select Jobs
             </button>
           </div>
           {jobs.map((job) => (
-            <label key={job.id} className="flex flex-col gap-4 rounded-lg border border-line bg-white p-4 shadow-sm md:flex-row md:items-center md:justify-between">
-              <div className="flex gap-3">
+            <article key={job.id} className="rounded-lg border border-line bg-white p-4 shadow-sm transition hover:border-brand/35 hover:shadow-md">
+              <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div className="flex min-w-0 gap-3">
                 <input
+                  aria-label={`Select ${job.job_title} at ${job.company_name}`}
                   type="checkbox"
                   checked={selected.includes(job.id)}
                   onChange={(event) => setSelected((current) => (event.target.checked ? [...current, job.id] : current.filter((id) => id !== job.id)))}
                   className="mt-1 h-4 w-4 rounded border-line text-brand"
                 />
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold text-ink">{job.job_title}</p>
                   <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <StatusBadge value={job.application_method} />
                     <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
                     {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}
+                    {job.remote_type ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.remote_type}</span> : null}
                   </div>
                 </div>
               </div>
               <AtsMeter score={job.estimated_match_score} />
-            </label>
+              </div>
+              <details className="mt-4 rounded-md border border-line bg-field/70 px-3 py-2">
+                <summary className="cursor-pointer text-sm font-semibold text-brand">View job description</summary>
+                <div className="mt-3 space-y-3 text-sm leading-6 text-slate-700">
+                  <p>{job.description}</p>
+                  {job.requirements?.length ? (
+                    <div>
+                      <p className="font-semibold text-ink">Requirements</p>
+                      <ul className="mt-1 list-disc space-y-1 pl-5">
+                        {job.requirements.slice(0, 8).map((requirement) => <li key={requirement}>{requirement}</li>)}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {job.preferred_qualifications?.length ? (
+                    <div>
+                      <p className="font-semibold text-ink">Preferred</p>
+                      <ul className="mt-1 list-disc space-y-1 pl-5">
+                        {job.preferred_qualifications.slice(0, 6).map((qualification) => <li key={qualification}>{qualification}</li>)}
+                      </ul>
+                    </div>
+                  ) : null}
+                  <a href={`/jobs/${job.id}`} className="inline-flex font-semibold text-brand">Open full job record</a>
+                </div>
+              </details>
+            </article>
           ))}
         </section>
       ) : null}

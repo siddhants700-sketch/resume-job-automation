@@ -39,6 +39,10 @@ const requestTimeoutMs = 12000;
 const minimumDiscoveryCount = 20;
 const weakLocationTerms = new Set(["united", "states", "usa", "remote", "worldwide", "global"]);
 
+function directCrawlersEnabled() {
+  return process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "false";
+}
+
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
   if (lower.includes("linkedin")) return "easy_apply";
@@ -495,7 +499,7 @@ async function fetchMuseJobs(input: JobSearchInput): Promise<SearchJobCandidate[
 }
 
 async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "Indeed" | "LinkedIn"): Promise<SearchJobCandidate[]> {
-  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+  if (!directCrawlersEnabled()) return [];
 
   const url =
     source === "Indeed"
@@ -537,7 +541,7 @@ async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "Indeed
 }
 
 async function fetchGoogleDirectCrawlerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
-  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+  if (!directCrawlersEnabled()) return [];
 
   const url = new URL("https://www.google.com/search");
   url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:indeed.com/jobs"));
@@ -583,7 +587,7 @@ function linkedinCode(value: string | null | undefined, map: Record<string, stri
 }
 
 async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
-  if (process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "true") return [];
+  if (!directCrawlersEnabled()) return [];
 
   const target = discoveryTargetCount(input);
   const baseUrl = new URL("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search");
@@ -594,20 +598,26 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
   if (remoteCode) baseUrl.searchParams.set("f_WT", remoteCode);
   if (experienceCode) baseUrl.searchParams.set("f_E", experienceCode);
   baseUrl.searchParams.set("f_TPR", "r604800");
-  baseUrl.searchParams.set("start", "0");
 
-  const html = await fetch(baseUrl, {
-    headers: {
-      Accept: "text/html,application/xhtml+xml",
-      "Accept-Language": "en-US,en;q=0.9",
-      Referer: "https://www.linkedin.com/jobs"
-    }
-  }).then(async (response) => {
-    if (!response.ok) throw new Error(`LinkedIn guest jobs API failed: ${response.status}`);
-    return response.text();
-  });
+  const htmlPages: string[] = [];
+  for (let start = 0; start < target; start += 25) {
+    const pageUrl = new URL(baseUrl);
+    pageUrl.searchParams.set("start", String(start));
+    const html = await fetch(pageUrl, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.linkedin.com/jobs"
+      }
+    }).then(async (response) => {
+      if (!response.ok) throw new Error(`LinkedIn guest jobs API failed: ${response.status}`);
+      return response.text();
+    });
+    if (!html.trim()) break;
+    htmlPages.push(html);
+  }
 
-  const cards = html.match(/<li[\s\S]*?<\/li>/gi) ?? [];
+  const cards = htmlPages.flatMap((html) => html.match(/<li[\s\S]*?<\/li>/gi) ?? []);
   return cards
     .map((card): SearchJobCandidate | null => {
       const title = htmlToText(card.match(/base-search-card__title[^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? "");

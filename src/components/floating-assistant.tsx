@@ -2,14 +2,30 @@
 
 import Link from "next/link";
 import { MessageCircle, Send } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChatPanel } from "@/components/chat-panel";
 
 export function FloatingAssistant() {
   const [open, setOpen] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function openAssistant() {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setOpen(true);
+  }
+
+  function closeAssistant() {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setOpen(false), 180);
+  }
 
   return (
-    <aside className="fixed bottom-24 right-3 z-40 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6" aria-label="Assistant and feedback">
+    <aside
+      className="fixed bottom-24 right-3 z-40 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6"
+      aria-label="Assistant and feedback"
+      onMouseEnter={openAssistant}
+      onMouseLeave={closeAssistant}
+    >
       {open ? (
         <div className="mb-2">
           <ChatPanel compact onClose={() => setOpen(false)} />
@@ -18,6 +34,7 @@ export function FloatingAssistant() {
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
+        onFocus={openAssistant}
         aria-expanded={open}
         className="focus-ring group inline-flex items-center gap-3 rounded-full border border-white/70 bg-[#13231f] px-4 py-3 text-sm font-semibold text-white shadow-xl shadow-emerald-950/20 backdrop-blur-xl transition hover:bg-black"
       >

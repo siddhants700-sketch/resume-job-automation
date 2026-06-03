@@ -36,7 +36,7 @@ export function TopGlassNav({ role }: { role: string }) {
   const nav = role === "master_admin" ? [...userNav, ...adminNav] : userNav;
 
   return (
-    <nav className="no-scrollbar flex h-12 items-center gap-2 overflow-x-auto">
+    <nav className="flex flex-wrap items-center gap-2">
       {nav.map((item) => {
         const Icon = item.icon;
         const active = isActive(pathname, item.href);

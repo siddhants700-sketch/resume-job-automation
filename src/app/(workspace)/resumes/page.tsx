@@ -37,6 +37,9 @@ export default async function ResumesPage() {
                     <Link href={`/api/resume/${resume.id}/download`} className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
                       Download PDF
                     </Link>
+                    <Link href={`/api/resume/${resume.id}/download?format=word`} className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
+                      Download Word
+                    </Link>
                     <Link href={`/resumes/${resume.id}/ats`} className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
                       ATS Report
                     </Link>

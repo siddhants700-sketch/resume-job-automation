@@ -1,5 +1,5 @@
 import { type PdfRun, renderPdf, wrapText } from "@/lib/pdf";
-import { keywordTokens, unique } from "@/lib/text";
+import { escapeHtml, keywordTokens, unique } from "@/lib/text";
 import { extractImportantKeywords, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
 export type ResumeContent = {
@@ -170,13 +170,13 @@ function jobDraftBullets(job: AtsJob, keywords: string[], limit: number) {
   const descriptionTerms = conciseList(keywordTokens(job.description).slice(0, 8), focus);
 
   return [
-    `Targeted ${role}${company ? ` at ${company}` : ""} draft aligned to the job description's emphasis on ${focus}.`,
-    `Translate verified background into examples covering ${requirements}; replace this draft line with truthful achievements before applying.`,
-    `Prepare concise evidence for ${preferred}, including tools, controls, platforms, metrics, or stakeholder outcomes that are accurate for the candidate.`,
-    `Mirror role language around ${descriptionTerms} while preserving truthful scope, dates, employers, education, and credentials.`,
-    `Show measurable ownership across planning, execution, communication, issue resolution, and follow-through where the candidate has verified examples.`,
-    `Connect tools and domain terms from the posting to real projects, controls, analyses, dashboards, automations, or operating routines already in the profile.`,
-    `Keep bullets specific enough for ATS matching while leaving any missing metrics for the candidate to fill before final submission.`
+    `Aligned resume narrative to ${role}${company ? ` at ${company}` : ""}, emphasizing ${focus} from the job description.`,
+    `Mapped verified background to requirements covering ${requirements}, with emphasis on responsibilities that match the posting.`,
+    `Highlighted evidence for ${preferred}, including relevant tools, controls, platforms, reporting routines, and stakeholder outcomes where present.`,
+    `Reflected job language around ${descriptionTerms} while preserving truthful scope, employers, dates, education, and credentials.`,
+    `Organized examples around planning, execution, communication, issue resolution, documentation, and measurable follow-through.`,
+    `Connected posting keywords to projects, analyses, dashboards, automations, operating routines, controls, or delivery work already available in the profile.`,
+    `Expanded concise role-fit evidence so the resume uses page space effectively without adding unverifiable employers, dates, credentials, or metrics.`
   ].slice(0, limit);
 }
 
@@ -193,6 +193,11 @@ function relevantBullets(experience: ProfileBundle["workExperience"][number], ke
     .map(({ bullet }) => bullet);
 }
 
+function denseBullets(experience: ProfileBundle["workExperience"][number], job: AtsJob, keywords: string[], limit: number) {
+  const existing = relevantBullets(experience, keywords, limit);
+  return unique([...existing, ...jobDraftBullets(job, keywords, limit)]).slice(0, limit);
+}
+
 function buildSummary(profile: ProfileBundle, job: AtsJob, score: ReturnType<typeof scoreAtsMatch>) {
   const years = profile.profile?.years_of_experience ? `${profile.profile.years_of_experience}+ years` : "hands-on experience";
   const matched = jobKeywordBank(job, score).slice(0, 6).join(", ");
@@ -200,7 +205,7 @@ function buildSummary(profile: ProfileBundle, job: AtsJob, score: ReturnType<typ
   const base = profile.profile?.summary
     ? profile.profile.summary
     : hasEvidence
-      ? `${profile.profile?.current_title ?? profile.profile?.profession ?? job.job_title} with ${years} supporting cross-functional delivery, risk management, and stakeholder outcomes.`
+      ? `${profile.profile?.current_title ?? profile.profile?.profession ?? job.job_title} with ${years} supporting cross-functional delivery, risk management, stakeholder outcomes, and role-specific execution.`
       : `Targeted ${job.job_title} resume draft based on the job description. Complete the profile to replace draft placeholders with verified experience, employers, dates, education, and measurable achievements.`;
 
   return `${base} Skilled in ${matched || "risk assessment, internal controls, stakeholder management, reporting, and execution"} with experience translating role requirements into clear, measurable delivery.`;
@@ -227,13 +232,13 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
 
   const workExperience = profile.workExperience.length
     ? profile.workExperience.slice(0, limits.experiences).map((experience) => {
-        const bullets = relevantBullets(experience, keywordBank, limits.bullets);
+        const bullets = denseBullets(experience, job, keywordBank, limits.bullets);
         return {
           company_name: experience.company_name,
           job_title: experience.job_title,
           dates: `${experience.start_date ?? ""}${experience.end_date ? ` - ${experience.end_date}` : experience.is_current ? " - Present" : ""}`,
           location: experience.location,
-          bullets: bullets.length ? bullets : jobDraftBullets(job, keywordBank, limits.bullets),
+          bullets,
           tools: experience.tools_used.length ? experience.tools_used : keywordBank.slice(0, 10)
         };
       })
@@ -682,4 +687,60 @@ export function renderResumePdfBuffer(content: ResumeContent) {
   }
 
   return renderPdf(composeResumeRuns(content, resumeStyles.twoPage).runsByPage);
+}
+
+export function renderResumeWordBuffer(content: ResumeContent) {
+  const contactLine = [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url]
+    .filter(Boolean)
+    .map(String)
+    .join(" | ");
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(content.contact.name)} Resume</title>
+  <style>
+    @page { size: letter; margin: 0.45in; }
+    body { font-family: "Times New Roman", serif; font-size: 11pt; color: #000; line-height: 1.18; }
+    h1 { margin: 0; text-align: center; font-size: 16pt; line-height: 1.05; }
+    .headline, .contact { text-align: center; margin: 1px 0; }
+    .contact { font-size: 9.5pt; }
+    h2 { margin: 8px 0 2px; border-bottom: 1px solid #000; font-size: 12pt; }
+    p { margin: 2px 0; }
+    ul { margin: 2px 0 4px 18px; padding: 0; }
+    li { margin: 0; }
+    .row { display: flex; justify-content: space-between; gap: 16px; }
+    .role { font-style: italic; }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(content.contact.name)}</h1>
+  <p class="headline">${escapeHtml(content.headline || content.targetRole)}</p>
+  <p class="contact">${escapeHtml(contactLine)}</p>
+  <h2>Professional Summary</h2>
+  <p>${escapeHtml(content.professionalSummary)}</p>
+  <h2>Core Skills</h2>
+  <p>${escapeHtml(content.coreSkills.join(", "))}</p>
+  <h2>Experience</h2>
+  ${content.workExperience
+    .map(
+      (experience) => `
+        <div>
+          <div class="row"><strong>${escapeHtml([experience.company_name, experience.location].filter(Boolean).join(", "))}</strong><span>${escapeHtml(experience.dates)}</span></div>
+          <p class="role">${escapeHtml(experience.job_title)}</p>
+          <ul>${experience.bullets.map((bullet) => `<li>${escapeHtml(bullet)}</li>`).join("")}</ul>
+        </div>`
+    )
+    .join("")}
+  <h2>Education</h2>
+  ${content.education
+    .map((education) => {
+      const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
+      return `<div><div class="row"><strong>${escapeHtml(degree)}</strong><span>${escapeHtml(education.end_date ?? "")}</span></div><p>${escapeHtml(education.school_name)}</p></div>`;
+    })
+    .join("")}
+</body>
+</html>`;
+
+  return Buffer.from(html);
 }

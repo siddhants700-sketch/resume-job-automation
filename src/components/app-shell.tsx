@@ -15,21 +15,23 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e9f3ef_0,#f6f7f2_32%,#eef2ee_70%,#f8faf7_100%)]">
       <header className="sticky top-0 z-20 border-b border-white/45 bg-white/52 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
         <div className="mx-auto max-w-[1500px] px-3 py-3 sm:px-6">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-white/64 bg-white/70 px-3 py-3 shadow-sm shadow-slate-900/6 backdrop-blur-2xl lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-4">
-            <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
-              <BrandMark className="h-10 w-10" />
-              <span className="truncate">CareerPilot</span>
-            </Link>
-            <div className="col-span-2 min-w-0 lg:col-span-1 lg:col-start-2 lg:row-start-1">
-              <TopGlassNav role={user.role} />
-            </div>
-            <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end gap-3 lg:col-start-3">
-              <div className="hidden text-right sm:block">
-                <p className="text-xs text-slate-500">Signed in as</p>
-                <p className="text-sm font-semibold text-ink">{user.full_name}</p>
+          <div className="rounded-2xl border border-white/64 bg-white/70 shadow-sm shadow-slate-900/6 backdrop-blur-2xl">
+            <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
+                <BrandMark className="h-10 w-10" />
+                <span className="truncate">CareerPilot</span>
+              </Link>
+              <div className="flex shrink-0 flex-wrap items-center gap-3 sm:justify-end">
+                <div className="hidden text-right sm:block">
+                  <p className="text-xs text-slate-500">Signed in as</p>
+                  <p className="text-sm font-semibold text-ink">{user.full_name}</p>
+                </div>
+                <span className="rounded-full border border-white/65 bg-white/72 px-3 py-1 text-xs font-semibold capitalize text-slate-600 shadow-sm">{user.role.replace(/_/g, " ")}</span>
+                <LogoutButton />
               </div>
-              <span className="rounded-full border border-white/65 bg-white/72 px-3 py-1 text-xs font-semibold capitalize text-slate-600 shadow-sm">{user.role.replace(/_/g, " ")}</span>
-              <LogoutButton />
+            </div>
+            <div className="border-t border-white/60 px-3 pb-3 pt-3">
+              <TopGlassNav role={user.role} />
             </div>
           </div>
         </div>

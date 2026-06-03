@@ -1,5 +1,6 @@
 import { type PdfTextRun, renderPdf, wrapText } from "@/lib/pdf";
 import type { ResumeContent } from "@/lib/resume";
+import { escapeHtml } from "@/lib/text";
 
 export type CoverLetterContent = {
   contact: {
@@ -213,4 +214,37 @@ export function renderCoverLetterPdfBuffer(content: CoverLetterContent) {
   line(content.signature, { size: 10.2, gap: 13 });
 
   return renderPdf([runs]);
+}
+
+export function renderCoverLetterWordBuffer(content: CoverLetterContent) {
+  const senderLines = [content.contact.location, content.contact.phone, content.contact.email, content.contact.linkedin_url].filter(Boolean).map(String);
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(content.signature)} Cover Letter</title>
+  <style>
+    @page { size: letter; margin: 0.75in; }
+    body { font-family: "Times New Roman", serif; font-size: 11pt; color: #000; line-height: 1.32; }
+    p { margin: 0 0 12px; }
+    .block { margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <div class="block">${senderLines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}</div>
+  <p>${escapeHtml(content.date)}</p>
+  <div class="block">
+    <p>${escapeHtml(content.recipient.name)}</p>
+    <p>${escapeHtml(content.recipient.company)}</p>
+    <p>${escapeHtml(content.recipient.teamOrRole)}</p>
+    ${content.recipient.location ? `<p>${escapeHtml(content.recipient.location)}</p>` : ""}
+  </div>
+  <p>${escapeHtml(content.greeting)}</p>
+  ${content.paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}
+  <p>${escapeHtml(content.closing)}</p>
+  <p>${escapeHtml(content.signature)}</p>
+</body>
+</html>`;
+
+  return Buffer.from(html);
 }

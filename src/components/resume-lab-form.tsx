@@ -115,11 +115,21 @@ export function ResumeLabForm() {
                 <Download aria-hidden="true" className="h-4 w-4" />
                 Resume PDF
               </Link>
+              <Link href={`/api/resume/${result.id}/download?format=word`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-slate-50">
+                <Download aria-hidden="true" className="h-4 w-4" />
+                Resume Word
+              </Link>
               {result.coverLetterCreated ? (
-                <Link href={`/api/resume/${result.id}/cover-letter/download`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-slate-50">
-                  <Download aria-hidden="true" className="h-4 w-4" />
-                  Cover Letter
-                </Link>
+                <>
+                  <Link href={`/api/resume/${result.id}/cover-letter/download`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-slate-50">
+                    <Download aria-hidden="true" className="h-4 w-4" />
+                    Cover PDF
+                  </Link>
+                  <Link href={`/api/resume/${result.id}/cover-letter/download?format=word`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-slate-50">
+                    <Download aria-hidden="true" className="h-4 w-4" />
+                    Cover Word
+                  </Link>
+                </>
               ) : null}
             </div>
           </div>

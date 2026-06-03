@@ -21,11 +21,32 @@ type Job = {
   remote_type?: string | null;
 };
 
+type JobSearchPayload = {
+  target_job_title: FormDataEntryValue | string | null;
+  job_description: FormDataEntryValue | string | null;
+  location: FormDataEntryValue | string | null;
+  remote_type: FormDataEntryValue | string | null;
+  experience_level: FormDataEntryValue | string | null;
+  salary_range: FormDataEntryValue | string | null;
+  industry: FormDataEntryValue | string | null;
+  requested_count: number;
+  keywords: string[];
+  excluded_keywords: string[];
+};
+
 function splitList(value: FormDataEntryValue | null) {
   return String(value ?? "")
     .split(/\r?\n|,/)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function jobKey(job: Job) {
+  return [job.source, job.company_name, job.job_title, job.location ?? "", job.description.slice(0, 90)]
+    .join("|")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function JobSearchPanel() {
@@ -35,14 +56,44 @@ export function JobSearchPanel() {
   const [message, setMessage] = useState("");
   const [requestedCount, setRequestedCount] = useState(20);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [lastPayload, setLastPayload] = useState<JobSearchPayload | null>(null);
+
+  async function runSearch(payload: JobSearchPayload, options: { append?: boolean } = {}) {
+    options.append ? setLoadingMore(true) : setLoading(true);
+    setMessage("");
+    const response = await fetch("/api/jobs/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    options.append ? setLoadingMore(false) : setLoading(false);
+    if (!response.ok) {
+      setMessage(data.error ?? "Search failed");
+      return;
+    }
+
+    const nextJobs = (data.jobs ?? []) as Job[];
+    const mergedJobs = options.append
+      ? [...jobs, ...nextJobs].filter((job, index, all) => all.findIndex((candidate) => jobKey(candidate) === jobKey(job)) === index)
+      : nextJobs;
+    setJobs(mergedJobs);
+    setSelected([]);
+    setRequestedCount(payload.requested_count);
+    setLastPayload(payload);
+    setMessage(
+      mergedJobs.length < payload.requested_count
+        ? `Showing ${mergedJobs.length} of ${payload.requested_count} requested. Use Try finding more to broaden the pass, or adjust title/location if the source has fewer exact matches.`
+        : `Showing ${mergedJobs.length} matching jobs.`
+    );
+  }
 
   async function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
-    setMessage("");
     const form = new FormData(event.currentTarget);
     const requested = Number(form.get("requested_count") || 20);
-    const payload = {
+    const payload: JobSearchPayload = {
       target_job_title: form.get("target_job_title"),
       job_description: form.get("job_description"),
       location: form.get("location"),
@@ -54,24 +105,17 @@ export function JobSearchPanel() {
       keywords: splitList(form.get("keywords")),
       excluded_keywords: splitList(form.get("excluded_keywords"))
     };
-    setRequestedCount(requested);
-    const response = await fetch("/api/jobs/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await response.json().catch(() => ({}));
-    setLoading(false);
-    if (!response.ok) {
-      setMessage(data.error ?? "Search failed");
-      return;
-    }
-    setJobs(data.jobs ?? []);
-    setSelected([]);
-    setMessage(
-      (data.jobs ?? []).length < requested
-        ? `Showing ${(data.jobs ?? []).length} of ${requested} requested. The connected providers returned fewer matching roles for this exact title/location.`
-        : `Showing ${requested} matching jobs.`
+    await runSearch(payload);
+  }
+
+  async function findMoreJobs() {
+    if (!lastPayload) return;
+    await runSearch(
+      {
+        ...lastPayload,
+        requested_count: Math.min(100, Math.max(requestedCount + 20, jobs.length + 20))
+      },
+      { append: true }
     );
   }
 
@@ -150,25 +194,25 @@ export function JobSearchPanel() {
             <article key={job.id} className="rounded-lg border border-line bg-white p-4 shadow-sm transition hover:border-brand/35 hover:shadow-md">
               <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div className="flex min-w-0 gap-3">
-                <input
-                  aria-label={`Select ${job.job_title} at ${job.company_name}`}
-                  type="checkbox"
-                  checked={selected.includes(job.id)}
-                  onChange={(event) => setSelected((current) => (event.target.checked ? [...current, job.id] : current.filter((id) => id !== job.id)))}
-                  className="mt-1 h-4 w-4 rounded border-line text-brand"
-                />
-                <div className="min-w-0">
-                  <p className="font-semibold text-ink">{job.job_title}</p>
-                  <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <StatusBadge value={job.application_method} />
-                    <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
-                    {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}
-                    {job.remote_type ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.remote_type}</span> : null}
+                  <input
+                    aria-label={`Select ${job.job_title} at ${job.company_name}`}
+                    type="checkbox"
+                    checked={selected.includes(job.id)}
+                    onChange={(event) => setSelected((current) => (event.target.checked ? [...current, job.id] : current.filter((id) => id !== job.id)))}
+                    className="mt-1 h-4 w-4 rounded border-line text-brand"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{job.job_title}</p>
+                    <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <StatusBadge value={job.application_method} />
+                      <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
+                      {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}
+                      {job.remote_type ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.remote_type}</span> : null}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <AtsMeter score={job.estimated_match_score} />
+                <AtsMeter score={job.estimated_match_score} />
               </div>
               <details className="mt-4 rounded-md border border-line bg-field/70 px-3 py-2">
                 <summary className="cursor-pointer text-sm font-semibold text-brand">View job description</summary>
@@ -195,6 +239,14 @@ export function JobSearchPanel() {
               </details>
             </article>
           ))}
+          {jobs.length < requestedCount ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line bg-white/72 p-4">
+              <button type="button" disabled={loadingMore || loading || !lastPayload} onClick={findMoreJobs} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field disabled:opacity-50">
+                {loadingMore ? "Finding more..." : "Try finding more"}
+              </button>
+              <p className="text-sm text-slate-600">Runs a broader pass and appends new unique roles when providers return them.</p>
+            </div>
+          ) : null}
         </section>
       ) : null}
     </div>

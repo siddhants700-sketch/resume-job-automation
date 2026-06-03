@@ -39,7 +39,7 @@ export function normalizePdfText(value: string) {
 }
 
 export function approximateTextWidth(text: string, size: number) {
-  return normalizePdfText(text).length * size * 0.46;
+  return normalizePdfText(text).length * size * 0.43;
 }
 
 export function wrapText(text: string, maxWidth: number, size = 10) {

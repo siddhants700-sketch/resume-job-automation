@@ -485,10 +485,13 @@ type ResumePdfStyle = {
   experienceAfter: number;
 };
 
+const resumeLeft = 28.8;
+const resumeRight = 583.2;
+
 const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePdfStyle> = {
   full: {
-    margin: 32.4,
-    right: 579.6,
+    margin: resumeLeft,
+    right: resumeRight,
     pageTop: 747.2,
     pageBottom: 31.6,
     small: 11.7,
@@ -503,15 +506,15 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
     headerNameGap: 15.4,
     headerTitleGap: 13.8,
     headerContactGap: 17,
-    titleGap: 9.1,
+    titleGap: 12.4,
     bulletIndent: 6.4,
     bulletTextIndent: 17.2,
     bulletGap: 13.75,
     experienceAfter: 5.4
   },
   balanced: {
-    margin: 32.4,
-    right: 579.6,
+    margin: resumeLeft,
+    right: resumeRight,
     pageTop: 746.8,
     pageBottom: 32.4,
     small: 10.8,
@@ -526,15 +529,15 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
     headerNameGap: 14.2,
     headerTitleGap: 12.8,
     headerContactGap: 15.4,
-    titleGap: 8.1,
+    titleGap: 11,
     bulletIndent: 6,
     bulletTextIndent: 16.2,
     bulletGap: 12.1,
     experienceAfter: 3.6
   },
   compact: {
-    margin: 32.4,
-    right: 579.6,
+    margin: resumeLeft,
+    right: resumeRight,
     pageTop: 746.8,
     pageBottom: 32.4,
     small: 10.15,
@@ -549,15 +552,15 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
     headerNameGap: 13,
     headerTitleGap: 12,
     headerContactGap: 14.4,
-    titleGap: 7.4,
+    titleGap: 10.2,
     bulletIndent: 5.8,
     bulletTextIndent: 15,
     bulletGap: 11.05,
     experienceAfter: 2.4
   },
   twoPage: {
-    margin: 32.4,
-    right: 579.6,
+    margin: resumeLeft,
+    right: resumeRight,
     pageTop: 746.8,
     pageBottom: 32.4,
     small: 10.9,
@@ -572,7 +575,7 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
     headerNameGap: 14.2,
     headerTitleGap: 12.8,
     headerContactGap: 15.4,
-    titleGap: 8.1,
+    titleGap: 11,
     bulletIndent: 6,
     bulletTextIndent: 16.2,
     bulletGap: 12.15,

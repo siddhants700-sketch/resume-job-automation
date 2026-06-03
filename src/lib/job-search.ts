@@ -202,6 +202,21 @@ function filterAndRankJobs(jobs: SearchJobCandidate[], input: JobSearchInput) {
     .map(({ job }) => job);
 }
 
+function supplementaryRankedJobs(jobs: SearchJobCandidate[], input: JobSearchInput, excluded: SearchJobCandidate[]) {
+  const excludedKeys = new Set(excluded.map((job) => `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`));
+  return jobs
+    .map((job) => ({
+      job,
+      key: `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`,
+      score: relevanceScore(job, input),
+      coverage: titleCoverage(job, input),
+      locationOk: locationMatches(job, input)
+    }))
+    .filter(({ key, score, coverage, locationOk }) => !excludedKeys.has(key) && locationOk && score >= 8 && coverage >= 0.18)
+    .sort((a, b) => b.score - a.score)
+    .map(({ job }) => job);
+}
+
 function discoveryTargetCount(input: JobSearchInput) {
   return Math.min(100, Math.max(input.requested_count, minimumDiscoveryCount));
 }
@@ -844,8 +859,10 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
   const target = discoveryTargetCount(input);
   const discoveredJobs = await progressiveProviderJobs(input);
-  const rankedJobs = filterAndRankJobs(dedupeJobs(discoveredJobs), input);
-  const rawJobs = rankedJobs.length ? rankedJobs : sampleJobs(input);
+  const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs);
+  const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, input);
+  const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, input, rankedJobs) : [];
+  const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(input);
 
   return rawJobs
     .filter((job) =>

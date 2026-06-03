@@ -154,48 +154,51 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="bg-[#f8faf7] px-5 pb-8 pt-14 sm:px-8 lg:px-10">
-        <div className="mx-auto max-w-7xl">
-          <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
+      <section className="relative overflow-hidden bg-[linear-gradient(135deg,#f8faf7_0%,#eefcf6_45%,#f5fbff_100%)] px-5 pb-8 pt-14 sm:px-8 lg:px-10">
+        <div className="absolute inset-0 opacity-[0.12] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
+        <div className="relative mx-auto max-w-7xl">
+          <div className="grid gap-6 lg:grid-cols-[0.82fr_1.18fr] lg:items-end">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand">How Autopilot Works</p>
               <h2 className="mt-4 text-4xl font-semibold leading-none tracking-normal text-ink sm:text-5xl">
                 A job-search agent team with checkpoints.
               </h2>
-              <p className="mt-5 text-base leading-7 text-slate-600">
-                CareerPilot uses a guided agent flow: profile, scout, tailor, apply, receipt, and learning loop. The goal is fewer repeated clicks without pretending to be the user.
-              </p>
-              <div className="mt-6 rounded-lg border border-[#f0d2b6] bg-[#fff8ef] p-5">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck aria-hidden="true" className="h-5 w-5 text-[#b45309]" />
-                  <h3 className="font-semibold text-ink">Guardrails</h3>
-                </div>
-                <ul className="mt-4 space-y-3">
-                  {guardrails.map((guardrail) => (
-                    <li key={guardrail} className="flex items-start gap-2 text-sm leading-6 text-slate-700">
-                      <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]" />
-                      <span>{guardrail}</span>
-                    </li>
-                  ))}
-                </ul>
+            </div>
+            <p className="max-w-3xl text-base leading-7 text-slate-600 lg:justify-self-end">
+              CareerPilot uses a guided agent flow: profile, scout, tailor, apply, receipt, and learning loop. The goal is fewer repeated clicks without pretending to be the user.
+            </p>
+          </div>
+          <div className="mt-8 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <article className="min-h-[196px] rounded-2xl border border-white/70 bg-white/68 p-5 shadow-[0_22px_70px_rgba(18,27,26,0.10)] backdrop-blur-2xl">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white shadow-sm">
+                  <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+                </span>
+                <h3 className="font-semibold text-ink">Guardrails</h3>
               </div>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              {agentPipeline.map((agent) => {
-                const Icon = agent.icon;
-                return (
-                  <article key={agent.title} className="rounded-lg border border-line bg-white p-5 shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#13231f] text-white">
-                        <Icon aria-hidden="true" className="h-4 w-4" />
-                      </span>
-                      <h3 className="font-semibold text-ink">{agent.title}</h3>
-                    </div>
-                    <p className="mt-3 text-sm leading-6 text-slate-600">{agent.text}</p>
-                  </article>
-                );
-              })}
-            </div>
+              <ul className="mt-4 space-y-3">
+                {guardrails.map((guardrail) => (
+                  <li key={guardrail} className="flex items-start gap-2 text-sm leading-6 text-slate-700">
+                    <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#2f7669]" />
+                    <span>{guardrail}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+            {agentPipeline.map((agent) => {
+              const Icon = agent.icon;
+              return (
+                <article key={agent.title} className="min-h-[196px] rounded-2xl border border-white/70 bg-white/68 p-5 shadow-[0_22px_70px_rgba(18,27,26,0.10)] backdrop-blur-2xl">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white shadow-sm">
+                      <Icon aria-hidden="true" className="h-4 w-4" />
+                    </span>
+                    <h3 className="font-semibold text-ink">{agent.title}</h3>
+                  </div>
+                  <p className="mt-3 text-sm leading-6 text-slate-600">{agent.text}</p>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>

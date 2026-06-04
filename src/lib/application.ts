@@ -76,9 +76,9 @@ export function findMissingApplicationFields(profile: ApplicationProfile, method
 }
 
 export function applicationSupportMessage(method: ApplicationMethod) {
-  if (method === "manual") return "CareerPilot can attempt this portal from the approved batch and records the job as applied only after runner evidence is returned.";
-  if (method === "workday") return "Use browser-assist for the Workday flow and pause for login, 2FA, CAPTCHA, legal attestations, and unknown fields.";
-  if (method === "easy_apply") return "Use a logged-in browser session and record the job as submitted only after portal evidence is returned.";
-  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields from the approved batch and record the job only after runner evidence is returned.";
-  return "Company portal support depends on the employer site. CareerPilot can attempt it from the approved batch and record only after runner evidence is returned.";
+  if (method === "manual") return "CareerPilot will try this employer page from the approved batch and move it into Applied Jobs when the runner reports success.";
+  if (method === "workday") return "CareerPilot can work through this Workday flow and pause when your input is needed.";
+  if (method === "easy_apply") return "CareerPilot can include this LinkedIn role in the approved batch.";
+  if (method === "greenhouse" || method === "lever") return "CareerPilot can fill known fields for this form from your saved profile.";
+  return "CareerPilot can try this company portal from the approved batch.";
 }

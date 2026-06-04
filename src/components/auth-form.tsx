@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PasswordField } from "@/components/password-field";
 
+const inviteCode = process.env.NEXT_PUBLIC_INVITE_CODE || "743342";
+
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -11,6 +13,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [verificationEmail, setVerificationEmail] = useState("");
   const [signupOtpStep, setSignupOtpStep] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [typedInviteCode, setTypedInviteCode] = useState("");
+  const inviteUnlocked = mode !== "signup" || typedInviteCode.trim() === inviteCode;
 
   function messageFrom(data: { error?: unknown; details?: unknown }, fallback: string) {
     return typeof data.details === "string" ? data.details : typeof data.error === "string" ? data.error : fallback;
@@ -32,7 +36,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       mode === "signup"
         ? {
             full_name: String(form.get("full_name") ?? ""),
-            email: String(form.get("email") ?? "")
+            email: String(form.get("email") ?? ""),
+            invite_code: String(form.get("invite_code") ?? "")
           }
         : {
             email: String(form.get("email") ?? ""),
@@ -136,21 +141,39 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <form key={`${mode}-credentials`} onSubmit={onSubmit} className="space-y-4">
       {mode === "signup" ? (
-        <label className="block">
-          <span className="text-sm font-semibold text-slate-700">Full name</span>
-          <input name="full_name" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
-        </label>
+        <>
+          <label htmlFor="signup-full-name" className="block">
+            <span className="text-sm font-semibold text-slate-700">Full name</span>
+            <input id="signup-full-name" name="full_name" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+          </label>
+          <label htmlFor="signup-invite-code" className="block">
+            <span className="text-sm font-semibold text-slate-700">Invite code</span>
+            <input
+              id="signup-invite-code"
+              name="invite_code"
+              required
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={typedInviteCode}
+              onChange={(event) => setTypedInviteCode(event.target.value)}
+              className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2"
+            />
+            <span className={`mt-1 block text-xs font-semibold ${inviteUnlocked ? "text-emerald-700" : "text-slate-500"}`}>
+              {inviteUnlocked ? "Invite accepted. Email code is unlocked." : "Enter the private invite code to unlock email OTP."}
+            </span>
+          </label>
+        </>
       ) : null}
-      <label className="block">
+      <label htmlFor={`${mode}-email`} className="block">
         <span className="text-sm font-semibold text-slate-700">Email</span>
-        <input name="email" type="email" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
+        <input id={`${mode}-email`} name="email" type="email" required className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2" />
       </label>
       {mode === "login" ? (
         <PasswordField name="password" label="Password" minLength={1} autoComplete="current-password" />
       ) : null}
       {notice ? <p className="rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-700">{notice}</p> : null}
       {error ? <p className="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-      <button disabled={loading} className="focus-ring w-full rounded-md bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand/90 disabled:opacity-60">
+      <button disabled={loading || !inviteUnlocked} className={`focus-ring w-full rounded-md px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${inviteUnlocked ? "bg-brand hover:bg-brand/90" : "bg-slate-300"}`}>
         {loading ? "Working..." : mode === "signup" ? "Send Email Code" : "Sign In"}
       </button>
     </form>

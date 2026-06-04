@@ -111,6 +111,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<ImportedSuggestion | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileCollapsed, setProfileCollapsed] = useState(false);
 
   function setDraftValue(name: string, value: string | boolean) {
     setDraft((current) => ({ ...current, [name]: value }));
@@ -192,9 +193,11 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       setImported(null);
       setMessage(`Profile saved.${importedMessage}`);
       setProfileSaved(true);
+      setProfileCollapsed(true);
     } catch (error) {
       setMessage(error instanceof Error ? `Profile saved, but imported resume details need review: ${error.message}` : "Profile saved, but imported resume details need review.");
       setProfileSaved(true);
+      setProfileCollapsed(true);
     }
     router.refresh();
   }
@@ -227,6 +230,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     const relatedCount = (importedData.skills?.length ?? 0) + (importedData.workExperience?.length ?? 0) + (importedData.education?.length ?? 0) + (importedData.certifications?.length ?? 0);
     setMessage(`AI filled the profile fields. Review them, then click Save Profile${relatedCount ? ` to save ${relatedCount} resume details too` : ""}.`);
     setProfileSaved(false);
+    setProfileCollapsed(false);
   }
 
   async function addQuick(endpoint: string, payload: unknown, form?: HTMLFormElement) {
@@ -282,7 +286,23 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
         {imported?.warnings?.length ? <p className="mt-3 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{imported.warnings.join(" ")}</p> : null}
       </form>
 
-      <form onSubmit={saveProfile} className="rounded-lg border border-line bg-white p-5 shadow-sm">
+      {profileCollapsed ? (
+        <section
+          tabIndex={0}
+          onMouseEnter={() => setProfileCollapsed(false)}
+          onFocus={() => setProfileCollapsed(false)}
+          className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl"
+        >
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Profile saved</p>
+          <h2 className="mt-2 text-xl font-semibold text-ink">Profile details are tucked away</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">Hover here to edit again, or continue to job search.</p>
+          <Link href="/jobs/search" className="focus-ring mt-4 inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black">
+            Next: Search jobs
+            <ArrowRight aria-hidden="true" className="h-4 w-4" />
+          </Link>
+        </section>
+      ) : (
+      <form onSubmit={saveProfile} className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl">
         <div className="grid gap-4 md:grid-cols-2">
           {fieldConfigs.map((field) => (
             <label key={field.name} className="block">
@@ -330,6 +350,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           {message ? <p className="text-sm text-slate-600">{message}</p> : null}
         </div>
       </form>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <form

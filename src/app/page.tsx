@@ -14,7 +14,7 @@ const productMoments = [
   {
     label: "Match",
     title: "Every resume responds to the role.",
-    body: "Resume fit signals, keyword coverage, and transparent skill gaps are generated from truthful profile data only.",
+    body: "ATS target signals, keyword coverage, and transparent skill gaps are generated from truthful profile data only.",
     icon: Radar
   },
   {
@@ -37,20 +37,36 @@ const agentPipeline = [
   { icon: SearchCheck, title: "Scout agent", text: "Filters titles, locations, portals, seniority, and run limits before a job enters the queue." },
   { icon: Sparkles, title: "Tailor agent", text: "Creates the strict resume format and optional cover letter from the resume plus job description." },
   { icon: Bot, title: "Apply agent", text: "Prefills known fields, uses allowed non-sensitive fallbacks, and pauses on exceptions." },
-  { icon: FileCheck2, title: "Receipt agent", text: "Records applied jobs only after external portal evidence is captured." },
+  { icon: FileCheck2, title: "Receipt agent", text: "Moves jobs into Applied only when the runner reports a successful submission." },
   { icon: Workflow, title: "Learning loop", text: "Drafts and missing fields feed back into the profile so each run needs less input." }
 ];
 
 const guardrails = [
   "No fake identity or burner account creation.",
   "No CAPTCHA, OTP, login, or security-control bypassing.",
-  "No job marked as applied without external portal evidence.",
+  "No job marked as applied until the runner reports success.",
   "No unlimited mass spam; match thresholds and run caps stay enforced."
 ];
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "CareerPilot",
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+  url: "https://resumebuild.store",
+  description: "AI resume builder and guided job application batch workspace for ATS-ready resumes, cover letters, selected jobs, and application tracking.",
+  offers: {
+    "@type": "Offer",
+    price: "0",
+    priceCurrency: "USD"
+  }
+};
 
 export default function LandingPage() {
   return (
     <main className="min-h-screen overflow-hidden bg-[#fffaf2] text-ink">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
       <section className="relative overflow-hidden bg-[linear-gradient(135deg,#fffaf2_0%,#effdf7_43%,#edf7ff_74%,#fff2e2_100%)]">
         <div className="absolute inset-0 opacity-[0.16] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
         <div className="absolute inset-x-0 top-0 h-2 bg-[linear-gradient(90deg,#70f0c7_0%,#7bd3ff_38%,#e5a23b_74%,#d96a5b_100%)]" />
@@ -218,7 +234,7 @@ export default function LandingPage() {
           </div>
           <div className="mt-12 grid gap-4 md:grid-cols-3">
             {[
-              { icon: CheckCircle2, title: "Approval gate", text: "A confirmation checkbox is required before submission is recorded." },
+              { icon: CheckCircle2, title: "Approval gate", text: "A confirmation checkbox is required before a batch starts." },
               { icon: FileText, title: "Truthful content", text: "The resume engine reorders and rewrites only facts already present in the profile." },
               { icon: ShieldCheck, title: "Portal respect", text: "No CAPTCHA, login, 2FA, anti-bot, or terms bypassing is built into the workflow." }
             ].map((item) => {

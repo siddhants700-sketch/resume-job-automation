@@ -6,10 +6,12 @@ import { signupSchema } from "@/lib/validators";
 import { hashPassword } from "@/lib/password";
 import { logAudit } from "@/lib/audit";
 import { issueEmailVerificationOtp } from "@/lib/email-verification";
+import { inviteCodeMatches } from "@/lib/invite";
 
 export async function POST(request: NextRequest) {
   try {
     const body = signupSchema.parse(await request.json());
+    if (!inviteCodeMatches(body.invite_code)) return apiError("This private beta needs a valid invite code.", 403);
     const existing = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
     if (existing?.signup_completed_at) return apiError("An account with this email already exists.", 409);
     if (existing) {

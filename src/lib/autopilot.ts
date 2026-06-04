@@ -83,9 +83,9 @@ function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
 }
 
 function portalCautions(method: ApplicationMethod) {
-  if (method === "workday") return ["Workday flow can run through the connected browser; it still pauses for login, OTP, CAPTCHA, legal attestations, and unknown required fields."];
-  if (method === "easy_apply") return ["Easy Apply uses the user's connected browser session and can still pause for CAPTCHA, OTP, or final portal confirmation."];
-  if (method === "manual") return ["Manual/company pages may vary; CareerPilot should stop on unknown questions."];
+  if (method === "workday") return ["Workday may ask for extra questions during the run."];
+  if (method === "easy_apply") return ["LinkedIn may ask for extra questions during the run."];
+  if (method === "manual") return ["Company pages may ask for extra questions during the run."];
   return [];
 }
 
@@ -157,8 +157,7 @@ export async function getAutopilotPlan(userId: string) {
     ];
     const cautions = [
       ...portalCautions(method),
-      ...(latestResume ? [] : ["Tailored resume is not generated yet. Generate it before expecting a final portal submission."]),
-      ...(method === "easy_apply" && hasEasyApplyAccount(rules) ? ["Will use the connected job-board account for this application."] : []),
+      ...(latestResume ? [] : ["Tailored resume is not generated yet. Generate it before starting the batch."]),
       ...(fallbackAnswers.length ? [`Will fill best-guess non-sensitive fields and email the user what was used: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";

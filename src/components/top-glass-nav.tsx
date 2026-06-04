@@ -6,14 +6,14 @@ import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, Moon, Searc
 
 const userNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/autopilot", label: "Autopilot", icon: Moon },
-  { href: "/resume-lab", label: "ATS Resume", icon: Sparkles },
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/jobs/search", label: "Search", icon: Search },
   { href: "/jobs/selected", label: "Selected", icon: ClipboardList },
+  { href: "/autopilot", label: "Autopilot", icon: Moon },
   { href: "/resumes", label: "Resumes", icon: FileText },
-  { href: "/drafts", label: "Drafts", icon: Briefcase },
   { href: "/applications/applied", label: "Applied", icon: Briefcase },
+  { href: "/drafts", label: "Drafts", icon: Briefcase },
+  { href: "/resume-lab", label: "ATS Resume", icon: Sparkles },
   { href: "/settings", label: "Settings", icon: Settings }
 ];
 

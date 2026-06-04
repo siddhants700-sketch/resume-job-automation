@@ -60,6 +60,15 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       href: "/profile",
       cta: "Continue profile"
     };
+  } else if (reviewApplications > 0 || selectedJobs > 0) {
+    step = {
+      label: "Step 4",
+      eyebrow: "Selected",
+      title: "Approve and start the batch",
+      description: `${selectedJobs || reviewApplications} selected job${(selectedJobs || reviewApplications) === 1 ? "" : "s"} can be generated, downloaded, and started from one page.`,
+      href: "/jobs/selected",
+      cta: "Approve & Start"
+    };
   } else if (pendingDrafts > 0) {
     step = {
       label: "Next",
@@ -69,27 +78,9 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       href: "/drafts",
       cta: "Complete draft"
     };
-  } else if (reviewApplications > 0) {
-    step = {
-      label: "Next",
-      eyebrow: "Autopilot",
-      title: "Approve the batch",
-      description: `${reviewApplications} application${reviewApplications === 1 ? "" : "s"} are ready for batch approval.`,
-      href: "/autopilot",
-      cta: "Approve batch"
-    };
-  } else if (selectedJobs > 0) {
-    step = {
-      label: "Next",
-      eyebrow: "Autopilot",
-      title: "Prepare an overnight run",
-      description: "Selected jobs are ready to classify for Autopilot, resumes, and exception handling.",
-      href: "/autopilot",
-      cta: "Open Autopilot"
-    };
   } else if (foundJobs > 0) {
     step = {
-      label: "Next",
+      label: "Step 3",
       eyebrow: "Selected",
       title: "Choose jobs to work on",
       description: "Pick the roles that fit, then CareerPilot will tailor the resume for each one.",
@@ -107,7 +98,7 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
     };
   } else {
     step = {
-      label: "Next",
+      label: "Step 2",
       eyebrow: "Search",
       title: "Search for jobs",
       description: "Start with a title and location. Search results should match the role and location you enter.",

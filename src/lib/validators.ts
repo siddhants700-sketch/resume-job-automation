@@ -32,7 +32,8 @@ const optionalGithubUrl = z.preprocess(
 
 export const signupSchema = z.object({
   email: z.string().email(),
-  full_name: z.string().min(2)
+  full_name: z.string().min(2),
+  invite_code: z.string().trim().min(1)
 });
 
 export const completeSignupSchema = z.object({

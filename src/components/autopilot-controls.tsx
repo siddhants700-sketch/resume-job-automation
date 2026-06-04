@@ -7,6 +7,18 @@ import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink } fro
 import type { LucideIcon } from "lucide-react";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
+type BatchProgress = {
+  total: number;
+  completed: number;
+  submitted: number;
+  needsInfo: number;
+  failed: number;
+  percent: number;
+  status: string;
+  message: string;
+  runId?: string;
+};
+
 const accountCards: {
   provider: ConnectedAccountProvider;
   label: string;
@@ -120,6 +132,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
 export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
+  const [collapsed, setCollapsed] = useState(false);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,7 +163,23 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? "Autopilot rules saved" : data.error ?? "Save failed");
+    if (response.ok) setCollapsed(true);
     router.refresh();
+  }
+
+  if (collapsed) {
+    return (
+      <section
+        tabIndex={0}
+        onMouseEnter={() => setCollapsed(false)}
+        onFocus={() => setCollapsed(false)}
+        className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl"
+      >
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2 saved</p>
+        <h2 className="mt-2 text-xl font-semibold text-ink">Automation settings are ready</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">Hover here to edit the limits again.</p>
+      </section>
+    );
   }
 
   return (
@@ -237,12 +266,50 @@ export function AutopilotAuthorizeForm({
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [approved, setApproved] = useState(false);
+  const [progress, setProgress] = useState<BatchProgress | null>(null);
   const authorization =
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
 
+  async function pollRun(runId: string, total: number) {
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      const response = await fetch(`/api/autopilot/runs/${runId}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setProgress((current) => current ? { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." } : current);
+        return;
+      }
+
+      const results = Array.isArray(data.results) ? data.results : [];
+      const completed = results.length;
+      const submitted = results.filter((item: { status?: string }) => item.status === "submitted").length;
+      const needsInfo = results.filter((item: { status?: string }) => item.status === "needs_user_info").length;
+      const failed = results.filter((item: { status?: string }) => item.status === "failed").length;
+      const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+      setProgress({
+        total,
+        completed,
+        submitted,
+        needsInfo,
+        failed,
+        percent,
+        status: typeof data.status === "string" ? data.status : "running",
+        message: data.status === "complete" ? "Batch finished." : "CareerPilot is working through the queue.",
+        runId
+      });
+
+      if (data.status === "complete" || data.status === "failed") {
+        router.refresh();
+        return;
+      }
+    }
+  }
+
   async function authorize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setProgress(null);
+    setMessage("Starting batch...");
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -250,6 +317,23 @@ export function AutopilotAuthorizeForm({
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Authorization failed");
+    if (response.ok) {
+      const total = Number(data.attemptableJobs ?? attemptableJobs);
+      const runId = typeof data.runner?.runId === "string" ? data.runner.runId : undefined;
+      const runnerStatus = typeof data.runner?.status === "string" ? data.runner.status : "prepared";
+      setProgress({
+        total,
+        completed: runnerStatus === "queued" ? 0 : total,
+        submitted: 0,
+        needsInfo: 0,
+        failed: 0,
+        percent: runnerStatus === "queued" ? 0 : 100,
+        status: runnerStatus,
+        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch prepared. Check runner settings if it does not start.",
+        runId
+      });
+      if (runId) void pollRun(runId, total);
+    }
     router.refresh();
   }
 
@@ -270,9 +354,24 @@ export function AutopilotAuthorizeForm({
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!approved || attemptableJobs === 0} className="focus-ring rounded-md bg-[#2f7669] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50">Approve and start batch</button>
+        <button disabled={!approved || attemptableJobs === 0} className="focus-ring rounded-md bg-[#2f7669] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50">Approve & Start</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
+      {progress ? (
+        <div className="mt-4 rounded-lg border border-white/70 bg-white/65 p-4 shadow-inner backdrop-blur-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <p className="font-semibold text-ink">{progress.percent}% complete</p>
+            <p className="text-slate-600">
+              {progress.completed}/{progress.total} checked · {progress.submitted} submitted · {progress.needsInfo} need info · {progress.failed} failed
+            </p>
+          </div>
+          <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/80">
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-slate-600">{progress.message}</p>
+          {progress.runId ? <p className="mt-1 text-xs text-slate-500">Run ID: {progress.runId}</p> : null}
+        </div>
+      ) : null}
     </form>
   );
 }

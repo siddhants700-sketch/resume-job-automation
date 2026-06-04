@@ -19,7 +19,7 @@ export default async function ConnectProviderPage({
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <Link href="/autopilot" className="inline-flex items-center gap-2 text-sm font-semibold text-brand"><ArrowLeft className="h-4 w-4" /> Back to Autopilot</Link>
-        <div className="rounded-lg border border-line bg-white p-6 shadow-sm">
+        <div className="glass-panel p-6">
           <h1 className="text-2xl font-semibold text-ink">Connection not found</h1>
           <p className="mt-2 text-sm text-slate-600">CareerPilot can connect Google and LinkedIn.</p>
         </div>
@@ -34,7 +34,7 @@ export default async function ConnectProviderPage({
     <div className="mx-auto max-w-3xl space-y-5">
       <Link href="/autopilot" className="inline-flex items-center gap-2 text-sm font-semibold text-brand"><ArrowLeft className="h-4 w-4" /> Back to Autopilot</Link>
 
-      <section className="rounded-xl border border-white/60 bg-white/80 p-6 shadow-sm backdrop-blur-xl">
+      <section className="glass-panel p-6">
         <div className="flex items-start gap-3">
           <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white">
             <ShieldCheck aria-hidden="true" className="h-5 w-5" />
@@ -55,7 +55,7 @@ export default async function ConnectProviderPage({
         ) : null}
 
         <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <div className="rounded-lg border border-line bg-field p-4">
+          <div className="rounded-2xl border border-white/65 bg-white/54 p-4 backdrop-blur-xl">
             <h2 className="font-semibold text-ink">CareerPilot will request</h2>
             <ul className="mt-3 space-y-2 text-sm leading-5 text-slate-700">
               {config.permissions.map((permission) => (
@@ -63,7 +63,7 @@ export default async function ConnectProviderPage({
               ))}
             </ul>
           </div>
-          <div className="rounded-lg border border-line bg-field p-4">
+          <div className="rounded-2xl border border-white/65 bg-white/54 p-4 backdrop-blur-xl">
             <h2 className="font-semibold text-ink">CareerPilot will use it for</h2>
             <ul className="mt-3 space-y-2 text-sm leading-5 text-slate-700">
               <li>- Matching your saved profile to selected jobs.</li>
@@ -82,14 +82,14 @@ export default async function ConnectProviderPage({
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {missingSetup ? (
-            <button disabled className="rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white opacity-50">Continue to {config.label}</button>
+            <button disabled className="glass-primary px-4 py-2.5 text-sm font-semibold opacity-50">Continue to {config.label}</button>
           ) : (
-            <Link href={`/api/oauth/${config.provider}/start`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black">
+            <Link href={`/api/oauth/${config.provider}/start`} className="focus-ring glass-primary inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold hover:brightness-105">
               Continue to {config.label}
               <ExternalLink aria-hidden="true" className="h-4 w-4" />
             </Link>
           )}
-          <Link href="/autopilot" className="focus-ring rounded-md border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink hover:bg-field">Cancel</Link>
+          <Link href="/autopilot" className="focus-ring glass-secondary px-4 py-2.5 text-sm font-semibold hover:bg-white">Cancel</Link>
         </div>
       </section>
     </div>

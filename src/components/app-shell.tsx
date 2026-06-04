@@ -12,10 +12,10 @@ type ShellUser = {
 
 export function AppShell({ user, children }: { user: ShellUser; children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e9f3ef_0,#f6f7f2_32%,#eef2ee_70%,#f8faf7_100%)]">
-      <header className="sticky top-0 z-20 border-b border-white/45 bg-white/52 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e8fff6_0,#f6f7f2_32%,#eef7ff_70%,#fff6e8_100%)]">
+      <header className="sticky top-0 z-20 border-b border-white/45 bg-white/36 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
         <div className="mx-auto max-w-[1500px] px-3 py-3 sm:px-6">
-          <div className="rounded-2xl border border-white/64 bg-white/70 shadow-sm shadow-slate-900/6 backdrop-blur-2xl">
+          <div className="glass-panel">
             <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
               <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
                 <BrandMark className="h-10 w-10" />
@@ -26,7 +26,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
                   <p className="text-xs text-slate-500">Signed in as</p>
                   <p className="text-sm font-semibold text-ink">{user.full_name}</p>
                 </div>
-                <span className="rounded-full border border-white/65 bg-white/72 px-3 py-1 text-xs font-semibold capitalize text-slate-600 shadow-sm">{user.role.replace(/_/g, " ")}</span>
+                <span className="glass-pill px-3 py-1 text-xs font-semibold capitalize text-slate-600">{user.role.replace(/_/g, " ")}</span>
                 <LogoutButton />
               </div>
             </div>

@@ -2,6 +2,7 @@ import type { getAutopilotPlan } from "@/lib/autopilot";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
 import { renderResumePdfBuffer, type ResumeContent } from "@/lib/resume";
+import type { ConnectedAccount, ConnectedAccountProvider } from "@/lib/autopilot";
 
 type Plan = Awaited<ReturnType<typeof getAutopilotPlan>>;
 type PlanItem = Plan["items"][number];
@@ -45,6 +46,32 @@ function safeFileName(value: string) {
     .slice(0, 96);
 }
 
+function connectedAccountPayload(reusableAnswers: unknown) {
+  const reusable = typeof reusableAnswers === "object" && reusableAnswers ? (reusableAnswers as { autopilot?: { connectedAccounts?: unknown } }) : {};
+  const accounts = typeof reusable.autopilot?.connectedAccounts === "object" && reusable.autopilot.connectedAccounts ? reusable.autopilot.connectedAccounts as Partial<Record<ConnectedAccountProvider, ConnectedAccount>> : {};
+  return Object.fromEntries(
+    Object.entries(accounts)
+      .filter((entry): entry is [ConnectedAccountProvider, ConnectedAccount] => {
+        const [provider, account] = entry;
+        return (provider === "linkedin" || provider === "google") && typeof account === "object" && Boolean(account) && (account as ConnectedAccount).status === "connected";
+      })
+      .map(([provider, account]) => [
+        provider,
+        {
+          provider,
+          label: account.label,
+          status: account.status,
+          method: account.method,
+          email: account.email,
+          displayName: account.displayName,
+          scopes: account.scopes,
+          connectedAt: account.connectedAt,
+          expiresAt: account.expiresAt
+        }
+      ])
+  );
+}
+
 async function resumePayload(userId: string, resumeId: string | null) {
   if (!resumeId) return null;
   const resume = await prisma.generatedResume.findFirst({ where: { id: resumeId, user_id: userId } });
@@ -66,6 +93,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
 
   try {
     const profile = await getProfileBundle(input.user.id);
+    const connectedAccounts = connectedAccountPayload(profile?.profile?.reusable_answers);
     const names = splitName(input.user.full_name);
     const applicant = {
       fullName: input.user.full_name,
@@ -95,6 +123,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
         resumeId: item.resumeId,
         resume: await resumePayload(input.user.id, item.resumeId),
         applicant,
+        connectedAccounts,
         score: item.score,
         fallbackAnswers: item.fallbackAnswers,
         unknownQuestionFallback: item.fallbackAnswers[0]?.value ?? "*",

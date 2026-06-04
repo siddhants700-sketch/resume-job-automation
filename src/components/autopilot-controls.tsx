@@ -33,6 +33,31 @@ const accountCards: {
   }
 ];
 
+function GlassSwitch({
+  name,
+  label,
+  description,
+  defaultChecked
+}: {
+  name: string;
+  label: string;
+  description?: string;
+  defaultChecked: boolean;
+}) {
+  return (
+    <label className="glass-pill flex cursor-pointer items-start gap-3 px-3 py-3 text-sm text-slate-700 transition hover:bg-white/82">
+      <input name={name} type="checkbox" defaultChecked={defaultChecked} className="peer sr-only" />
+      <span className="glass-switch-track mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-white/70 bg-slate-300/70 p-0.5">
+        <span className="glass-switch-knob h-5 w-5 rounded-full bg-white shadow-sm" />
+      </span>
+      <span>
+        <span className="block font-semibold text-ink">{label}</span>
+        {description ? <span className="mt-1 block text-xs leading-5 text-slate-600">{description}</span> : null}
+      </span>
+    </label>
+  );
+}
+
 export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -49,7 +74,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   }
 
   return (
-    <section className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+    <section className="glass-panel p-5">
       <div className="flex items-start gap-3">
         <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white">
           <Link2 aria-hidden="true" className="h-5 w-5" />
@@ -69,7 +94,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
           const connected = account?.status === "connected";
           const Icon = card.icon;
           return (
-            <article key={card.provider} className="rounded-lg border border-line bg-white p-4">
+            <article key={card.provider} className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex gap-3">
                   <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
@@ -94,7 +119,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
                   <button
                     type="button"
                     onClick={() => disconnect(card.provider)}
-                    className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-field sm:w-auto"
+                    className="focus-ring glass-secondary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-white sm:w-auto"
                   >
                     <Unlink aria-hidden="true" className="h-4 w-4" />
                     Disconnect
@@ -103,7 +128,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
                   <div className="grid gap-2 sm:min-w-44">
                     <Link
                       href={card.signInUrl}
-                      className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-[#13231f] px-3 py-2 text-sm font-semibold text-white hover:bg-black"
+                      className="focus-ring glass-primary inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105"
                     >
                       <ShieldCheck aria-hidden="true" className="h-4 w-4" />
                       Connect
@@ -178,7 +203,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
         tabIndex={0}
         onMouseEnter={openSettingsForm}
         onFocus={openSettingsForm}
-        className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl"
+        className="glass-panel p-5"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2 saved</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Automation settings are ready</h2>
@@ -188,7 +213,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   }
 
   return (
-    <form onSubmit={save} className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+    <form onSubmit={save} className="glass-panel p-5">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Choose what CareerPilot can do</h2>
@@ -196,15 +221,12 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <label className="flex items-center gap-2 rounded-md border border-line bg-field px-3 py-2 text-sm font-semibold text-slate-700">
-          <input name="enabled" type="checkbox" defaultChecked={rules.enabled} className="h-4 w-4 rounded border-line text-brand" />
-          Turn on overnight batch mode
-        </label>
+        <GlassSwitch name="enabled" defaultChecked={rules.enabled} label="Turn on overnight batch mode" description="Allows approved batches to run through the external runner." />
         <label className="block">
           <span className="text-sm font-semibold text-slate-700">Max jobs per overnight run</span>
-          <input name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
+          <input name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
         </label>
-        <div className="grid gap-2 rounded-md border border-line bg-field p-3">
+        <div className="grid gap-2 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl">
           <p className="text-sm font-semibold text-slate-700">Where to apply</p>
           {[
             ["allowEasyApply", "LinkedIn jobs", rules.allowEasyApply],
@@ -212,45 +234,39 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
             ["allowCompanyPortals", "Company career pages", rules.allowCompanyPortals],
             ["allowWorkday", "Workday forms", rules.allowWorkday]
           ].map(([name, label, checked]) => (
-            <label key={String(name)} className="flex items-center gap-2 text-sm text-slate-700">
-              <input name={String(name)} type="checkbox" defaultChecked={Boolean(checked)} className="h-4 w-4 rounded border-line text-brand" />
-              {label}
-            </label>
+            <GlassSwitch key={String(name)} name={String(name)} label={String(label)} defaultChecked={Boolean(checked)} />
           ))}
         </div>
-        <div className="grid gap-2 rounded-md border border-line bg-field p-3 md:col-span-2">
+        <div className="grid gap-2 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl md:col-span-2">
           <p className="text-sm font-semibold text-slate-700">Wake me only for</p>
           {[
             ["wakeForUnknownQuestions", "A question not covered by saved answers", rules.wakeForUnknownQuestions],
             ["wakeForLegalAttestations", "Legal/EEO/disability/veteran attestations that need fresh consent", rules.wakeForLegalAttestations],
             ["wakeForLoginOrCaptcha", "Login, OTP, CAPTCHA, or blocked portal session", rules.wakeForLoginOrCaptcha]
           ].map(([name, label, checked]) => (
-            <label key={String(name)} className="flex items-center gap-2 text-sm text-slate-700">
-              <input name={String(name)} type="checkbox" defaultChecked={Boolean(checked)} className="h-4 w-4 rounded border-line text-brand" />
-              {label}
-            </label>
+            <GlassSwitch key={String(name)} name={String(name)} label={String(label)} defaultChecked={Boolean(checked)} />
           ))}
         </div>
-        <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
-          <label className="flex items-start gap-2 text-sm text-slate-700">
-            <input name="useFallbackForNonSensitiveUnknowns" type="checkbox" defaultChecked={rules.useFallbackForNonSensitiveUnknowns} className="mt-1 h-4 w-4 rounded border-line text-brand" />
-            <span>
-              Fill best-guess answers for missing non-sensitive fields and email me what was used. Sponsorship, work authorization, name, email, and phone still stop the run.
-            </span>
-          </label>
+        <div className="grid gap-3 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl md:col-span-2">
+          <GlassSwitch
+            name="useFallbackForNonSensitiveUnknowns"
+            defaultChecked={rules.useFallbackForNonSensitiveUnknowns}
+            label="Fill safe best-guess answers"
+            description="CareerPilot can answer missing non-sensitive fields and email what it used. Sponsorship, work authorization, name, email, and phone still stop the run."
+          />
           <label className="block max-w-xs">
             <span className="text-sm font-semibold text-slate-700">Fallback value</span>
-            <input name="nonSensitiveFallbackValue" defaultValue={rules.nonSensitiveFallbackValue || "*"} maxLength={12} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
+            <input name="nonSensitiveFallbackValue" defaultValue={rules.nonSensitiveFallbackValue || "*"} maxLength={12} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
           </label>
         </div>
         <label className="block md:col-span-2">
           <span className="text-sm font-semibold text-slate-700">Reusable batch authorization text</span>
-          <textarea name="batchAuthorizationText" rows={3} defaultValue={rules.batchAuthorizationText ?? ""} placeholder="I authorize CareerPilot to attempt eligible applications using my saved resume, profile, and reusable answers, and to stop on unknown/legal/login/CAPTCHA issues." className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
+          <textarea name="batchAuthorizationText" rows={3} defaultValue={rules.batchAuthorizationText ?? ""} placeholder="I authorize CareerPilot to attempt eligible applications using my saved resume, profile, and reusable answers, and to stop on unknown/legal/login/CAPTCHA issues." className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
         </label>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        <button className="focus-ring rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black">Save settings</button>
+        <button className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105">Save settings</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
     </form>
@@ -353,13 +369,13 @@ export function AutopilotAuthorizeForm({
   }
 
   return (
-    <form onSubmit={authorize} className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+    <form onSubmit={authorize} className="glass-panel p-5">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 3</p>
       <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
         One approval covers the eligible jobs in this run. CareerPilot pauses instead of guessing when a site asks for login, OTP, CAPTCHA, legal consent, or missing sensitive details.
       </p>
-      <div className="mt-4 grid gap-3 rounded-lg border border-line bg-field p-4 text-sm text-slate-700">
+      <div className="mt-4 grid gap-3 rounded-2xl border border-white/65 bg-white/52 p-4 text-sm text-slate-700 backdrop-blur-xl">
         <p><span className="font-semibold text-ink">{connectedAccountCount}</span> connected account{connectedAccountCount === 1 ? "" : "s"}.</p>
         <p><span className="font-semibold text-ink">{attemptableJobs}</span> job{attemptableJobs === 1 ? "" : "s"} ready or attemptable.</p>
         {needsSetupJobs ? <p><span className="font-semibold text-ink">{needsSetupJobs}</span> job{needsSetupJobs === 1 ? "" : "s"} need profile details before CareerPilot can include them.</p> : null}
@@ -369,11 +385,11 @@ export function AutopilotAuthorizeForm({
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!approved || attemptableJobs === 0} className="focus-ring rounded-md bg-[#2f7669] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50">Approve & Start</button>
+        <button disabled={!approved || attemptableJobs === 0} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">Approve & Start</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
       {progress ? (
-        <div className="mt-4 rounded-lg border border-white/70 bg-white/65 p-4 shadow-inner backdrop-blur-xl">
+        <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <p className="font-semibold text-ink">{progress.percent}% complete</p>
             <p className="text-slate-600">

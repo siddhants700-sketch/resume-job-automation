@@ -13,7 +13,7 @@ export function LogoutButton() {
   }
 
   return (
-    <button onClick={logout} className="focus-ring inline-flex h-9 items-center gap-2 rounded-md border border-line bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-field" title="Log out">
+    <button onClick={logout} className="focus-ring glass-secondary inline-flex h-9 items-center gap-2 px-3 text-sm font-semibold hover:bg-white" title="Log out">
       <LogOut aria-hidden="true" className="h-4 w-4" />
       Logout
     </button>

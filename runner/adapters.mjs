@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-const confirmationPattern = /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|we'll be in touch|we will be in touch/i;
+const confirmationPattern = /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|we'll be in touch|we will be in touch|application sent|you applied|already applied/i;
 const validationPattern = /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i;
-const blockerPattern = /captcha|security check|verify|two[- ]?factor|one[- ]?time|sign in|log in|login|password|sso|single sign-on/i;
+const blockerPattern = /captcha|security check|verify|verification code|two[- ]?factor|one[- ]?time|authenticator|sso|single sign-on/i;
+const loginPattern = /sign in|log in|login|password/i;
 const sensitivePattern = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
 
 function clean(value) {
@@ -31,6 +32,61 @@ function applicantValue(applicant, key) {
 
 async function bodyText(page) {
   return page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
+}
+
+async function visibleCount(locator) {
+  const count = await locator.count().catch(() => 0);
+  if (!count) return 0;
+  let visible = 0;
+  for (let index = 0; index < Math.min(count, 20); index += 1) {
+    if (await locator.nth(index).isVisible().catch(() => false)) visible += 1;
+  }
+  return visible;
+}
+
+async function blockingReason(page, text) {
+  const pageText = text ?? (await bodyText(page));
+  if (blockerPattern.test(pageText)) {
+    return "The portal is asking for verification, CAPTCHA, SSO, or another security-controlled step.";
+  }
+  const passwordInputs = await visibleCount(page.locator("input[type='password'], input[name*='password' i], input[id*='password' i]"));
+  if (passwordInputs && loginPattern.test(pageText)) {
+    return "The portal requires a logged-in account or password step before CareerPilot can continue.";
+  }
+  return "";
+}
+
+async function clickFirstVisible(page, candidates) {
+  for (const candidate of candidates) {
+    const locator = typeof candidate === "string" ? page.locator(candidate).first() : candidate.first();
+    if (!(await locator.count().catch(() => 0))) continue;
+    if (!(await locator.isVisible().catch(() => false))) continue;
+    await Promise.all([
+      page.waitForLoadState("domcontentloaded", { timeout: 12_000 }).catch(() => null),
+      locator.click({ timeout: 7000 }).catch(() => null)
+    ]);
+    await page.waitForTimeout(1000);
+    return true;
+  }
+  return false;
+}
+
+async function clickButtonLike(page, labelPattern) {
+  return clickFirstVisible(page, [
+    page.getByRole("button", { name: labelPattern }),
+    page.getByRole("link", { name: labelPattern }),
+    page.locator("button, a, input[type='button'], input[type='submit']").filter({ hasText: labelPattern })
+  ]);
+}
+
+function hasConnectedAccount(job, provider) {
+  return job.connectedAccounts?.[provider]?.status === "connected";
+}
+
+function generatedPortalPassword(job, portal) {
+  const seed = randomUUID().replace(/-/g, "").slice(0, 16);
+  const company = clean(job.company || portal).replace(/[^A-Za-z0-9]/g, "").slice(0, 10) || "Career";
+  return `CP!${company}${seed}a9`;
 }
 
 async function writeResumeTempFile(job) {
@@ -312,20 +368,22 @@ async function runStructuredFormAdapter(page, job, portal) {
   const resumePath = await writeResumeTempFile(job);
   try {
     const beforeText = await bodyText(page);
-    if (blockerPattern.test(beforeText)) {
+    const beforeBlocker = await blockingReason(page, beforeText);
+    if (beforeBlocker) {
       return {
         status: "needs_user_info",
-        message: "The portal needs login, verification, CAPTCHA, or another user-controlled step before CareerPilot can submit.",
+        message: beforeBlocker,
         evidence: { portal, reachedUrl: page.url(), textSnippet: clean(beforeText).slice(0, 900) }
       };
     }
 
     await clickApplyEntry(page);
     const textAfterEntry = await bodyText(page);
-    if (blockerPattern.test(textAfterEntry)) {
+    const entryBlocker = await blockingReason(page, textAfterEntry);
+    if (entryBlocker) {
       return {
         status: "needs_user_info",
-        message: "The portal needs login, verification, CAPTCHA, or another user-controlled step before CareerPilot can submit.",
+        message: entryBlocker,
         evidence: { portal, reachedUrl: page.url(), textSnippet: clean(textAfterEntry).slice(0, 900) }
       };
     }
@@ -383,23 +441,291 @@ async function runStructuredFormAdapter(page, job, portal) {
   }
 }
 
+async function clickLinkedInEasyApply(page) {
+  return clickFirstVisible(page, [
+    page.getByRole("button", { name: /easy apply/i }),
+    page.getByRole("button", { name: /^apply$/i }),
+    page.locator("button[aria-label*='Easy Apply' i]").first(),
+    page.locator("button.jobs-apply-button, button[data-control-name*='apply' i]").first()
+  ]);
+}
+
+async function fillLinkedInEasyApplyStep(page, job, resumePath) {
+  const filledFields = [
+    ...(await fillCommonFields(page, job.applicant)),
+    ...(await fillSelects(page)),
+    ...(await fillUnknownTextQuestions(page, job.unknownQuestionFallback || "*"))
+  ];
+  const resumeUpload = await uploadResume(page, resumePath);
+  if (resumeUpload.uploaded) filledFields.push({ field: "resume", value: job.resume?.fileName || "generated resume PDF" });
+  return { filledFields, resumeUpload };
+}
+
+async function runLinkedInAdapter(page, job) {
+  if (!hasConnectedAccount(job, "linkedin")) {
+    return {
+      status: "needs_user_info",
+      message: "Connect LinkedIn in CareerPilot before LinkedIn jobs can enter an automation batch.",
+      evidence: { portal: "linkedin", reachedUrl: page.url() }
+    };
+  }
+
+  const resumePath = await writeResumeTempFile(job);
+  const allFilledFields = [];
+  let resumeUpload = { uploaded: false, reason: "Resume has not been uploaded yet." };
+
+  try {
+    const initialText = await bodyText(page);
+    const initialBlocker = await blockingReason(page, initialText);
+    if (initialBlocker) {
+      return {
+        status: "needs_user_info",
+        message: "LinkedIn is connected in CareerPilot, but this runner does not have a logged-in linkedin.com browser session for Easy Apply.",
+        evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(initialText).slice(0, 900), connectedAccount: job.connectedAccounts?.linkedin ?? null }
+      };
+    }
+
+    if (/already applied|application submitted|you applied/i.test(initialText)) {
+      return {
+        status: "submitted",
+        message: "LinkedIn reports this job is already applied, so CareerPilot recorded the external status without resubmitting.",
+        confirmationNumber: `CP-LINKEDIN-ALREADY-${Date.now()}`,
+        evidence: { portal: "linkedin", reachedUrl: page.url(), confirmationText: clean(initialText).slice(0, 500) }
+      };
+    }
+
+    const opened = await clickLinkedInEasyApply(page);
+    if (!opened) {
+      return {
+        status: "needs_user_info",
+        message: "CareerPilot could not find a LinkedIn Easy Apply button on this job.",
+        evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(initialText).slice(0, 900) }
+      };
+    }
+
+    for (let step = 0; step < 9; step += 1) {
+      const stepText = await bodyText(page);
+      const stepBlocker = await blockingReason(page, stepText);
+      if (stepBlocker) {
+        return {
+          status: "needs_user_info",
+          message: stepBlocker,
+          evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(stepText).slice(0, 900), filledFields: allFilledFields, resumeUpload }
+        };
+      }
+
+      if (confirmationPattern.test(stepText)) {
+        return {
+          status: "submitted",
+          message: "CareerPilot verified LinkedIn application confirmation.",
+          confirmationNumber: `CP-LINKEDIN-${Date.now()}`,
+          evidence: { portal: "linkedin", reachedUrl: page.url(), confirmationText: clean(stepText).slice(0, 500), filledFields: allFilledFields, resumeUpload }
+        };
+      }
+
+      const stepResult = await fillLinkedInEasyApplyStep(page, job, resumePath);
+      allFilledFields.push(...stepResult.filledFields);
+      if (stepResult.resumeUpload.uploaded) resumeUpload = stepResult.resumeUpload;
+
+      const blockers = await findBlockingRequiredFields(page);
+      const finalSubmitVisible = await visibleCount(page.getByRole("button", { name: /submit application|submit/i }));
+      if (blockers.length && finalSubmitVisible) {
+        return {
+          status: "needs_user_info",
+          message: `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
+          evidence: { portal: "linkedin", reachedUrl: page.url(), blockers, filledFields: allFilledFields, resumeUpload }
+        };
+      }
+
+      if (finalSubmitVisible) {
+        if (process.env.RUNNER_SUBMIT_APPLICATIONS === "false") {
+          return {
+            status: "needs_user_info",
+            message: "Runner filled LinkedIn Easy Apply but RUNNER_SUBMIT_APPLICATIONS=false, so final submit was not clicked.",
+            evidence: { portal: "linkedin", reachedUrl: page.url(), filledFields: allFilledFields, resumeUpload }
+          };
+        }
+        const submitResult = await submitAndVerify(page);
+        if (submitResult.submitted) {
+          return {
+            status: "submitted",
+            message: "CareerPilot submitted the LinkedIn Easy Apply application and verified confirmation.",
+            confirmationNumber: `CP-LINKEDIN-${Date.now()}`,
+            evidence: { portal: "linkedin", filledFields: allFilledFields, resumeUpload, ...submitResult }
+          };
+        }
+        return {
+          status: "needs_user_info",
+          message: submitResult.reason || "LinkedIn did not show a verified confirmation after submit.",
+          evidence: { portal: "linkedin", filledFields: allFilledFields, resumeUpload, ...submitResult }
+        };
+      }
+
+      const moved = await clickButtonLike(page, /next|review|continue/i);
+      if (!moved) {
+        return {
+          status: "needs_user_info",
+          message: "LinkedIn Easy Apply did not expose a next, review, or submit button CareerPilot could safely click.",
+          evidence: { portal: "linkedin", reachedUrl: page.url(), filledFields: allFilledFields, resumeUpload, textSnippet: clean(stepText).slice(0, 900) }
+        };
+      }
+    }
+
+    return {
+      status: "needs_user_info",
+      message: "LinkedIn Easy Apply had more steps than CareerPilot could safely complete in one run.",
+      evidence: { portal: "linkedin", reachedUrl: page.url(), filledFields: allFilledFields, resumeUpload }
+    };
+  } finally {
+    await removeTempFile(resumePath);
+  }
+}
+
+async function clickWorkdayEntry(page) {
+  return clickFirstVisible(page, [
+    page.getByRole("button", { name: /apply/i }),
+    page.getByRole("link", { name: /apply/i }),
+    page.getByRole("button", { name: /apply manually/i }),
+    page.getByRole("link", { name: /apply manually/i }),
+    page.locator("a[href*='apply'], button[data-automation-id*='apply' i]").first()
+  ]);
+}
+
+async function fillWorkdayAccountCreation(page, job, filledFields) {
+  const pageText = await bodyText(page);
+  const hasPassword = await visibleCount(page.locator("input[type='password'], input[name*='password' i], input[id*='password' i]"));
+  if (!hasPassword) return false;
+  if (!/create account|register|new account|sign up/i.test(pageText) && /sign in|log in|login/i.test(pageText)) {
+    return clickButtonLike(page, /create account|register|sign up/i);
+  }
+  if (!/create account|register|new account|sign up/i.test(pageText)) return false;
+
+  const email = applicantValue(job.applicant, "email");
+  await fillFirst(page, ["input[type='email']", "input[name*='email' i]", "input[id*='email' i]"], email);
+  if (email) filledFields.push({ field: "workday_account_email", value: email });
+
+  const password = generatedPortalPassword(job, "workday");
+  const passwordInputs = await page.locator("input[type='password'], input[name*='password' i], input[id*='password' i]").elementHandles().catch(() => []);
+  for (const input of passwordInputs.slice(0, 3)) {
+    await input.fill(password).catch(() => null);
+  }
+  filledFields.push({ field: "workday_generated_password", value: password });
+  await clickButtonLike(page, /create account|register|continue|next|sign up/i);
+  await page.waitForTimeout(1500);
+  return true;
+}
+
+async function runWorkdayAdapter(page, job) {
+  const resumePath = await writeResumeTempFile(job);
+  const filledFields = [];
+  let resumeUpload = { uploaded: false, reason: "Resume has not been uploaded yet." };
+
+  try {
+    await clickWorkdayEntry(page);
+
+    for (let step = 0; step < 14; step += 1) {
+      const text = await bodyText(page);
+      if (/already applied|application submitted|application received/i.test(text)) {
+        return {
+          status: "submitted",
+          message: "Workday reports this job is already applied, so CareerPilot recorded the external status without resubmitting.",
+          confirmationNumber: `CP-WORKDAY-ALREADY-${Date.now()}`,
+          evidence: { portal: "workday", reachedUrl: page.url(), confirmationText: clean(text).slice(0, 500), filledFields, resumeUpload }
+        };
+      }
+
+      const createdAccount = await fillWorkdayAccountCreation(page, job, filledFields);
+      if (createdAccount) continue;
+
+      const blocker = await blockingReason(page, text);
+      if (blocker) {
+        return {
+          status: "needs_user_info",
+          message: blocker,
+          evidence: { portal: "workday", reachedUrl: page.url(), textSnippet: clean(text).slice(0, 900), filledFields, resumeUpload }
+        };
+      }
+
+      filledFields.push(
+        ...(await fillCommonFields(page, job.applicant)),
+        ...(await fillSelects(page)),
+        ...(await fillUnknownTextQuestions(page, job.unknownQuestionFallback || "*"))
+      );
+      const upload = await uploadResume(page, resumePath);
+      if (upload.uploaded) {
+        resumeUpload = upload;
+        filledFields.push({ field: "resume", value: job.resume?.fileName || "generated resume PDF" });
+      }
+
+      const submitVisible = await visibleCount(page.getByRole("button", { name: /submit|send application/i }));
+      if (submitVisible) {
+        const blockers = await findBlockingRequiredFields(page);
+        if (blockers.length) {
+          return {
+            status: "needs_user_info",
+            message: `Workday still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
+            evidence: { portal: "workday", reachedUrl: page.url(), blockers, filledFields, resumeUpload }
+          };
+        }
+        if (!resumeUpload.uploaded) {
+          return {
+            status: "needs_user_info",
+            message: resumeUpload.reason || "CareerPilot could not attach the generated resume in Workday.",
+            evidence: { portal: "workday", reachedUrl: page.url(), filledFields, resumeUpload }
+          };
+        }
+        if (process.env.RUNNER_SUBMIT_APPLICATIONS === "false") {
+          return {
+            status: "needs_user_info",
+            message: "Runner filled Workday but RUNNER_SUBMIT_APPLICATIONS=false, so final submit was not clicked.",
+            evidence: { portal: "workday", reachedUrl: page.url(), filledFields, resumeUpload }
+          };
+        }
+        const submitResult = await submitAndVerify(page);
+        if (submitResult.submitted) {
+          return {
+            status: "submitted",
+            message: "CareerPilot submitted the Workday application and verified confirmation.",
+            confirmationNumber: `CP-WORKDAY-${Date.now()}`,
+            evidence: { portal: "workday", filledFields, resumeUpload, ...submitResult }
+          };
+        }
+        return {
+          status: "needs_user_info",
+          message: submitResult.reason || "Workday did not show a verified confirmation after submit.",
+          evidence: { portal: "workday", filledFields, resumeUpload, ...submitResult }
+        };
+      }
+
+      const moved = await clickButtonLike(page, /save and continue|next|continue|review|apply manually|create account/i);
+      if (!moved) {
+        return {
+          status: "needs_user_info",
+          message: "Workday did not expose another step CareerPilot could safely click.",
+          evidence: { portal: "workday", reachedUrl: page.url(), filledFields, resumeUpload, textSnippet: clean(text).slice(0, 900) }
+        };
+      }
+    }
+
+    return {
+      status: "needs_user_info",
+      message: "Workday had more steps than CareerPilot could safely complete in one run.",
+      evidence: { portal: "workday", reachedUrl: page.url(), filledFields, resumeUpload }
+    };
+  } finally {
+    await removeTempFile(resumePath);
+  }
+}
+
 export async function runPortalAdapter(page, job, portal) {
   if (portal === "greenhouse" || portal === "lever") return runStructuredFormAdapter(page, job, portal);
 
   if (portal === "workday") {
-    return {
-      status: "needs_user_info",
-      message: "Workday needs a logged-in browser profile and a Workday-specific multi-step adapter before automatic final submit.",
-      evidence: { portal, reachedUrl: page.url() }
-    };
+    return runWorkdayAdapter(page, job);
   }
 
   if (portal === "linkedin") {
-    return {
-      status: "needs_user_info",
-      message: "LinkedIn needs a connected logged-in browser session before CareerPilot can operate Easy Apply.",
-      evidence: { portal, reachedUrl: page.url() }
-    };
+    return runLinkedInAdapter(page, job);
   }
 
   return runStructuredFormAdapter(page, job, portal || "company_portal");

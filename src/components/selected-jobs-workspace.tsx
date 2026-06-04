@@ -222,12 +222,12 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
 
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border border-white/60 bg-white/70 p-4 shadow-[0_20px_70px_rgba(15,31,27,0.09)] backdrop-blur-xl">
+      <section className="glass-panel p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <button
             type="button"
             onClick={toggleAll}
-            className="focus-ring inline-flex w-fit items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field"
+            className="focus-ring glass-secondary inline-flex w-fit items-center gap-2 px-3 py-2 text-sm font-semibold hover:bg-white"
           >
             {allSelected ? <CheckSquare aria-hidden="true" className="h-4 w-4" /> : <Square aria-hidden="true" className="h-4 w-4" />}
             {allSelected ? "Clear all" : "Select all"}
@@ -238,7 +238,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
               type="button"
               disabled={working || !selected.length}
               onClick={() => generateResumes(selectedJobs)}
-              className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#13231f] px-3 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-50"
+              className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 disabled:opacity-50"
             >
               <WandSparkles aria-hidden="true" className="h-4 w-4" />
               Generate selected
@@ -247,17 +247,17 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
               type="button"
               disabled={working || !selected.length}
               onClick={approveBatch}
-              className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#2f7669] px-3 py-2 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50"
+              className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 disabled:opacity-50"
             >
               <Play aria-hidden="true" className="h-4 w-4" />
               Approve & Start
             </button>
-            <div className="inline-flex overflow-hidden rounded-md border border-line bg-white">
-              <select value={format} onChange={(event) => setFormat(event.target.value as "pdf" | "word")} className="focus-ring border-0 bg-white px-3 py-2 text-sm font-semibold text-ink">
+            <div className="glass-secondary inline-flex overflow-hidden rounded-full">
+              <select value={format} onChange={(event) => setFormat(event.target.value as "pdf" | "word")} className="focus-ring border-0 bg-transparent px-3 py-2 text-sm font-semibold text-ink">
                 <option value="pdf">PDF</option>
                 <option value="word">Word</option>
               </select>
-              <button type="button" disabled={working || !selectedResumeJobs.length} onClick={downloadSelected} className="focus-ring inline-flex items-center gap-2 border-l border-line px-3 py-2 text-sm font-semibold text-ink hover:bg-field disabled:opacity-50">
+              <button type="button" disabled={working || !selectedResumeJobs.length} onClick={downloadSelected} className="focus-ring inline-flex items-center gap-2 border-l border-white/60 px-3 py-2 text-sm font-semibold text-ink hover:bg-white/70 disabled:opacity-50">
                 <Download aria-hidden="true" className="h-4 w-4" />
                 Download
               </button>
@@ -269,7 +269,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
         </p>
         {message ? <p className="mt-2 text-sm font-semibold text-[#2f7669]">{message}</p> : null}
         {progress ? (
-          <div className="mt-4 rounded-lg border border-white/70 bg-white/65 p-4 shadow-inner backdrop-blur-xl">
+          <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <p className="font-semibold text-ink">{progress.percent}% complete</p>
               <p className="text-slate-600">
@@ -289,7 +289,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
         {jobs.map((job) => {
           const checked = selected.includes(job.id);
           return (
-            <article key={job.id} className="rounded-lg border border-white/65 bg-white/72 p-4 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl">
+            <article key={job.id} className="rounded-2xl border border-white/65 bg-white/64 p-4 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl">
               <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div className="flex gap-3">
                   <input
@@ -316,7 +316,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
                 <AtsMeter score={job.score} />
               </div>
 
-              <details className="mt-4 rounded-md border border-line bg-field px-3 py-2 text-sm leading-6 text-slate-700">
+              <details className="mt-4 rounded-2xl border border-white/65 bg-white/56 px-3 py-2 text-sm leading-6 text-slate-700 backdrop-blur-xl">
                 <summary className="cursor-pointer font-semibold text-ink">Read job description and actions</summary>
                 <p className="mt-2 whitespace-pre-wrap">{job.description}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -324,22 +324,22 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
                     type="button"
                     disabled={working}
                     onClick={() => generateResumes([job])}
-                    className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#13231f] px-3 py-2 text-xs font-semibold text-white hover:bg-black disabled:opacity-50"
+                    className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold hover:brightness-105 disabled:opacity-50"
                   >
                     <FileText aria-hidden="true" className="h-4 w-4" />
                     {job.resumeId ? "Regenerate resume" : "Generate resume"}
                   </button>
                   {job.resumeId ? (
                     <>
-                      <button type="button" onClick={() => job.resumeId && downloadResume(job.resumeId, "pdf")} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                      <button type="button" onClick={() => job.resumeId && downloadResume(job.resumeId, "pdf")} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                         PDF
                       </button>
-                      <button type="button" onClick={() => job.resumeId && downloadResume(job.resumeId, "word")} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                      <button type="button" onClick={() => job.resumeId && downloadResume(job.resumeId, "word")} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                         Word
                       </button>
                     </>
                   ) : null}
-                  <a href={job.id ? `/jobs/${job.id}` : "#"} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                  <a href={job.id ? `/jobs/${job.id}` : "#"} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                     Full job page
                   </a>
                 </div>

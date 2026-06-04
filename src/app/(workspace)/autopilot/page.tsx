@@ -25,7 +25,7 @@ export default async function AutopilotPage() {
 
   return (
     <div className="space-y-6">
-      <section className="overflow-hidden rounded-lg border border-white/60 bg-[#111b18] text-white shadow-sm">
+      <section className="glass-panel-dark overflow-hidden text-white">
         <div className="grid gap-6 p-5 lg:grid-cols-[1.1fr_0.9fr] lg:p-7">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">
@@ -38,15 +38,15 @@ export default async function AutopilotPage() {
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.ready}</p>
               <p className="mt-1 text-xs text-white/68">Ready</p>
             </div>
-            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.attemptable}</p>
               <p className="mt-1 text-xs text-white/68">Attemptable</p>
             </div>
-            <div className="rounded-lg border border-white/12 bg-white/8 p-3">
+            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.needsSetup}</p>
               <p className="mt-1 text-xs text-white/68">Needs setup</p>
             </div>
@@ -66,7 +66,7 @@ export default async function AutopilotPage() {
           />
         </div>
 
-        <section className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
+        <section className="glass-panel p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold text-ink">Tonight's Queue</h2>
@@ -74,7 +74,7 @@ export default async function AutopilotPage() {
                 Selected jobs are capped at {plan.rules.maxJobsPerRun} per run. Open a job to read the description, fix missing information, or generate its resume.
               </p>
             </div>
-            <Link href="/jobs/selected" className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
+            <Link href="/jobs/selected" className="focus-ring glass-secondary px-3 py-2 text-sm font-semibold hover:bg-white">
               Selected jobs
             </Link>
           </div>
@@ -82,7 +82,7 @@ export default async function AutopilotPage() {
           {plan.items.length ? (
             <div className="mt-5 space-y-3">
               {plan.items.map((item) => (
-                <article key={item.id} className="rounded-lg border border-line bg-white p-4">
+                <article key={item.id} className="rounded-2xl border border-white/65 bg-white/64 p-4 shadow-sm backdrop-blur-xl">
                   <details>
                     <summary className="cursor-pointer list-none">
                       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -101,16 +101,16 @@ export default async function AutopilotPage() {
                         </span>
                       </div>
                     </summary>
-                    <div className="mt-4 rounded-md border border-line bg-field p-3 text-sm leading-6 text-slate-700">
+                    <div className="mt-4 rounded-2xl border border-white/65 bg-white/56 p-3 text-sm leading-6 text-slate-700 backdrop-blur-xl">
                       <p className="whitespace-pre-wrap">{item.description}</p>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <Link href={`/jobs/${item.id}`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                        <Link href={`/jobs/${item.id}`} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                           Full job page
                         </Link>
-                        <Link href="/jobs/selected" className="focus-ring rounded-md bg-[#13231f] px-3 py-2 text-xs font-semibold text-white hover:bg-black">
+                        <Link href="/jobs/selected" className="focus-ring glass-primary px-3 py-2 text-xs font-semibold hover:brightness-105">
                           Generate or download resume
                         </Link>
-                        <Link href="/profile" className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                        <Link href="/profile" className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                           Fill profile info
                         </Link>
                       </div>

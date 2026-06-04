@@ -2,6 +2,15 @@
 
 Use `public/downloads/careerpilot-browser-companion.zip` as the Chrome Web Store upload package.
 
+Demo video:
+`chrome-store/demo-assets/careerpilot-chrome-companion-demo.webm`
+
+Extension logo:
+`chrome-store/assets/extension-logo.svg`
+
+Large listing icon:
+`chrome-store/assets/logo-png/careerpilot-extension-logo-1024.png`
+
 ## Listing
 
 Name: CareerPilot Chrome Companion
@@ -43,3 +52,5 @@ The extension reports submission status and application evidence back to CareerP
 ## Review Notes
 
 Chrome Manifest V3 service workers show as "Inactive" when idle. That is expected. Chrome wakes the service worker when CareerPilot sends a message or when the extension handles a job batch.
+
+The demo video uses fake review data and does not show real passwords, OTP codes, inboxes, LinkedIn private pages, or sensitive application data.

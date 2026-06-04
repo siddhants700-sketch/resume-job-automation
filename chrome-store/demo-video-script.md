@@ -2,6 +2,9 @@
 
 Use this as the narration/checklist for the Chrome Web Store review video.
 
+Generated demo video:
+`chrome-store/demo-assets/careerpilot-chrome-companion-demo.webm`
+
 1. Start on `https://resumebuild.store/login`.
 2. Sign in to CareerPilot.
 3. Show the required setup gate.

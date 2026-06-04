@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CareerPilot Chrome Companion Demo Recorder</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        background: #0b1110;
+        color: #f8faf7;
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+      }
+      main {
+        width: min(1280px, 100vw);
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: #f7fbf8;
+      }
+      .controls {
+        display: flex;
+        gap: 12px;
+        padding: 14px;
+      }
+      button, a {
+        border: 1px solid rgba(255,255,255,.18);
+        border-radius: 999px;
+        background: #70f0c7;
+        color: #101716;
+        cursor: pointer;
+        font-weight: 800;
+        padding: 10px 16px;
+        text-decoration: none;
+      }
+      p {
+        margin: 0 14px 14px;
+        color: #d9f5ec;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <canvas id="demo" width="1280" height="720"></canvas>
+      <div class="controls">
+        <button id="record">Record WebM</button>
+        <a id="download" hidden download="careerpilot-chrome-companion-demo.webm">Download video</a>
+      </div>
+      <p>This generated video uses fake demo data. It is safe for Chrome Web Store review drafts and does not expose real accounts.</p>
+    </main>
+    <script>
+      const canvas = document.getElementById("demo");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;
+      const H = canvas.height;
+      const DURATION = 74000;
+
+      function ease(x) {
+        return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+      }
+
+      function sceneProgress(t, start, end) {
+        return Math.max(0, Math.min(1, (t - start) / (end - start)));
+      }
+
+      function roundRect(x, y, w, h, r) {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+      }
+
+      function fillRound(x, y, w, h, r, fill, stroke) {
+        roundRect(x, y, w, h, r);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      function text(value, x, y, size = 28, color = "#101716", weight = 700, maxWidth) {
+        ctx.fillStyle = color;
+        ctx.font = `${weight} ${size}px Inter, system-ui, sans-serif`;
+        ctx.textBaseline = "top";
+        ctx.fillText(value, x, y, maxWidth);
+      }
+
+      function wrap(value, x, y, maxWidth, lineHeight, size = 24, color = "#52635f", weight = 500) {
+        ctx.fillStyle = color;
+        ctx.font = `${weight} ${size}px Inter, system-ui, sans-serif`;
+        ctx.textBaseline = "top";
+        const words = value.split(/\s+/);
+        let line = "";
+        let yy = y;
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            ctx.fillText(line, x, yy);
+            line = word;
+            yy += lineHeight;
+          } else {
+            line = test;
+          }
+        }
+        if (line) ctx.fillText(line, x, yy);
+        return yy + lineHeight;
+      }
+
+      function pill(label, x, y, w, active = false) {
+        fillRound(x, y, w, 44, 22, active ? "#13231f" : "rgba(255,255,255,.72)", active ? "#13231f" : "rgba(16,23,22,.10)");
+        text(label, x + 22, y + 11, 16, active ? "#fff" : "#31413d", 800);
+      }
+
+      function logo(x, y, s = 1) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(s, s);
+        fillRound(0, 0, 56, 56, 14, "#101716");
+        ctx.fillStyle = "#f8faf7";
+        roundRect(17, 12, 25, 34, 4);
+        ctx.fill();
+        ctx.strokeStyle = "#101716";
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(22, 22); ctx.lineTo(35, 22);
+        ctx.moveTo(22, 29); ctx.lineTo(32, 29);
+        ctx.stroke();
+        ctx.strokeStyle = "#70f0c7";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(14, 43);
+        ctx.bezierCurveTo(28, 20, 38, 34, 48, 14);
+        ctx.stroke();
+        ctx.fillStyle = "#e8a23b";
+        ctx.beginPath();
+        ctx.arc(14, 43, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function browser(url = "resumebuild.store/login") {
+        fillRound(70, 42, 1140, 636, 24, "#ffffff", "rgba(16,23,22,.14)");
+        fillRound(70, 42, 1140, 58, 24, "#f2eadf");
+        ctx.fillStyle = "#ef5b52"; ctx.beginPath(); ctx.arc(102, 71, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#f0c33d"; ctx.beginPath(); ctx.arc(128, 71, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#63c86b"; ctx.beginPath(); ctx.arc(154, 71, 8, 0, Math.PI * 2); ctx.fill();
+        fillRound(210, 56, 520, 30, 15, "#fffaf3");
+        text(url, 232, 63, 14, "#4d4237", 700);
+      }
+
+      function topNav(active = "Dashboard") {
+        logo(130, 132, .88);
+        text("CareerPilot", 192, 146, 24, "#101716", 850);
+        text("Signed in as", 954, 140, 14, "#63736f", 600);
+        text("Demo User", 954, 160, 18, "#101716", 800);
+        const items = ["Dashboard", "Profile", "Search", "Selected", "Autopilot", "Resumes"];
+        let x = 130;
+        for (const item of items) {
+          const w = item.length * 10 + 48;
+          pill(item, x, 214, w, item === active);
+          x += w + 12;
+        }
+      }
+
+      function cursor(x, y, click = false) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = click ? "#e8a23b" : "#101716";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 44);
+        ctx.lineTo(12, 33);
+        ctx.lineTo(22, 52);
+        ctx.lineTo(32, 47);
+        ctx.lineTo(22, 28);
+        ctx.lineTo(38, 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function appBackground(url, active) {
+        browser(url);
+        const grd = ctx.createRadialGradient(220, 120, 40, 640, 360, 800);
+        grd.addColorStop(0, "#e8fff6");
+        grd.addColorStop(.55, "#f8fbf5");
+        grd.addColorStop(1, "#eef7ff");
+        ctx.fillStyle = grd;
+        ctx.fillRect(71, 101, 1138, 576);
+        topNav(active);
+      }
+
+      function card(x, y, w, h, title, body, accent = "#2f7669") {
+        fillRound(x, y, w, h, 14, "rgba(255,255,255,.92)", "rgba(16,23,22,.12)");
+        fillRound(x + 22, y + 22, 44, 44, 12, "#13231f");
+        ctx.strokeStyle = "#70f0c7";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x + 44, y + 44, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        text(title, x + 84, y + 24, 23, "#101716", 850);
+        wrap(body, x + 84, y + 60, w - 112, 26, 18, "#52635f", 500);
+        fillRound(x + 84, y + h - 44, 130, 28, 14, `${accent}22`, accent);
+        text("Ready", x + 117, y + h - 38, 14, accent, 850);
+      }
+
+      function tracker(x, y, percent, message) {
+        fillRound(x, y, 350, 116, 18, "rgba(255,255,255,.95)", "rgba(16,23,22,.14)");
+        text("Batch tracker", x + 22, y + 18, 14, "#2f7669", 850);
+        text(`${percent}% complete`, x + 22, y + 40, 24, "#101716", 850);
+        fillRound(x + 22, y + 76, 306, 12, 6, "#e2ebe7");
+        fillRound(x + 22, y + 76, 306 * percent / 100, 12, 6, "#70f0c7");
+        text(message, x + 22, y + 94, 13, "#52635f", 700, 300);
+      }
+
+      function loginScene(t) {
+        appBackground("resumebuild.store/login", "");
+        fillRound(210, 170, 440, 370, 24, "#101716");
+        text("CareerPilot", 250, 216, 36, "#fff", 900);
+        wrap("Private AI workspace for profile, resumes, approved job batches, and proof-backed tracking.", 250, 268, 330, 31, 21, "#d9f5ec", 500);
+        fillRound(760, 188, 310, 300, 20, "#ffffff", "rgba(16,23,22,.12)");
+        text("Sign in", 800, 226, 32, "#101716", 850);
+        fillRound(800, 286, 230, 42, 10, "#f6f8f5", "#dfe7e3");
+        text("demo@careerpilot.test", 814, 298, 16, "#52635f", 700);
+        fillRound(800, 344, 230, 42, 10, "#f6f8f5", "#dfe7e3");
+        text("••••••••••••", 814, 356, 16, "#52635f", 700);
+        fillRound(800, 414, 230, 48, 24, "#13231f");
+        text("Continue", 876, 428, 17, "#fff", 850);
+        cursor(1000 - 30 * ease(sceneProgress(t, 0, 5000)), 430);
+      }
+
+      function setupScene(t) {
+        appBackground("resumebuild.store/dashboard", "Dashboard");
+        fillRound(242, 130, 796, 488, 30, "#101716", "rgba(255,255,255,.16)");
+        text("Required setup", 292, 174, 16, "#70f0c7", 850);
+        text("Welcome, Demo User. Connect the browser first.", 292, 212, 31, "#fff", 850);
+        wrap("CareerPilot needs these three connections before profile, search, resumes, and autopilot unlock.", 292, 258, 560, 28, 20, "#eaf8f3", 500);
+        fillRound(874, 178, 90, 72, 16, "#fff");
+        text("2/3", 898, 190, 26, "#101716", 900);
+        text("Ready", 896, 224, 13, "#52635f", 850);
+        card(292, 322, 640, 72, "Install CareerPilot Chrome Companion", "Download and install the extension once.", "#e8a23b");
+        card(292, 410, 640, 72, "Connect LinkedIn", "Use LinkedIn consent and the user's signed-in browser session.");
+        card(292, 498, 640, 72, "Connect Google", "Confirm the email used for receipts and account confidence.");
+        cursor(590, 344 + 16 * Math.sin(t / 420), sceneProgress(t, 5000, 11000) > .62);
+      }
+
+      function installScene(t) {
+        browser("chrome://extensions");
+        ctx.fillStyle = "#f5f7f4";
+        ctx.fillRect(71, 101, 1138, 576);
+        text("Extensions", 150, 150, 36, "#101716", 850);
+        fillRound(910, 150, 178, 42, 21, "#e8fff6", "#70f0c7");
+        text("Developer mode", 934, 162, 16, "#13231f", 850);
+        fillRound(150, 236, 430, 230, 22, "#fff", "rgba(16,23,22,.14)");
+        logo(184, 274, 1);
+        text("CareerPilot Chrome Companion", 260, 276, 24, "#101716", 850);
+        text("0.1.0", 260, 310, 15, "#52635f", 700);
+        wrap("Connects CareerPilot to a user-approved Chrome session for job application assistance.", 260, 338, 260, 24, 17, "#52635f", 500);
+        fillRound(260, 410, 94, 28, 14, "#e8fff6", "#70f0c7");
+        text("Installed", 279, 416, 13, "#2f7669", 850);
+        text("Service worker can show inactive when idle. Chrome wakes it when CareerPilot starts a batch.", 150, 520, 19, "#52635f", 650);
+        cursor(1008, 170, true);
+      }
+
+      function connectScene(t) {
+        appBackground("resumebuild.store/autopilot", "Autopilot");
+        text("Step 1", 150, 294, 16, "#2f7669", 850);
+        text("Connect your accounts", 150, 324, 34, "#101716", 900);
+        card(150, 388, 450, 116, "Chrome extension", "Installed. Ready to open approved jobs and report progress.");
+        card(650, 388, 230, 116, "LinkedIn", "Connected as demo user.");
+        card(910, 388, 230, 116, "Google", "Connected for receipts.");
+        cursor(790 + 70 * Math.sin(t / 500), 428, true);
+      }
+
+      function autopilotScene(t) {
+        appBackground("resumebuild.store/autopilot", "Autopilot");
+        text("Autopilot", 150, 294, 40, "#101716", 900);
+        wrap("One approval starts the eligible jobs in this run. CareerPilot uses generated resumes and pauses when a site needs the user.", 150, 350, 650, 30, 21, "#52635f", 500);
+        card(150, 438, 300, 124, "Profile agent", "Resume and reusable answers are ready.");
+        card(480, 438, 300, 124, "Tailor agent", "Role-specific resume generated.");
+        card(810, 438, 300, 124, "Apply agent", "Chrome companion ready.");
+        cursor(860, 488);
+      }
+
+      function jobsScene(t) {
+        appBackground("resumebuild.store/jobs/selected", "Selected");
+        text("Selected Jobs", 150, 288, 36, "#101716", 900);
+        const jobs = [
+          ["IT Auditor", "North Carolina Department of Revenue", "Resume ready"],
+          ["Technology Internal Auditor", "Ford Motor Company", "Resume ready"],
+          ["Information Technology Auditor", "Robert Half", "Needs security check later"]
+        ];
+        jobs.forEach((job, i) => {
+          fillRound(150, 352 + i * 94, 840, 72, 16, "#fff", "rgba(16,23,22,.12)");
+          ctx.strokeStyle = "#2f7669"; ctx.lineWidth = 3;
+          ctx.strokeRect(178, 374 + i * 94, 20, 20);
+          text(job[0], 220, 365 + i * 94, 22, "#101716", 850);
+          text(job[1], 220, 394 + i * 94, 16, "#52635f", 650);
+          fillRound(790, 374 + i * 94, 160, 28, 14, i === 2 ? "#fff7ed" : "#e8fff6", i === 2 ? "#e8a23b" : "#70f0c7");
+          text(job[2], 808, 380 + i * 94, 13, i === 2 ? "#7a4a15" : "#2f7669", 850);
+        });
+        cursor(188, 392 + 94 * Math.min(2, Math.floor(sceneProgress(t, 29000, 35000) * 3)), true);
+      }
+
+      function approveScene(t) {
+        appBackground("resumebuild.store/autopilot", "Autopilot");
+        fillRound(252, 170, 776, 410, 30, "#fff", "rgba(16,23,22,.14)");
+        text("Approve the batch", 310, 226, 36, "#101716", 900);
+        wrap("I approve CareerPilot to attempt this batch using my connected accounts and saved profile, and to pause when my input is needed.", 310, 282, 580, 30, 21, "#52635f", 500);
+        fillRound(310, 390, 230, 52, 26, "#13231f");
+        text("Approve & Start", 352, 404, 18, "#fff", 900);
+        fillRound(590, 390, 250, 52, 26, "#e8fff6", "#70f0c7");
+        text("Chrome companion ready", 620, 404, 18, "#2f7669", 900);
+        cursor(484, 420, sceneProgress(t, 35000, 41000) > .55);
+      }
+
+      function linkedinOpenScene(t) {
+        browser("linkedin.com/jobs/view/it-auditor-demo");
+        ctx.fillStyle = "#eef3f8";
+        ctx.fillRect(71, 101, 1138, 576);
+        fillRound(118, 136, 1010, 80, 18, "#fff", "rgba(16,23,22,.10)");
+        text("LinkedIn", 150, 156, 30, "#0a66c2", 900);
+        text("CareerPilot Chrome Companion opened this job in the user's signed-in browser session.", 150, 246, 22, "#52635f", 650);
+        fillRound(150, 310, 630, 270, 18, "#fff", "rgba(16,23,22,.12)");
+        text("IT Auditor", 188, 348, 34, "#101716", 900);
+        text("North Carolina Department of Revenue · Raleigh, NC", 188, 390, 19, "#52635f", 650);
+        fillRound(188, 448, 172, 48, 24, "#0a66c2");
+        text("Easy Apply", 224, 461, 18, "#fff", 900);
+        tracker(810, 330, 15, "0/3 checked · opening LinkedIn");
+        cursor(300, 468, true);
+      }
+
+      function fillingScene(t) {
+        browser("linkedin.com/jobs/view/it-auditor-demo/easy-apply");
+        ctx.fillStyle = "#eef3f8";
+        ctx.fillRect(71, 101, 1138, 576);
+        fillRound(250, 140, 620, 472, 20, "#fff", "rgba(16,23,22,.12)");
+        text("Easy Apply", 300, 184, 32, "#101716", 900);
+        const fields = [
+          ["Full name", "Demo User"],
+          ["Email", "demo@careerpilot.test"],
+          ["Phone", "+1 555 0100"],
+          ["Resume", "careerpilot-it-auditor.pdf attached"]
+        ];
+        fields.forEach((f, i) => {
+          fillRound(300, 250 + i * 70, 470, 46, 12, "#f6f8f5", "#dfe7e3");
+          text(f[0], 316, 228 + i * 70, 14, "#52635f", 700);
+          const reveal = sceneProgress(t, 48000 + i * 900, 50000 + i * 900);
+          text(f[1].slice(0, Math.floor(f[1].length * reveal)), 318, 263 + i * 70, 18, "#101716", 700);
+        });
+        fillRound(300, 548, 170, 44, 22, "#0a66c2");
+        text("Next", 362, 558, 18, "#fff", 900);
+        tracker(900, 184, 45 + Math.round(sceneProgress(t, 48000, 55000) * 25), "1/3 checked · filling visible fields");
+        cursor(454, 568);
+      }
+
+      function trackerScene(t) {
+        appBackground("resumebuild.store/autopilot", "Autopilot");
+        text("Live progress", 150, 302, 38, "#101716", 900);
+        wrap("The website keeps showing progress while the Chrome extension works through the approved queue.", 150, 354, 650, 30, 22, "#52635f", 500);
+        tracker(150, 452, 72 + Math.round(sceneProgress(t, 55000, 62000) * 18), "2/3 checked · 1 submitted · 1 needs info");
+        fillRound(570, 452, 470, 116, 18, "#fff", "rgba(16,23,22,.12)");
+        text("Application receipt", 600, 480, 24, "#101716", 850);
+        text("CareerPilot records portal evidence and emails the user after submission.", 600, 518, 18, "#52635f", 650);
+      }
+
+      function pauseScene(t) {
+        browser("linkedin.com/checkpoint/challenge-demo");
+        ctx.fillStyle = "#eef3f8";
+        ctx.fillRect(71, 101, 1138, 576);
+        fillRound(250, 170, 600, 332, 22, "#fff", "rgba(16,23,22,.12)");
+        text("Security verification needed", 300, 226, 32, "#101716", 900);
+        wrap("LinkedIn asked for a security check or an unknown required field. CareerPilot pauses and records the job as needs user info.", 300, 282, 500, 30, 21, "#52635f", 500);
+        fillRound(300, 398, 260, 48, 24, "#fff7ed", "#e8a23b");
+        text("Paused: user action needed", 326, 410, 17, "#7a4a15", 850);
+        tracker(880, 254, 100, "3/3 checked · 1 submitted · 1 needs info");
+      }
+
+      function endScene() {
+        ctx.fillStyle = "#101716";
+        ctx.fillRect(0, 0, W, H);
+        logo(140, 178, 2.1);
+        text("CareerPilot Chrome Companion", 300, 200, 46, "#fff", 900);
+        wrap("A Chrome Web Store-ready extension for approved job application assistance, visible progress, and safe pauses when the user is needed.", 300, 272, 710, 38, 28, "#d9f5ec", 550);
+        fillRound(300, 430, 270, 52, 26, "#70f0c7");
+        text("resumebuild.store", 342, 444, 19, "#101716", 900);
+        text("Demo uses fake data. No passwords, OTPs, or private accounts shown.", 300, 522, 18, "#9fdac8", 700);
+      }
+
+      function draw(t) {
+        ctx.clearRect(0, 0, W, H);
+        if (t < 5000) loginScene(t);
+        else if (t < 11000) setupScene(t);
+        else if (t < 17000) installScene(t);
+        else if (t < 23000) connectScene(t);
+        else if (t < 29000) autopilotScene(t);
+        else if (t < 35000) jobsScene(t);
+        else if (t < 41000) approveScene(t);
+        else if (t < 48000) linkedinOpenScene(t);
+        else if (t < 55000) fillingScene(t);
+        else if (t < 62000) trackerScene(t);
+        else if (t < 69000) pauseScene(t);
+        else endScene(t);
+      }
+
+      function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        const chunkSize = 0x8000;
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+      }
+
+      window.recordCareerPilotDemo = async function recordCareerPilotDemo() {
+        const stream = canvas.captureStream(30);
+        const preferred = MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm";
+        const recorder = new MediaRecorder(stream, { mimeType: preferred, videoBitsPerSecond: 4_000_000 });
+        const chunks = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data.size) chunks.push(event.data);
+        };
+        const stopped = new Promise((resolve) => {
+          recorder.onstop = resolve;
+        });
+        recorder.start(1000);
+        const start = performance.now();
+        await new Promise((resolve) => {
+          function tick(now) {
+            const elapsed = now - start;
+            draw(elapsed);
+            if (elapsed < DURATION) requestAnimationFrame(tick);
+            else resolve();
+          }
+          requestAnimationFrame(tick);
+        });
+        recorder.stop();
+        await stopped;
+        const blob = new Blob(chunks, { type: preferred });
+        const buffer = await blob.arrayBuffer();
+        return {
+          mimeType: preferred,
+          durationMs: DURATION,
+          size: blob.size,
+          base64: arrayBufferToBase64(buffer)
+        };
+      };
+
+      document.getElementById("record").addEventListener("click", async () => {
+        const button = document.getElementById("record");
+        button.textContent = "Recording...";
+        button.disabled = true;
+        const result = await window.recordCareerPilotDemo();
+        const bytes = Uint8Array.from(atob(result.base64), (char) => char.charCodeAt(0));
+        const blob = new Blob([bytes], { type: result.mimeType });
+        const url = URL.createObjectURL(blob);
+        const link = document.getElementById("download");
+        link.href = url;
+        link.hidden = false;
+        button.textContent = "Recorded";
+      });
+
+      draw(0);
+    </script>
+  </body>
+</html>

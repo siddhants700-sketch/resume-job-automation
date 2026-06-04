@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { apiError } from "@/lib/api";
 import { loginSchema } from "@/lib/validators";
 import { verifyPassword } from "@/lib/password";
-import { attachSessionCookie, createSessionToken } from "@/lib/session";
+import { attachAuthCookies } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { issueEmailVerificationOtp } from "@/lib/email-verification";
 
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
       is_active: user.is_active
     };
     const response = NextResponse.json({ user: safeUser });
-    return attachSessionCookie(response, await createSessionToken(user));
+    return attachAuthCookies(response, user);
   } catch (error) {
     return apiError("Login failed", 400, error instanceof Error ? error.message : error);
   }

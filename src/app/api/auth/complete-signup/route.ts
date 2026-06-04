@@ -4,7 +4,7 @@ import { logAudit } from "@/lib/audit";
 import { verifyEmailOtp } from "@/lib/email-verification";
 import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
-import { attachSessionCookie, createSessionToken } from "@/lib/session";
+import { attachAuthCookies } from "@/lib/session";
 import { completeSignupSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       is_active: user.is_active
     };
     const response = NextResponse.json({ user: safeUser });
-    return attachSessionCookie(response, await createSessionToken(user));
+    return attachAuthCookies(response, user);
   } catch (error) {
     return apiError("Signup completion failed", 400, error instanceof Error ? error.message : error);
   }

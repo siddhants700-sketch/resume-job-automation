@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PasswordField } from "@/components/password-field";
 
@@ -13,8 +13,41 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [verificationEmail, setVerificationEmail] = useState("");
   const [signupOtpStep, setSignupOtpStep] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [checkingRecentLogin, setCheckingRecentLogin] = useState(mode === "login");
   const [typedInviteCode, setTypedInviteCode] = useState("");
   const inviteUnlocked = mode !== "signup" || typedInviteCode.trim() === inviteCode;
+
+  function authDestination(role?: string) {
+    const next = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("next");
+    if (next?.startsWith("/") && !next.startsWith("//")) return next;
+    return role === "master_admin" ? "/admin" : "/dashboard";
+  }
+
+  useEffect(() => {
+    if (mode !== "login") return;
+
+    let cancelled = false;
+    async function restoreRecentLogin() {
+      setCheckingRecentLogin(true);
+      try {
+        const response = await fetch("/api/auth/recent-login", { method: "POST" });
+        const data = await response.json().catch(() => ({}));
+        if (cancelled) return;
+        if (response.ok && data.user) {
+          router.push(authDestination(data.user.role));
+          router.refresh();
+          return;
+        }
+      } finally {
+        if (!cancelled) setCheckingRecentLogin(false);
+      }
+    }
+
+    void restoreRecentLogin();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, router]);
 
   function messageFrom(data: { error?: unknown; details?: unknown }, fallback: string) {
     return typeof data.details === "string" ? data.details : typeof data.error === "string" ? data.error : fallback;
@@ -62,7 +95,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       return;
     }
 
-    router.push(data.user?.role === "master_admin" ? "/admin" : "/dashboard");
+    router.push(authDestination(data.user?.role));
     router.refresh();
   }
 
@@ -89,7 +122,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       return;
     }
 
-    router.push(data.user?.role === "master_admin" ? "/admin" : "/dashboard");
+    router.push(authDestination(data.user?.role));
     router.refresh();
   }
 
@@ -172,9 +205,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <PasswordField name="password" label="Password" minLength={1} autoComplete="current-password" />
       ) : null}
       {notice ? <p className="rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-700">{notice}</p> : null}
+      {checkingRecentLogin ? <p className="rounded-md border border-line bg-field px-3 py-2 text-sm text-slate-700">Checking your recent login...</p> : null}
       {error ? <p className="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-      <button disabled={loading || !inviteUnlocked} className={`focus-ring w-full rounded-full px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${inviteUnlocked ? "glass-primary hover:brightness-105" : "bg-slate-300"}`}>
-        {loading ? "Working..." : mode === "signup" ? "Send Email Code" : "Sign In"}
+      <button disabled={loading || checkingRecentLogin || !inviteUnlocked} className={`focus-ring w-full rounded-full px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60 ${inviteUnlocked ? "glass-primary hover:brightness-105" : "bg-slate-300"}`}>
+        {loading || checkingRecentLogin ? "Working..." : mode === "signup" ? "Send Email Code" : "Sign In"}
       </button>
     </form>
   );

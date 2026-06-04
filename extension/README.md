@@ -1,20 +1,22 @@
-# CareerPilot Browser Companion Extension
+# CareerPilot Chrome Companion
 
-This is the browser-side companion for CareerPilot. The normal product path is:
+CareerPilot Chrome Companion connects `resumebuild.store` to a user-approved Chrome session.
 
-1. User logs into CareerPilot.
-2. CareerPilot checks whether this extension is installed.
-3. User connects Google and LinkedIn in CareerPilot.
-4. CareerPilot unlocks the app and can open LinkedIn in the approved browser session.
+Normal user flow:
 
-## Developer Install
+1. Install the extension from the Chrome Web Store.
+2. Open CareerPilot and sign in.
+3. Connect LinkedIn and Google.
+4. Approve a batch in CareerPilot.
+5. The extension opens approved LinkedIn Easy Apply jobs, fills obvious fields from the saved CareerPilot profile and generated resume, and reports progress back to CareerPilot.
 
-Until this is published in the Chrome Web Store:
+The extension does not ask for the user's LinkedIn, Google, or job-portal password. If a site asks for OTP, CAPTCHA, or a security check, the extension reports that user action is needed.
 
-1. Open `chrome://extensions`.
-2. Turn on **Developer mode**.
-3. Click **Load unpacked**.
-4. Select this `extension` folder.
-5. Return to CareerPilot and refresh.
+Developer install before Chrome Web Store approval:
 
-The extension does not ask for the user's LinkedIn password. It opens the real LinkedIn site, and the user signs in directly there.
+1. Download `careerpilot-browser-companion.zip` from CareerPilot.
+2. Unzip it.
+3. Open `chrome://extensions` in Chrome.
+4. Turn on Developer mode.
+5. Click Load unpacked and select the unzipped folder containing `manifest.json`.
+6. Reload CareerPilot.

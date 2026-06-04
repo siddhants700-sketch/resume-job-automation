@@ -1,24 +1,279 @@
+const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
+const STORE_KEY = "careerpilotCompanion";
+
+function cleanAppUrl(value) {
+  const text = typeof value === "string" && value ? value : APP_URL_DEFAULT;
+  return text.replace(/\/+$/, "");
+}
+
+async function getState() {
+  const stored = await chrome.storage.local.get(STORE_KEY);
+  return stored[STORE_KEY] || {};
+}
+
+async function setState(patch) {
+  const state = { ...(await getState()), ...patch, updatedAt: new Date().toISOString() };
+  await chrome.storage.local.set({ [STORE_KEY]: state });
+  return state;
+}
 
 async function focusOrCreate(url) {
+  const target = url || LINKEDIN_HOME;
   const existing = await chrome.tabs.query({ url: ["https://www.linkedin.com/*"] });
   if (existing.length && existing[0].id) {
-    await chrome.tabs.update(existing[0].id, { active: true, url });
+    await chrome.tabs.update(existing[0].id, { active: true, url: target });
     if (existing[0].windowId !== undefined) await chrome.windows.update(existing[0].windowId, { focused: true });
     return existing[0];
   }
-  return chrome.tabs.create({ url, active: true });
+  return chrome.tabs.create({ url: target, active: true });
+}
+
+function careerPilotTabPatterns(appUrl) {
+  const url = cleanAppUrl(appUrl);
+  return [
+    `${url}/*`,
+    "https://resumebuild.store/*",
+    "https://www.resumebuild.store/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*"
+  ];
+}
+
+async function broadcast(type, payload = {}) {
+  const state = await getState();
+  const tabs = await chrome.tabs.query({ url: careerPilotTabPatterns(state.appUrl) });
+  await Promise.all(
+    tabs
+      .filter((tab) => tab.id)
+      .map((tab) => chrome.tabs.sendMessage(tab.id, { type, payload }).catch(() => null))
+  );
+}
+
+async function waitForTab(tabId) {
+  const current = await chrome.tabs.get(tabId).catch(() => null);
+  if (current?.status === "complete") return;
+  await new Promise((resolve) => {
+    const timeout = setTimeout(resolve, 20000);
+    function listener(updatedTabId, changeInfo) {
+      if (updatedTabId === tabId && changeInfo.status === "complete") {
+        clearTimeout(timeout);
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function sendTabMessageWithRetry(tabId, message) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      return await chrome.tabs.sendMessage(tabId, message);
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    }
+  }
+  throw lastError || new Error("Could not reach CareerPilot content script.");
+}
+
+async function callback(callbackUrl, token, body) {
+  const response = await fetch(callbackUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new Error(text || "CareerPilot callback failed.");
+  }
+}
+
+function progressPayload({ runId, total, completed, submitted, needsInfo, failed, status, message }) {
+  const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+  return {
+    progress: {
+      total,
+      completed,
+      submitted,
+      needsInfo,
+      failed,
+      percent,
+      status,
+      message,
+      runId
+    }
+  };
+}
+
+async function applyJob(job) {
+  if (!job.url || !job.url.includes("linkedin.com/jobs/")) {
+    await chrome.tabs.create({ url: job.url || APP_URL_DEFAULT, active: true });
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot opened the job portal. This portal needs the user to finish sign-in or submission in the browser.",
+      evidence: { portal: "external", url: job.url, companion: "chrome_extension" }
+    };
+  }
+
+  const tab = await focusOrCreate(job.url);
+  if (!tab.id) throw new Error("Could not open LinkedIn tab.");
+  await waitForTab(tab.id);
+  const result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  if (!result?.status) {
+    return {
+      status: "needs_user_info",
+      message: "LinkedIn opened, but CareerPilot could not confirm submission from the page.",
+      evidence: { portal: "linkedin", url: job.url, companion: "chrome_extension" }
+    };
+  }
+  return result;
+}
+
+async function startBatch(payload = {}) {
+  const state = await setState({
+    appUrl: cleanAppUrl(payload.appUrl),
+    token: payload.token || (await getState()).token,
+    active: true
+  });
+  const appUrl = cleanAppUrl(state.appUrl);
+  const token = state.token;
+  if (!token) throw new Error("CareerPilot token is missing. Press Start companion again.");
+
+  const runId = payload.runId || `chrome-${Date.now()}`;
+  const jobsUrl = new URL(`${appUrl}/api/autopilot/companion/jobs`);
+  jobsUrl.searchParams.set("runId", runId);
+  jobsUrl.searchParams.set("limit", String(payload.limit || 10));
+
+  await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+    runId,
+    total: Number(payload.total || 1),
+    completed: 0,
+    submitted: 0,
+    needsInfo: 0,
+    failed: 0,
+    status: "running",
+    message: "CareerPilot Chrome companion is checking the approved queue."
+  }));
+
+  const response = await fetch(jobsUrl.toString(), { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "CareerPilot rejected the companion request.");
+
+  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  if (!jobs.length) {
+    await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+      runId,
+      total: 0,
+      completed: 0,
+      submitted: 0,
+      needsInfo: 0,
+      failed: 0,
+      status: "complete",
+      message: data.message || "No approved jobs are waiting for the Chrome companion."
+    }));
+    return { ok: true, runId, jobCount: 0 };
+  }
+
+  const total = jobs.length;
+  let completed = 0;
+  let submitted = 0;
+  let needsInfo = 0;
+  let failed = 0;
+
+  for (const job of jobs) {
+    await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+      runId,
+      total,
+      completed,
+      submitted,
+      needsInfo,
+      failed,
+      status: "running",
+      message: `Working on ${job.title || "selected job"}${job.company ? ` at ${job.company}` : ""}.`
+    }));
+
+    let result;
+    try {
+      result = await applyJob(job);
+    } catch (error) {
+      result = {
+        status: "failed",
+        message: error instanceof Error ? error.message : "CareerPilot extension could not complete this job.",
+        evidence: { companion: "chrome_extension", url: job.url }
+      };
+    }
+
+    completed += 1;
+    if (result.status === "submitted") submitted += 1;
+    else if (result.status === "needs_user_info") needsInfo += 1;
+    else failed += 1;
+
+    await callback(data.callbackUrl, token, {
+      runId,
+      applicationId: job.applicationId,
+      status: result.status,
+      message: result.message,
+      confirmationNumber: result.confirmationNumber,
+      evidence: result.evidence || { companion: "chrome_extension", url: job.url }
+    }).catch((error) => {
+      failed += result.status === "failed" ? 0 : 1;
+      console.warn("CareerPilot callback failed", error);
+    });
+
+    await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+      runId,
+      total,
+      completed,
+      submitted,
+      needsInfo,
+      failed,
+      status: completed === total ? "complete" : "running",
+      message: completed === total ? "Chrome companion finished this approved queue." : "CareerPilot is continuing the approved queue."
+    }));
+  }
+
+  await setState({ active: false, lastRunId: runId });
+  return { ok: true, runId, jobCount: jobs.length };
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "STATUS") {
+    getState().then((state) => sendResponse({ ok: true, active: Boolean(state.active), appUrl: state.appUrl || APP_URL_DEFAULT, hasToken: Boolean(state.token) }));
+    return true;
+  }
+
+  if (message?.type === "CONNECT_COMPANION") {
+    setState({ appUrl: cleanAppUrl(message.appUrl), token: message.token, active: false })
+      .then((state) => sendResponse({ ok: true, appUrl: state.appUrl, hasToken: Boolean(state.token) }))
+      .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+
   if (message?.type === "OPEN_LINKEDIN") {
     focusOrCreate(message.url || LINKEDIN_HOME).then((tab) => sendResponse({ ok: true, tabId: tab.id })).catch((error) => sendResponse({ ok: false, error: String(error) }));
     return true;
   }
 
   if (message?.type === "START_BATCH") {
-    chrome.storage.local.set({ lastBatchStart: new Date().toISOString(), lastBatchPayload: message.payload || {} });
-    focusOrCreate(message.payload?.firstJobUrl || LINKEDIN_HOME).then((tab) => sendResponse({ ok: true, tabId: tab.id })).catch((error) => sendResponse({ ok: false, error: String(error) }));
+    startBatch(message.payload || {}).then((result) => sendResponse(result)).catch((error) => {
+      broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+        runId: message.payload?.runId || `chrome-${Date.now()}`,
+        total: 1,
+        completed: 1,
+        submitted: 0,
+        needsInfo: 0,
+        failed: 1,
+        status: "failed",
+        message: error instanceof Error ? error.message : "Chrome companion failed to start."
+      }));
+      sendResponse({ ok: false, error: String(error) });
+    });
     return true;
   }
 });

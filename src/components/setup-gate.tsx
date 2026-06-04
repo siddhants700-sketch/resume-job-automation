@@ -115,7 +115,7 @@ export function SetupGate({
         <div className="mt-5 grid gap-3">
           <StepCard
             ready={extensionInstalled}
-            title="Install CareerPilot Browser Companion"
+            title="Install CareerPilot Chrome Companion"
             description="This lets the website open the approved browser session and detect that the user has signed into LinkedIn."
             action={
               <div className="flex flex-wrap gap-2">

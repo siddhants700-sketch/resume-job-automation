@@ -389,7 +389,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
             </div>
             <div className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
               <p>CareerPilot will generate any missing resumes, send the selected jobs to the automation runner, and fill saved profile details where it can.</p>
-              <p>If a portal needs login, OTP, CAPTCHA, or account verification, CareerPilot will pause and show a browser handoff so the user can sign in on the official job site.</p>
+              <p>If a portal needs login, OTP, CAPTCHA, or account verification, CareerPilot will open the official job site through the Chrome companion so the user can finish that step.</p>
               <p>It will not submit the same already-applied job twice.</p>
             </div>
             <div className="mt-5 flex flex-wrap justify-end gap-2">

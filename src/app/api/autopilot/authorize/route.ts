@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
       body.runnerMode === "local_companion"
         ? {
             status: "skipped" as const,
-            message: "Batch is approved and waiting for the CareerPilot Browser Companion on this computer."
+            message: "Batch is approved and starting the CareerPilot Chrome companion on this computer."
           }
         : await sendAutopilotBatchToRunner({
             user: {

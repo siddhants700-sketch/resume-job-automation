@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       jobs: [],
       callbackUrl: callbackUrl(request),
       pollAfterMs: 8000,
-      message: "No approved jobs are waiting for the local browser companion."
+      message: "No approved jobs are waiting for the CareerPilot Chrome companion."
     });
   }
 
@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
       prisma.application.update({
         where: { id: application.id },
         data: {
-          notes: appendNote(application.notes, `Pulled by local browser companion for run ${runId}.`)
+          notes: appendNote(application.notes, `Pulled by CareerPilot Chrome companion for run ${runId}.`)
         }
       })
     )
@@ -93,4 +93,3 @@ export async function GET(request: NextRequest) {
     pollAfterMs: 3000
   });
 }
-

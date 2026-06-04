@@ -1,15 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, Copy, Link2, Mail, MonitorPlay, MousePointerClick, ShieldCheck, Unlink, X } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MonitorPlay, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
 const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
-const BROWSER_HANDOFF_CONSENT_KEY = "careerpilot.browserHandoffConsent";
+type ExtensionStatus = "checking" | "installed" | "missing";
+
+function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
+  window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
+}
+
+async function startChromeCompanion(total?: number) {
+  const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "Could not connect CareerPilot Chrome companion.");
+  const appUrl = typeof data.appUrl === "string" ? data.appUrl : window.location.origin;
+  const token = typeof data.token === "string" ? data.token : "";
+  if (!token) throw new Error("CareerPilot did not return a companion token.");
+  postToCompanion("CAREERPILOT_CONNECT_COMPANION", { appUrl, token });
+  window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total }), 400);
+}
 
 const accountCards: {
   provider: ConnectedAccountProvider;
@@ -62,20 +77,35 @@ function GlassSwitch({
 export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
-  const [handoffOpen, setHandoffOpen] = useState(false);
-  const [handoffEnabled, setHandoffEnabled] = useState(false);
-  const [companionCommand, setCompanionCommand] = useState("");
-  const [companionInstallHelp, setCompanionInstallHelp] = useState(false);
+  const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>("checking");
 
-  useEffect(() => {
-    setHandoffEnabled(window.localStorage.getItem(BROWSER_HANDOFF_CONSENT_KEY) === "true");
+  const checkExtension = useCallback(() => {
+    setExtensionStatus("checking");
+    postToCompanion("CAREERPILOT_EXTENSION_PING");
+    window.setTimeout(() => {
+      setExtensionStatus((current) => (current === "checking" ? "missing" : current));
+    }, 900);
   }, []);
 
-  function approveBrowserHandoff() {
-    window.localStorage.setItem(BROWSER_HANDOFF_CONSENT_KEY, "true");
-    setHandoffEnabled(true);
-    setHandoffOpen(false);
-  }
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data || {};
+      if (data.source !== "careerpilot-extension") return;
+      if (data.type === "CAREERPILOT_EXTENSION_READY") setExtensionStatus("installed");
+      if (data.type === "CAREERPILOT_COMPANION_CONNECTED") {
+        setExtensionStatus("installed");
+        setMessage(data.payload?.ok === false ? "CareerPilot extension could not connect. Reload the page after installing it." : "Chrome companion connected.");
+      }
+      if (data.type === "CAREERPILOT_BATCH_STARTING") {
+        setExtensionStatus("installed");
+        setMessage(data.payload?.ok === false ? "Chrome companion could not start this batch." : "Chrome companion is working through the approved queue.");
+      }
+    }
+    window.addEventListener("message", onMessage);
+    checkExtension();
+    return () => window.removeEventListener("message", onMessage);
+  }, [checkExtension]);
 
   async function disconnect(provider: ConnectedAccountProvider) {
     const response = await fetch("/api/autopilot/accounts", {
@@ -89,31 +119,12 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   }
 
   async function openCompanion() {
-    setCompanionInstallHelp(false);
-    const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      setMessage(data.error ?? "Could not open Browser Companion");
+    if (extensionStatus !== "installed") {
+      setMessage("Install the CareerPilot Chrome extension, reload this page, then press Start companion.");
       return;
     }
-    const launchUrl = typeof data.launchUrl === "string" ? data.launchUrl : "";
-    setCompanionCommand(String(data.command ?? ""));
-    if (launchUrl) {
-      window.location.href = launchUrl;
-      window.setTimeout(() => {
-        setCompanionInstallHelp(true);
-        setMessage("If nothing opened, install the CareerPilot Browser Companion once, then press Open again.");
-      }, 1600);
-      return;
-    }
-    setCompanionInstallHelp(true);
-    setMessage("Install the CareerPilot Browser Companion once, then press Open again.");
-  }
-
-  async function copyCompanionCommand() {
-    if (!companionCommand) return;
-    await navigator.clipboard.writeText(companionCommand).catch(() => null);
-    setMessage("Copied companion command.");
+    setMessage("Starting Chrome companion...");
+    await startChromeCompanion().catch((error) => setMessage(error instanceof Error ? error.message : "Chrome companion could not start."));
   }
 
   return (
@@ -136,73 +147,38 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex gap-3">
               <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
-                <MousePointerClick aria-hidden="true" className="h-5 w-5" />
+                <MonitorPlay aria-hidden="true" className="h-5 w-5" />
               </span>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-semibold text-ink">Browser handoff</h3>
-                  {handoffEnabled ? (
+                  <h3 className="font-semibold text-ink">Chrome extension</h3>
+                  {extensionStatus === "installed" ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
                       <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      Enabled
+                      Installed
                     </span>
                   ) : null}
                 </div>
                 <p className="mt-1 text-sm leading-5 text-slate-600">
-                  If a portal needs login or security verification, CareerPilot asks first, opens the official job site, lets the user sign in, then retries the job.
+                  Runs from Chrome, connects to this site, opens approved LinkedIn Easy Apply jobs, and sends live progress back to CareerPilot.
                 </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setHandoffOpen(true)}
-              className="focus-ring glass-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 sm:w-auto"
-            >
-              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-              {handoffEnabled ? "Review permission" : "Enable"}
-            </button>
-          </div>
-        </article>
-        <article className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
-                <MonitorPlay aria-hidden="true" className="h-5 w-5" />
-              </span>
-              <div>
-                <h3 className="font-semibold text-ink">Browser companion</h3>
-                <p className="mt-1 text-sm leading-5 text-slate-600">
-                  Opens the local CareerPilot browser, checks LinkedIn sign-in, and applies approved Easy Apply jobs with the generated resumes.
-                </p>
+                {extensionStatus === "missing" ? (
+                  <p className="mt-2 text-xs leading-5 text-slate-600">
+                    Install the Chrome extension from the setup screen or download it from <a href="/downloads/careerpilot-browser-companion.zip" className="font-semibold text-[#2f7669] underline">CareerPilot companion zip</a>, then reload this page.
+                  </p>
+                ) : null}
               </div>
             </div>
             <button
               type="button"
               onClick={openCompanion}
-              className="focus-ring glass-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 sm:w-auto"
+              disabled={extensionStatus !== "installed"}
+              className="focus-ring glass-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
               <MonitorPlay aria-hidden="true" className="h-4 w-4" />
-              Open
+              Start companion
             </button>
           </div>
-          {companionInstallHelp ? (
-            <div className="mt-4 rounded-2xl border border-white/70 bg-slate-950/90 p-3 text-white shadow-inner">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">Install needed once</p>
-                <button type="button" onClick={copyCompanionCommand} className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15">
-                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                  Copy fallback
-                </button>
-              </div>
-              <p className="mt-3 text-xs leading-5 text-white/72">
-                The finished product will install a small CareerPilot app that handles the Open button. Until that package is installed, this developer fallback starts the same companion.
-              </p>
-              {companionCommand ? <pre className="mt-3 max-h-44 overflow-auto whitespace-pre-wrap break-all text-xs leading-5 text-emerald-50">{companionCommand}</pre> : null}
-              <p className="mt-3 text-xs leading-5 text-white/70">
-                Once the companion is installed, users only press Open. If LinkedIn asks for login, OTP, or CAPTCHA, complete it in the opened browser and CareerPilot continues.
-              </p>
-            </div>
-          ) : null}
         </article>
         {accountCards.map((card) => {
           const account = rules.connectedAccounts?.[card.provider];
@@ -256,34 +232,6 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
         })}
       </div>
       {message ? <p className="mt-4 text-sm text-slate-600">{message}</p> : null}
-      {handoffOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl border border-white/70 bg-white/92 p-5 shadow-2xl shadow-emerald-950/20 backdrop-blur-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Permission</p>
-                <h3 className="mt-1 text-xl font-semibold text-ink">Allow browser handoff?</h3>
-              </div>
-              <button type="button" onClick={() => setHandoffOpen(false)} className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-slate-600 hover:bg-field" aria-label="Close">
-                <X aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
-              <p>CareerPilot can open the official job portal when a batch gets stuck at login, OTP, CAPTCHA, or account verification.</p>
-              <p>You sign in on the real website. CareerPilot then retries that job with your approved resume and saved profile details.</p>
-              <p>CareerPilot does not ask for your portal password and does not bypass security checks.</p>
-            </div>
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setHandoffOpen(false)} className="focus-ring glass-secondary px-4 py-2.5 text-sm font-semibold hover:bg-white">
-                Cancel
-              </button>
-              <button type="button" onClick={approveBrowserHandoff} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105">
-                Yes, allow handoff
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }
@@ -505,10 +453,16 @@ export function AutopilotAuthorizeForm({
         failed: 0,
         percent: runnerStatus === "queued" ? 0 : waitingForCompanion ? 10 : 100,
         status: waitingForCompanion ? "waiting_for_companion" : runnerStatus,
-        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Open the Browser Companion to start applying.",
+        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Starting the Chrome companion.",
         runId
       });
       if (runId) void pollRun(runId, total);
+      if (waitingForCompanion) {
+        setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
+        void startChromeCompanion(total).catch((error) => {
+          setMessage(error instanceof Error ? error.message : "Install or reload the CareerPilot Chrome extension, then start the companion from Step 1.");
+        });
+      }
     }
     router.refresh();
   }

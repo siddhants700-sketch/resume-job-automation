@@ -89,13 +89,22 @@ export function BatchProgressTracker() {
     function handleEvent(event: Event) {
       setProgress((event as CustomEvent<BatchProgress | null>).detail ?? null);
     }
+    function handleCompanionMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data || {};
+      if (data.source !== "careerpilot-extension" || data.type !== "CAREERPILOT_BATCH_PROGRESS") return;
+      const progress = data.payload?.progress;
+      if (progress && typeof progress === "object") publishBatchProgress(progress as BatchProgress);
+    }
     function handleStorage(event: StorageEvent) {
       if (event.key === STORAGE_KEY) setProgress(readStoredProgress());
     }
     window.addEventListener(EVENT_NAME, handleEvent);
+    window.addEventListener("message", handleCompanionMessage);
     window.addEventListener("storage", handleStorage);
     return () => {
       window.removeEventListener(EVENT_NAME, handleEvent);
+      window.removeEventListener("message", handleCompanionMessage);
       window.removeEventListener("storage", handleStorage);
     };
   }, []);

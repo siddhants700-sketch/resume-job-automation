@@ -14,7 +14,6 @@ export async function POST(request: NextRequest) {
   const token = await createCompanionToken(auth.user);
   const origin = appOrigin(request);
   const launchUrl = `careerpilot://start?appUrl=${encodeURIComponent(origin)}&token=${encodeURIComponent(token)}`;
-  const command = `pnpm --dir runner install && pnpm --dir runner exec playwright install chromium && CAREERPILOT_APP_URL="${origin}" CAREERPILOT_COMPANION_TOKEN="${token}" pnpm --dir runner companion`;
 
   await logAudit({
     userId: auth.user.id,
@@ -27,7 +26,6 @@ export async function POST(request: NextRequest) {
     token,
     appUrl: origin,
     launchUrl,
-    expiresInDays: 30,
-    command
+    expiresInDays: 30
   });
 }

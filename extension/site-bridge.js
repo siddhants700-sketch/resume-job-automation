@@ -14,26 +14,48 @@ function sendToPage(type, payload = {}) {
   );
 }
 
+function sendRuntimeMessage(message, responseType) {
+  chrome.runtime.sendMessage(message, (response) => {
+    sendToPage(responseType, response || {});
+  });
+}
+
 window.addEventListener("message", (event) => {
   if (event.source !== window) return;
   const data = event.data || {};
   if (data.source !== "careerpilot-web") return;
 
   if (data.type === "CAREERPILOT_EXTENSION_PING") {
-    sendToPage("CAREERPILOT_EXTENSION_READY");
+    sendRuntimeMessage({ type: "STATUS" }, "CAREERPILOT_EXTENSION_READY");
     return;
   }
 
   if (data.type === "CAREERPILOT_OPEN_LINKEDIN") {
-    chrome.runtime.sendMessage({ type: "OPEN_LINKEDIN" });
-    sendToPage("CAREERPILOT_LINKEDIN_OPENED");
+    sendRuntimeMessage({ type: "OPEN_LINKEDIN" }, "CAREERPILOT_LINKEDIN_OPENED");
+    return;
+  }
+
+  if (data.type === "CAREERPILOT_CONNECT_COMPANION") {
+    sendRuntimeMessage(
+      {
+        type: "CONNECT_COMPANION",
+        appUrl: data.payload?.appUrl,
+        token: data.payload?.token
+      },
+      "CAREERPILOT_COMPANION_CONNECTED"
+    );
     return;
   }
 
   if (data.type === "CAREERPILOT_START_BATCH") {
-    chrome.runtime.sendMessage({ type: "START_BATCH", payload: data.payload || {} });
-    sendToPage("CAREERPILOT_BATCH_STARTING");
+    sendRuntimeMessage({ type: "START_BATCH", payload: data.payload || {} }, "CAREERPILOT_BATCH_STARTING");
   }
 });
 
 sendToPage("CAREERPILOT_EXTENSION_READY");
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "CAREERPILOT_BATCH_PROGRESS") {
+    sendToPage("CAREERPILOT_BATCH_PROGRESS", message.payload || {});
+  }
+});

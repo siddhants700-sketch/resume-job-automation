@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
+import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { sendApplicationReceiptEmail, sendApplicationStatusEmail } from "@/lib/application-receipt-email";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
@@ -40,11 +41,6 @@ type RunnerApplication = {
   };
 };
 
-function bearerToken(request: NextRequest) {
-  const header = request.headers.get("authorization") ?? "";
-  return header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
-}
-
 function secureEqual(left: string, right: string) {
   const leftBuffer = Buffer.from(left);
   const rightBuffer = Buffer.from(right);
@@ -52,12 +48,20 @@ function secureEqual(left: string, right: string) {
   return timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function requireRunnerToken(request: NextRequest) {
+async function requireRunnerOrCompanionToken(request: NextRequest) {
   const expected = process.env.AUTOPILOT_RUNNER_TOKEN;
-  if (!expected) return { ok: false, response: apiError("AUTOPILOT_RUNNER_TOKEN is not configured.", 503) };
-  const actual = bearerToken(request);
-  if (!actual || !secureEqual(actual, expected)) return { ok: false, response: apiError("Unauthorized runner callback.", 401) };
-  return { ok: true, response: null };
+  const actual = bearerToken(request.headers.get("authorization"));
+  if (expected && actual && secureEqual(actual, expected)) {
+    return { ok: true, response: null, companionUserId: null };
+  }
+
+  const companion = await readCompanionToken(actual);
+  if (companion) {
+    return { ok: true, response: null, companionUserId: companion.sub };
+  }
+
+  if (!expected) return { ok: false, response: apiError("AUTOPILOT_RUNNER_TOKEN is not configured.", 503), companionUserId: null };
+  return { ok: false, response: apiError("Unauthorized runner callback.", 401), companionUserId: null };
 }
 
 function appendNote(existing: string | null, message: string) {
@@ -149,7 +153,7 @@ async function upsertRunnerDraft(application: { user_id: string; job_listing_id:
 }
 
 export async function POST(request: NextRequest) {
-  const auth = requireRunnerToken(request);
+  const auth = await requireRunnerOrCompanionToken(request);
   if (auth.response) return auth.response;
 
   try {
@@ -164,6 +168,9 @@ export async function POST(request: NextRequest) {
       include: { user: true, job_listing: true }
     });
     if (!application) return apiError("Application not found.", 404);
+    if (auth.companionUserId && application.user_id !== auth.companionUserId) {
+      return apiError("Companion token cannot update another user's application.", 403);
+    }
 
     const message = body.message || `Runner reported ${body.status}.`;
     const snapshot = jsonSnapshot(body);

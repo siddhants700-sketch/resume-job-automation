@@ -1,0 +1,96 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { type Prisma } from "@prisma/client";
+import { apiError, ok } from "@/lib/api";
+import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
+import { buildRunnerJobsFromApplications } from "@/lib/autopilot-runner";
+import { prisma } from "@/lib/prisma";
+
+export const runtime = "nodejs";
+
+function callbackUrl(request: NextRequest) {
+  const appUrl = process.env.APP_URL?.replace(/\/+$/, "") || new URL(request.url).origin;
+  return `${appUrl}/api/autopilot/runner-callback`;
+}
+
+function appendNote(existing: string | null, message: string) {
+  return [existing, `[Companion ${new Date().toISOString()}] ${message}`].filter(Boolean).join("\n");
+}
+
+export async function GET(request: NextRequest) {
+  const token = bearerToken(request.headers.get("authorization"));
+  const payload = await readCompanionToken(token);
+  if (!payload) return apiError("Unauthorized companion request.", 401);
+
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, email: true, full_name: true, role: true, is_active: true }
+  });
+  if (!user?.is_active) return apiError("Companion user is inactive.", 401);
+
+  const limit = Math.min(10, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 5)));
+  const runId = request.nextUrl.searchParams.get("runId") || `local-${randomUUID()}`;
+  const applications = await prisma.application.findMany({
+    where: {
+      user_id: user.id,
+      application_status: "ready_for_review",
+      job_listing: {
+        status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] }
+      },
+      OR: [{ notes: null }, { notes: { not: { contains: "[Companion" } } }]
+    },
+    orderBy: [{ updated_at: "asc" }],
+    take: limit,
+    include: {
+      job_listing: {
+        select: {
+          id: true,
+          job_title: true,
+          company_name: true,
+          location: true,
+          description: true,
+          job_url: true,
+          estimated_match_score: true
+        }
+      }
+    }
+  });
+
+  if (!applications.length) {
+    return ok({
+      runId,
+      jobCount: 0,
+      jobs: [],
+      callbackUrl: callbackUrl(request),
+      pollAfterMs: 8000,
+      message: "No approved jobs are waiting for the local browser companion."
+    });
+  }
+
+  await prisma.$transaction(
+    applications.map((application) =>
+      prisma.application.update({
+        where: { id: application.id },
+        data: {
+          notes: appendNote(application.notes, `Pulled by local browser companion for run ${runId}.`)
+        }
+      })
+    )
+  );
+
+  const jobs = await buildRunnerJobsFromApplications(user, applications);
+  return ok({
+    runId,
+    user: {
+      id: user.id,
+      email: user.email,
+      full_name: user.full_name
+    },
+    jobCount: jobs.length,
+    jobs: jobs as Prisma.InputJsonValue,
+    callbackUrl: callbackUrl(request),
+    callbackAuthorization: "companion_token",
+    pollAfterMs: 3000
+  });
+}
+

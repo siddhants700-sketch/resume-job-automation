@@ -56,6 +56,42 @@ async function blockingReason(page, text) {
   return "";
 }
 
+async function waitForUserHandoff(page, job, portal, reason) {
+  if (!job.interactiveHandoff) return false;
+  const timeoutMs = Number(job.handoffTimeoutMs || process.env.COMPANION_HANDOFF_TIMEOUT_MS || 300_000);
+  const deadline = Date.now() + timeoutMs;
+  console.log("companion.handoff.waiting", {
+    portal,
+    reason,
+    reachedUrl: page.url(),
+    timeoutSeconds: Math.round(timeoutMs / 1000)
+  });
+  await page.bringToFront().catch(() => null);
+
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(5000);
+    const nextText = await bodyText(page);
+    const blocker = await blockingReason(page, nextText);
+    if (!blocker) {
+      console.log("companion.handoff.resolved", { portal, reachedUrl: page.url() });
+      return true;
+    }
+  }
+
+  console.log("companion.handoff.timeout", { portal, reachedUrl: page.url() });
+  return false;
+}
+
+async function blockerResult(page, job, portal, reason, text, message = reason, extra = {}) {
+  const resolved = await waitForUserHandoff(page, job, portal, reason);
+  if (resolved) return null;
+  return {
+    status: "needs_user_info",
+    message,
+    evidence: handoff(portal, page, job, reason, text, extra)
+  };
+}
+
 async function clickFirstVisible(page, candidates) {
   for (const candidate of candidates) {
     const locator = typeof candidate === "string" ? page.locator(candidate).first() : candidate.first();
@@ -387,22 +423,16 @@ async function runStructuredFormAdapter(page, job, portal) {
     const beforeText = await bodyText(page);
     const beforeBlocker = await blockingReason(page, beforeText);
     if (beforeBlocker) {
-      return {
-        status: "needs_user_info",
-        message: beforeBlocker,
-        evidence: handoff(portal, page, job, beforeBlocker, beforeText)
-      };
+      const result = await blockerResult(page, job, portal, beforeBlocker, beforeText);
+      if (result) return result;
     }
 
     await clickApplyEntry(page);
     const textAfterEntry = await bodyText(page);
     const entryBlocker = await blockingReason(page, textAfterEntry);
     if (entryBlocker) {
-      return {
-        status: "needs_user_info",
-        message: entryBlocker,
-        evidence: handoff(portal, page, job, entryBlocker, textAfterEntry)
-      };
+      const result = await blockerResult(page, job, portal, entryBlocker, textAfterEntry);
+      if (result) return result;
     }
 
     const filledFields = [
@@ -495,11 +525,16 @@ async function runLinkedInAdapter(page, job) {
     const initialText = await bodyText(page);
     const initialBlocker = await blockingReason(page, initialText);
     if (initialBlocker) {
-      return {
-        status: "needs_user_info",
-        message: "LinkedIn needs a quick sign-in handoff before CareerPilot can retry this Easy Apply job.",
-        evidence: handoff("linkedin", page, job, initialBlocker, initialText, { connectedAccount: job.connectedAccounts?.linkedin ?? null })
-      };
+      const result = await blockerResult(
+        page,
+        job,
+        "linkedin",
+        initialBlocker,
+        initialText,
+        "LinkedIn needs a quick sign-in handoff before CareerPilot can retry this Easy Apply job.",
+        { connectedAccount: job.connectedAccounts?.linkedin ?? null }
+      );
+      if (result) return result;
     }
 
     if (/already applied|application submitted|you applied/i.test(initialText)) {
@@ -524,11 +559,8 @@ async function runLinkedInAdapter(page, job) {
       const stepText = await bodyText(page);
       const stepBlocker = await blockingReason(page, stepText);
       if (stepBlocker) {
-        return {
-          status: "needs_user_info",
-          message: stepBlocker,
-          evidence: handoff("linkedin", page, job, stepBlocker, stepText, { filledFields: allFilledFields, resumeUpload })
-        };
+        const result = await blockerResult(page, job, "linkedin", stepBlocker, stepText, stepBlocker, { filledFields: allFilledFields, resumeUpload });
+        if (result) return result;
       }
 
       if (confirmationPattern.test(stepText)) {
@@ -656,11 +688,8 @@ async function runWorkdayAdapter(page, job) {
 
       const blocker = await blockingReason(page, text);
       if (blocker) {
-        return {
-          status: "needs_user_info",
-          message: blocker,
-          evidence: handoff("workday", page, job, blocker, text, { filledFields, resumeUpload })
-        };
+        const result = await blockerResult(page, job, "workday", blocker, text, blocker, { filledFields, resumeUpload });
+        if (result) return result;
       }
 
       filledFields.push(

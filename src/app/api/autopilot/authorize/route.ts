@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    const body = await parseJson<{ authorization?: string; jobIds?: string[] }>(request);
+    const body = await parseJson<{ authorization?: string; jobIds?: string[]; runnerMode?: string }>(request);
     const authorization = body.authorization?.trim() ?? "";
     if (authorization.length < 20) return apiError("Type a clear batch authorization before starting autopilot.", 400);
 
@@ -82,17 +82,23 @@ export async function POST(request: NextRequest) {
       })
     );
 
-    const runnerResult = await sendAutopilotBatchToRunner({
-      user: {
-        id: auth.user.id,
-        email: auth.user.email,
-        full_name: auth.user.full_name
-      },
-      authorization,
-      items: attemptable,
-      applicationIds: preparedApplications,
-      connectedWorkflows: plan.runner.connectedWorkflows
-    });
+    const runnerResult =
+      body.runnerMode === "local_companion"
+        ? {
+            status: "skipped" as const,
+            message: "Batch is approved and waiting for the CareerPilot Browser Companion on this computer."
+          }
+        : await sendAutopilotBatchToRunner({
+            user: {
+              id: auth.user.id,
+              email: auth.user.email,
+              full_name: auth.user.full_name
+            },
+            authorization,
+            items: attemptable,
+            applicationIds: preparedApplications,
+            connectedWorkflows: plan.runner.connectedWorkflows
+          });
 
     await logAudit({
       userId: auth.user.id,

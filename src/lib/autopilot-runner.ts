@@ -19,6 +19,21 @@ type RunnerInput = {
   connectedWorkflows: Plan["runner"]["connectedWorkflows"];
 };
 
+type RunnerApplicationInput = {
+  id: string;
+  generated_resume_id: string | null;
+  application_method: PlanItem["method"];
+  job_listing: {
+    id: string;
+    job_title: string;
+    company_name: string;
+    location: string | null;
+    description: string;
+    job_url: string;
+    estimated_match_score: number;
+  };
+};
+
 export type RunnerResult =
   | { status: "queued"; message: string; runId?: string }
   | { status: "skipped"; message: string }
@@ -72,7 +87,7 @@ function connectedAccountPayload(reusableAnswers: unknown) {
   );
 }
 
-async function resumePayload(userId: string, resumeId: string | null) {
+export async function resumePayload(userId: string, resumeId: string | null) {
   if (!resumeId) return null;
   const resume = await prisma.generatedResume.findFirst({ where: { id: resumeId, user_id: userId } });
   if (!resume) return null;
@@ -87,19 +102,18 @@ async function resumePayload(userId: string, resumeId: string | null) {
   };
 }
 
-export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<RunnerResult> {
-  const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
-  if (!runnerUrl) return { status: "skipped", message: "Automation runner is not configured yet." };
-
-  try {
-    const profile = await getProfileBundle(input.user.id);
-    const connectedAccounts = connectedAccountPayload(profile?.profile?.reusable_answers);
-    const names = splitName(input.user.full_name);
-    const applicant = {
-      fullName: input.user.full_name,
+export async function buildRunnerContext(user: { id: string; email: string; full_name: string }) {
+  const profile = await getProfileBundle(user.id);
+  const connectedAccounts = connectedAccountPayload(profile?.profile?.reusable_answers);
+  const names = splitName(user.full_name);
+  return {
+    profile,
+    connectedAccounts,
+    applicant: {
+      fullName: user.full_name,
       firstName: names.firstName,
       lastName: names.lastName,
-      email: input.user.email,
+      email: user.email,
       phone: profile?.profile?.phone ?? "",
       location: profile?.profile?.location ?? "",
       currentTitle: profile?.profile?.current_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
@@ -110,26 +124,64 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
       visaStatus: profile?.profile?.visa_status ?? "",
       expectedSalary: profile?.profile?.expected_salary ?? "",
       noticePeriod: profile?.profile?.notice_period ?? ""
-    };
-    const jobs = await Promise.all(
-      input.items.map(async (item, index) => ({
-        id: item.id,
-        applicationId: input.applicationIds[index],
-        title: item.title,
-        company: item.company,
-        location: item.location,
-        method: item.method,
-        url: item.url,
-        resumeId: item.resumeId,
-        resume: await resumePayload(input.user.id, item.resumeId),
-        applicant,
-        connectedAccounts,
-        score: item.score,
-        fallbackAnswers: item.fallbackAnswers,
-        unknownQuestionFallback: item.fallbackAnswers[0]?.value ?? "*",
-        cautions: item.cautions
-      }))
-    );
+    }
+  };
+}
+
+export async function buildRunnerJobsFromPlan(input: RunnerInput) {
+  const context = await buildRunnerContext(input.user);
+  return Promise.all(
+    input.items.map(async (item, index) => ({
+      id: item.id,
+      applicationId: input.applicationIds[index],
+      title: item.title,
+      company: item.company,
+      location: item.location,
+      description: item.description,
+      method: item.method,
+      url: item.url,
+      resumeId: item.resumeId,
+      resume: await resumePayload(input.user.id, item.resumeId),
+      applicant: context.applicant,
+      connectedAccounts: context.connectedAccounts,
+      score: item.score,
+      fallbackAnswers: item.fallbackAnswers,
+      unknownQuestionFallback: item.fallbackAnswers[0]?.value ?? "*",
+      cautions: item.cautions
+    }))
+  );
+}
+
+export async function buildRunnerJobsFromApplications(user: { id: string; email: string; full_name: string }, applications: RunnerApplicationInput[]) {
+  const context = await buildRunnerContext(user);
+  return Promise.all(
+    applications.map(async (application) => ({
+      id: application.job_listing.id,
+      applicationId: application.id,
+      title: application.job_listing.job_title,
+      company: application.job_listing.company_name,
+      location: application.job_listing.location,
+      description: application.job_listing.description,
+      method: application.application_method,
+      url: application.job_listing.job_url,
+      resumeId: application.generated_resume_id,
+      resume: await resumePayload(user.id, application.generated_resume_id),
+      applicant: context.applicant,
+      connectedAccounts: context.connectedAccounts,
+      score: application.job_listing.estimated_match_score,
+      fallbackAnswers: [],
+      unknownQuestionFallback: "*",
+      cautions: []
+    }))
+  );
+}
+
+export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<RunnerResult> {
+  const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
+  if (!runnerUrl) return { status: "skipped", message: "Automation runner is not configured yet." };
+
+  try {
+    const jobs = await buildRunnerJobsFromPlan(input);
 
     const response = await fetch(runnerUrl, {
       method: "POST",

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check server.mjs"
+    "companion": "node companion.mjs",
+    "check": "node --check server.mjs && node --check companion.mjs && node --check adapters.mjs"
   },
   "dependencies": {
     "playwright": "1.60.0"

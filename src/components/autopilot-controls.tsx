@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MousePointerClick, ShieldCheck, Unlink, X } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, Copy, Link2, Mail, MonitorPlay, MousePointerClick, ShieldCheck, Unlink, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
@@ -64,6 +64,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   const [message, setMessage] = useState("");
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [handoffEnabled, setHandoffEnabled] = useState(false);
+  const [companionCommand, setCompanionCommand] = useState("");
 
   useEffect(() => {
     setHandoffEnabled(window.localStorage.getItem(BROWSER_HANDOFF_CONSENT_KEY) === "true");
@@ -84,6 +85,23 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Account update failed");
     router.refresh();
+  }
+
+  async function createCompanionCommand() {
+    const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setMessage(data.error ?? "Could not create companion command");
+      return;
+    }
+    setCompanionCommand(String(data.command ?? ""));
+    setMessage("Browser companion command created. Run it once from the project folder, then leave it open.");
+  }
+
+  async function copyCompanionCommand() {
+    if (!companionCommand) return;
+    await navigator.clipboard.writeText(companionCommand).catch(() => null);
+    setMessage("Copied companion command.");
   }
 
   return (
@@ -132,6 +150,44 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
               {handoffEnabled ? "Review permission" : "Enable"}
             </button>
           </div>
+        </article>
+        <article className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
+                <MonitorPlay aria-hidden="true" className="h-5 w-5" />
+              </span>
+              <div>
+                <h3 className="font-semibold text-ink">Browser companion</h3>
+                <p className="mt-1 text-sm leading-5 text-slate-600">
+                  Runs on this computer, opens a saved CareerPilot browser, and uses the user’s real LinkedIn session for approved Easy Apply jobs.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={createCompanionCommand}
+              className="focus-ring glass-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 sm:w-auto"
+            >
+              <MonitorPlay aria-hidden="true" className="h-4 w-4" />
+              Create link
+            </button>
+          </div>
+          {companionCommand ? (
+            <div className="mt-4 rounded-2xl border border-white/70 bg-slate-950/90 p-3 text-white shadow-inner">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">Mac launch command</p>
+                <button type="button" onClick={copyCompanionCommand} className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15">
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                  Copy
+                </button>
+              </div>
+              <pre className="mt-3 max-h-44 overflow-auto whitespace-pre-wrap break-all text-xs leading-5 text-emerald-50">{companionCommand}</pre>
+              <p className="mt-3 text-xs leading-5 text-white/70">
+                Keep this window open while the batch runs. If LinkedIn asks for login, OTP, or CAPTCHA, complete it in the opened browser and CareerPilot continues.
+              </p>
+            </div>
+          ) : null}
         </article>
         {accountCards.map((card) => {
           const account = rules.connectedAccounts?.[card.provider];
@@ -417,7 +473,7 @@ export function AutopilotAuthorizeForm({
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ authorization })
+      body: JSON.stringify({ authorization, runnerMode: "local_companion" })
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Authorization failed");
@@ -425,15 +481,16 @@ export function AutopilotAuthorizeForm({
       const total = Number(data.attemptableJobs ?? attemptableJobs);
       const runId = typeof data.runner?.runId === "string" ? data.runner.runId : undefined;
       const runnerStatus = typeof data.runner?.status === "string" ? data.runner.status : "prepared";
+      const waitingForCompanion = runnerStatus === "skipped";
       updateProgress({
         total,
-        completed: runnerStatus === "queued" ? 0 : total,
+        completed: runnerStatus === "queued" || waitingForCompanion ? 0 : total,
         submitted: 0,
         needsInfo: 0,
         failed: 0,
-        percent: runnerStatus === "queued" ? 0 : 100,
-        status: runnerStatus,
-        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch prepared. Check runner settings if it does not start.",
+        percent: runnerStatus === "queued" ? 0 : waitingForCompanion ? 10 : 100,
+        status: waitingForCompanion ? "waiting_for_companion" : runnerStatus,
+        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Open the Browser Companion to start applying.",
         runId
       });
       if (runId) void pollRun(runId, total);

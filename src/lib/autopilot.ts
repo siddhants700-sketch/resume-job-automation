@@ -94,7 +94,7 @@ export function hasConnectedAccount(rules: AutopilotRules, provider: ConnectedAc
 }
 
 function hasEasyApplyAccount(rules: AutopilotRules) {
-  return rules.linkedInAccessConfirmed || hasConnectedAccount(rules, "linkedin");
+  return rules.allowEasyApply || rules.linkedInAccessConfirmed || hasConnectedAccount(rules, "linkedin");
 }
 
 const sensitiveApplicationFields = new Set(["first_name", "last_name", "email", "phone", "work_authorization", "visa_sponsorship"]);

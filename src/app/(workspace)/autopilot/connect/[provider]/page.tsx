@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react";
-import { oauthCredentials, oauthProvider } from "@/lib/oauth";
+import { oauthCredentials, oauthProvider, oauthRedirectUri } from "@/lib/oauth";
 import { requirePageUser } from "@/lib/page-auth";
 
 export default async function ConnectProviderPage({
@@ -29,6 +30,11 @@ export default async function ConnectProviderPage({
 
   const credentials = oauthCredentials(config);
   const missingSetup = !credentials.configured;
+  const requestHeaders = await headers();
+  const forwardedHost = requestHeaders.get("x-forwarded-host") || requestHeaders.get("host");
+  const forwardedProto = requestHeaders.get("x-forwarded-proto") || "https";
+  const liveBaseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : undefined;
+  const redirectUri = oauthRedirectUri(config.provider, liveBaseUrl);
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -77,9 +83,15 @@ export default async function ConnectProviderPage({
           <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
             <p className="font-semibold">{config.label} is not live yet.</p>
             <p>Add `{config.envPrefix}_OAUTH_CLIENT_ID` and `{config.envPrefix}_OAUTH_CLIENT_SECRET` in Vercel, then set the redirect URL to:</p>
-            <code className="mt-2 block overflow-x-auto rounded-md bg-white px-3 py-2 text-xs text-amber-950">{`https://resumebuild.store/api/oauth/${config.provider}/callback`}</code>
+            <code className="mt-2 block overflow-x-auto rounded-md bg-white px-3 py-2 text-xs text-amber-950">{redirectUri}</code>
           </div>
         ) : null}
+
+        <div className="mt-4 rounded-lg border border-line bg-white/70 p-4 text-sm leading-6 text-slate-700">
+          <p className="font-semibold text-ink">Callback URL to register</p>
+          <p>Copy this exact URL into {config.label}. It must match character-for-character.</p>
+          <code className="mt-2 block overflow-x-auto rounded-md bg-field px-3 py-2 text-xs text-ink">{redirectUri}</code>
+        </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {missingSetup ? (

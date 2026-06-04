@@ -1,9 +1,33 @@
 import Link from "next/link";
 import { DraftAnswerForm } from "@/components/draft-answer-form";
 import { EmptyState } from "@/components/empty-state";
+import { PortalLoginHandoff } from "@/components/portal-login-handoff";
 import { StatusBadge } from "@/components/status-badge";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
+
+type RequiredQuestion = {
+  field?: string;
+  prompt?: string;
+  evidence?: unknown;
+};
+
+function requiredQuestions(value: unknown): RequiredQuestion[] {
+  return Array.isArray(value) ? value.filter((item): item is RequiredQuestion => Boolean(item) && typeof item === "object") : [];
+}
+
+function handoffFromDraft(value: unknown, fallbackUrl: string) {
+  const question = requiredQuestions(value).find((item) => item.field === "login_handoff");
+  if (!question?.evidence || typeof question.evidence !== "object") return null;
+  const evidence = question.evidence as { handoff?: unknown; portal?: unknown; reachedUrl?: unknown };
+  const handoff = typeof evidence.handoff === "object" && evidence.handoff ? evidence.handoff as { kind?: unknown; portal?: unknown; url?: unknown; reason?: unknown } : null;
+  if (handoff?.kind !== "portal_login") return null;
+  return {
+    portal: typeof handoff.portal === "string" ? handoff.portal : typeof evidence.portal === "string" ? evidence.portal : "job portal",
+    url: typeof handoff.url === "string" && handoff.url ? handoff.url : typeof evidence.reachedUrl === "string" && evidence.reachedUrl ? evidence.reachedUrl : fallbackUrl,
+    reason: typeof handoff.reason === "string" ? handoff.reason : "The portal needs a sign-in step before CareerPilot can continue."
+  };
+}
 
 export default async function DraftsPage() {
   const user = await requirePageUser();
@@ -22,7 +46,7 @@ export default async function DraftsPage() {
       {drafts.length ? (
         <div className="space-y-4">
           {drafts.map((draft) => (
-            <article key={draft.id} className="rounded-lg border border-line bg-white p-5 shadow-sm">
+            <article key={draft.id} className="glass-panel p-5">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
                   <p className="font-semibold text-ink">{draft.job_listing.job_title}</p>
@@ -37,7 +61,23 @@ export default async function DraftsPage() {
                   View job
                 </Link>
               </div>
-              {draft.status === "pending_user_input" && draft.missing_fields.length ? <DraftAnswerForm draftId={draft.id} missingFields={draft.missing_fields} /> : null}
+              {(() => {
+                const handoff = handoffFromDraft(draft.required_questions, draft.job_listing.job_url);
+                if (draft.status === "pending_user_input" && handoff) {
+                  return (
+                    <PortalLoginHandoff
+                      draftId={draft.id}
+                      jobId={draft.job_listing_id}
+                      jobTitle={draft.job_listing.job_title}
+                      company={draft.job_listing.company_name}
+                      portal={handoff.portal}
+                      handoffUrl={handoff.url}
+                      reason={handoff.reason}
+                    />
+                  );
+                }
+                return draft.status === "pending_user_input" && draft.missing_fields.length ? <DraftAnswerForm draftId={draft.id} missingFields={draft.missing_fields} /> : null;
+              })()}
             </article>
           ))}
         </div>

@@ -89,6 +89,23 @@ function generatedPortalPassword(job, portal) {
   return `CP!${company}${seed}a9`;
 }
 
+function handoff(portal, page, job, reason, text, extra = {}) {
+  return {
+    portal,
+    reachedUrl: page.url(),
+    textSnippet: clean(text || "").slice(0, 900),
+    handoff: {
+      kind: "portal_login",
+      portal,
+      url: page.url() || job.url || "",
+      jobUrl: job.url || "",
+      reason,
+      actionLabel: "Yes, open sign-in"
+    },
+    ...extra
+  };
+}
+
 async function writeResumeTempFile(job) {
   if (!job.resume?.pdfBase64) return null;
   const safeName = clean(job.resume.fileName || `${job.company || "careerpilot"}-${job.title || "resume"}.pdf`)
@@ -373,7 +390,7 @@ async function runStructuredFormAdapter(page, job, portal) {
       return {
         status: "needs_user_info",
         message: beforeBlocker,
-        evidence: { portal, reachedUrl: page.url(), textSnippet: clean(beforeText).slice(0, 900) }
+        evidence: handoff(portal, page, job, beforeBlocker, beforeText)
       };
     }
 
@@ -384,7 +401,7 @@ async function runStructuredFormAdapter(page, job, portal) {
       return {
         status: "needs_user_info",
         message: entryBlocker,
-        evidence: { portal, reachedUrl: page.url(), textSnippet: clean(textAfterEntry).slice(0, 900) }
+        evidence: handoff(portal, page, job, entryBlocker, textAfterEntry)
       };
     }
 
@@ -480,8 +497,8 @@ async function runLinkedInAdapter(page, job) {
     if (initialBlocker) {
       return {
         status: "needs_user_info",
-        message: "LinkedIn is connected in CareerPilot, but this runner does not have a logged-in linkedin.com browser session for Easy Apply.",
-        evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(initialText).slice(0, 900), connectedAccount: job.connectedAccounts?.linkedin ?? null }
+        message: "LinkedIn needs a quick sign-in handoff before CareerPilot can retry this Easy Apply job.",
+        evidence: handoff("linkedin", page, job, initialBlocker, initialText, { connectedAccount: job.connectedAccounts?.linkedin ?? null })
       };
     }
 
@@ -510,7 +527,7 @@ async function runLinkedInAdapter(page, job) {
         return {
           status: "needs_user_info",
           message: stepBlocker,
-          evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(stepText).slice(0, 900), filledFields: allFilledFields, resumeUpload }
+          evidence: handoff("linkedin", page, job, stepBlocker, stepText, { filledFields: allFilledFields, resumeUpload })
         };
       }
 
@@ -642,7 +659,7 @@ async function runWorkdayAdapter(page, job) {
         return {
           status: "needs_user_info",
           message: blocker,
-          evidence: { portal: "workday", reachedUrl: page.url(), textSnippet: clean(text).slice(0, 900), filledFields, resumeUpload }
+          evidence: handoff("workday", page, job, blocker, text, { filledFields, resumeUpload })
         };
       }
 

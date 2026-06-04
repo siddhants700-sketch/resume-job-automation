@@ -76,6 +76,21 @@ function jsonSnapshot(body: RunnerCallbackBody): Prisma.InputJsonObject {
   ) as Prisma.InputJsonObject;
 }
 
+function handoffFromEvidence(evidence: unknown) {
+  if (!evidence || typeof evidence !== "object") return null;
+  const value = evidence as { handoff?: unknown };
+  if (!value.handoff || typeof value.handoff !== "object") return null;
+  const handoff = value.handoff as { kind?: unknown; url?: unknown; portal?: unknown; reason?: unknown; actionLabel?: unknown };
+  if (handoff.kind !== "portal_login") return null;
+  return {
+    kind: "portal_login",
+    url: typeof handoff.url === "string" ? handoff.url : "",
+    portal: typeof handoff.portal === "string" ? handoff.portal : "job portal",
+    reason: typeof handoff.reason === "string" ? handoff.reason : "The portal needs a sign-in step before CareerPilot can continue.",
+    actionLabel: typeof handoff.actionLabel === "string" ? handoff.actionLabel : "Yes, open sign-in"
+  };
+}
+
 async function sendRunnerStatusEmail(application: RunnerApplication, status: "failed" | "needs_user_info", message: string) {
   try {
     return await sendApplicationStatusEmail({
@@ -95,16 +110,20 @@ async function sendRunnerStatusEmail(application: RunnerApplication, status: "fa
 }
 
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
+  const handoff = handoffFromEvidence(body.evidence);
+  const missingField = handoff ? "login_handoff" : "runner_exception";
   const draftData = {
-    missing_fields: ["runner_exception"],
+    missing_fields: [missingField],
     required_questions: [
       {
-        field: "runner_exception",
-        prompt: body.message || "CareerPilot needs your input before it can continue this application.",
+        field: missingField,
+        prompt: handoff
+          ? "CareerPilot needs your permission to open the job portal sign-in handoff."
+          : body.message || "CareerPilot needs your input before it can continue this application.",
         evidence: body.evidence ?? null
       }
     ] as Prisma.InputJsonValue,
-    reason: body.message || "Runner needs user input.",
+    reason: handoff ? "Portal sign-in handoff needed." : body.message || "Runner needs user input.",
     status: "pending_user_input" as const
   };
   const existingDraft = await prisma.applicationDraft.findFirst({

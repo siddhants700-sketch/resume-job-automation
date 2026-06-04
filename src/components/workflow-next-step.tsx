@@ -60,15 +60,6 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       href: "/profile",
       cta: "Continue profile"
     };
-  } else if (reviewApplications > 0 || selectedJobs > 0) {
-    step = {
-      label: "Step 4",
-      eyebrow: "Selected",
-      title: "Approve and start the batch",
-      description: `${selectedJobs || reviewApplications} selected job${(selectedJobs || reviewApplications) === 1 ? "" : "s"} can be generated, downloaded, and started from one page.`,
-      href: "/jobs/selected",
-      cta: "Approve & Start"
-    };
   } else if (pendingDrafts > 0) {
     step = {
       label: "Next",
@@ -77,6 +68,15 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       description: `${pendingDrafts} draft${pendingDrafts === 1 ? "" : "s"} need extra details before CareerPilot can include them in a batch.`,
       href: "/drafts",
       cta: "Complete draft"
+    };
+  } else if (reviewApplications > 0 || selectedJobs > 0) {
+    step = {
+      label: "Step 4",
+      eyebrow: "Selected",
+      title: "Approve and start the batch",
+      description: `${selectedJobs || reviewApplications} selected job${(selectedJobs || reviewApplications) === 1 ? "" : "s"} can be generated, downloaded, and started from one page.`,
+      href: "/jobs/selected",
+      cta: "Approve & Start"
     };
   } else if (foundJobs > 0) {
     step = {

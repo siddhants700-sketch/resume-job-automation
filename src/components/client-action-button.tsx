@@ -86,7 +86,7 @@ export function ClientActionButton({
       inferSuccessHref && data?.draft
         ? "/drafts"
         : inferSuccessHref && data?.application
-          ? "/applications/review"
+          ? "/autopilot"
           : inferSuccessHref && data?.resume?.id
             ? `/resumes/${data.resume.id}`
             : null;

@@ -90,7 +90,6 @@ function visibleText(value) {
 function detectPortal(job) {
   const text = `${job.method || ""} ${job.url || ""}`.toLowerCase();
   if (text.includes("linkedin")) return "linkedin";
-  if (text.includes("indeed")) return "indeed";
   if (text.includes("workday") || text.includes("myworkdayjobs")) return "workday";
   if (text.includes("greenhouse")) return "greenhouse";
   if (text.includes("lever")) return "lever";

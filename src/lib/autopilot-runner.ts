@@ -44,7 +44,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
         applicationIds: input.applicationIds,
         callbackUrl: runnerCallbackUrl(),
         unknownQuestionPolicy: "best_effort_then_email_user",
-        portals: ["linkedin", "indeed", "workday", "greenhouse", "lever", "company_portal"],
+        portals: ["linkedin", "workday", "greenhouse", "lever", "company_portal"],
         jobs: input.items.map((item, index) => ({
           id: item.id,
           applicationId: input.applicationIds[index],

@@ -76,9 +76,9 @@ export function findMissingApplicationFields(profile: ApplicationProfile, method
 }
 
 export function applicationSupportMessage(method: ApplicationMethod) {
-  if (method === "manual") return "CareerPilot can attempt this portal from the approved batch and must capture confirmation evidence before marking it submitted.";
+  if (method === "manual") return "CareerPilot can attempt this portal from the approved batch and records the job as applied only after runner evidence is returned.";
   if (method === "workday") return "Use browser-assist for the Workday flow and pause for login, 2FA, CAPTCHA, legal attestations, and unknown fields.";
-  if (method === "easy_apply") return "Use a logged-in compliant browser session and capture the portal confirmation before recording the job as submitted.";
-  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields from the approved batch and capture confirmation evidence before recording the job as submitted.";
-  return "Company portal support depends on the employer site. CareerPilot can attempt it from the approved batch and record only with confirmation evidence.";
+  if (method === "easy_apply") return "Use a logged-in browser session and record the job as submitted only after portal evidence is returned.";
+  if (method === "greenhouse" || method === "lever") return "Browser-assist can prefill known fields from the approved batch and record the job only after runner evidence is returned.";
+  return "Company portal support depends on the employer site. CareerPilot can attempt it from the approved batch and record only after runner evidence is returned.";
 }

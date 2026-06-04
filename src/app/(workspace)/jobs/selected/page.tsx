@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { AtsMeter } from "@/components/ats-meter";
-import { ClientActionButton } from "@/components/client-action-button";
 import { EmptyState } from "@/components/empty-state";
-import { StatusBadge } from "@/components/status-badge";
+import { SelectedJobsWorkspace } from "@/components/selected-jobs-workspace";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -21,45 +19,20 @@ export default async function SelectedJobsPage() {
         <p className="mt-1 text-sm text-slate-600">These are the jobs CareerPilot will work on after resumes are ready and you approve the batch.</p>
       </div>
       {jobs.length ? (
-        <div className="space-y-3">
-          {jobs.map((job) => {
-            const latestApplication = job.applications[0];
-            const hasReview = latestApplication?.application_status === "ready_for_review";
-
-            return (
-            <article key={job.id} className="rounded-lg border border-line bg-white p-4 shadow-sm">
-              <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                <div>
-                  <Link href={`/jobs/${job.id}`} className="font-semibold text-ink hover:text-brand">
-                    {job.job_title}
-                  </Link>
-                  <p className="text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    <StatusBadge value={job.status} />
-                    <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
-                      Resume {job.generated_resumes.length ? "ready" : "needed"}
-                    </span>
-                  </div>
-                </div>
-                <AtsMeter score={job.estimated_match_score} />
-              </div>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} successMessage="Resume ready" />
-                {hasReview ? (
-                  <Link href="/autopilot" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
-                    Approve Batch Apply
-                  </Link>
-                ) : (
-                  <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Add to Batch" successMessage="Added to batch" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
-                )}
-              </div>
-              <p className="mt-3 text-xs leading-5 text-slate-500">
-                CareerPilot can attempt LinkedIn, Indeed, Workday, Greenhouse, Lever, and company portal jobs after you connect accounts and approve the batch.
-              </p>
-            </article>
-          );
-          })}
-        </div>
+        <SelectedJobsWorkspace
+          authorizationText={`I approve CareerPilot to attempt the selected application batch using my saved resume, profile, connected accounts when available, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, use * where no better non-sensitive answer exists, and pause for login, OTP, CAPTCHA, legal attestations, sponsorship/work-authorization questions, or sensitive missing information.`}
+          jobs={jobs.map((job) => ({
+            id: job.id,
+            title: job.job_title,
+            company: job.company_name,
+            location: job.location,
+            description: job.description,
+            status: job.status,
+            score: job.estimated_match_score,
+            resumeId: job.generated_resumes[0]?.id ?? null,
+            applicationStatus: job.applications[0]?.application_status ?? null
+          }))}
+        />
       ) : (
         <EmptyState title="No selected jobs">
           <Link href="/jobs/search" className="font-semibold text-brand">

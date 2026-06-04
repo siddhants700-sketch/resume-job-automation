@@ -360,9 +360,12 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
 async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback: ResumeContent) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return fallback;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_RESUME_TIMEOUT_MS ?? 8000));
 
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
+    signal: controller.signal,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
@@ -397,7 +400,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
       text: { format: { type: "json_object" } },
       temperature: 0.2
     })
-  });
+  }).finally(() => clearTimeout(timeout));
 
   if (!response.ok) {
     await response.text().catch(() => "");

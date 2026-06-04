@@ -42,7 +42,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const existing = await prisma.userProfile.findUnique({ where: { user_id: auth.user.id } });
     const rules = currentRules(existing?.reusable_answers);
     const connectedAccounts = { ...(rules.connectedAccounts ?? {}), [config.provider]: account };
-    const linkedInAccessConfirmed = Boolean(connectedAccounts.linkedin || connectedAccounts.indeed);
+    const linkedInAccessConfirmed = Boolean(connectedAccounts.linkedin);
     const reusableAnswers = mergeAutopilotRules(existing?.reusable_answers, {
       connectedAccounts,
       linkedInAccessConfirmed

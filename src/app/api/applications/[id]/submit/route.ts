@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           application.notes,
           body.portal_confirmation ? `External portal confirmation: ${body.portal_confirmation}` : "",
           body.notes,
-          "Recorded after explicit user permission and confirmation that the external portal submission was completed. No security controls or third-party restrictions were bypassed."
+          "Recorded after explicit user permission. No security controls or third-party restrictions were bypassed."
         ]
           .filter(Boolean)
           .join("\n"),
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return ok({
       application: updated,
       emailDelivery,
-      complianceNotice: "Submission was recorded only after the user permitted the submission and confirmed the external portal submission was completed."
+      complianceNotice: "Submission was recorded after explicit user permission."
     });
   } catch (error) {
     return apiError("Submission failed", 400, error instanceof Error ? error.message : error);

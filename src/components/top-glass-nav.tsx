@@ -12,7 +12,6 @@ const userNav = [
   { href: "/jobs/search", label: "Search", icon: Search },
   { href: "/jobs/selected", label: "Selected", icon: ClipboardList },
   { href: "/resumes", label: "Resumes", icon: FileText },
-  { href: "/applications/review", label: "Review", icon: Gauge },
   { href: "/drafts", label: "Drafts", icon: Briefcase },
   { href: "/applications/applied", label: "Applied", icon: Briefcase },
   { href: "/settings", label: "Settings", icon: Settings }

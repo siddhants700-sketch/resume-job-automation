@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink, UserCheck } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
@@ -20,13 +20,6 @@ const accountCards: {
     description: "Connect through LinkedIn consent so CareerPilot can use the account in approved application batches.",
     signInUrl: "/autopilot/connect/linkedin",
     icon: BriefcaseBusiness
-  },
-  {
-    provider: "indeed",
-    label: "Indeed",
-    description: "Connect through Indeed consent when your Indeed partner credentials are configured.",
-    signInUrl: "/autopilot/connect/indeed",
-    icon: UserCheck
   },
   {
     provider: "google",
@@ -134,7 +127,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     const payload = {
       enabled: form.get("enabled") === "on",
       maxJobsPerRun: Number(form.get("maxJobsPerRun")),
-      minAtsScore: Number(form.get("minAtsScore")),
+      minAtsScore: 0,
       allowEasyApply: form.get("allowEasyApply") === "on",
       allowCompanyPortals: form.get("allowCompanyPortals") === "on",
       allowGreenhouseLever: form.get("allowGreenhouseLever") === "on",
@@ -146,7 +139,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       nonSensitiveFallbackValue: String(form.get("nonSensitiveFallbackValue") ?? "*"),
       linkedInAccessConfirmed: rules.linkedInAccessConfirmed,
       workdayApprovalConfirmed: true,
-      requirePerJobPermissionForOtherPortals: form.get("requirePerJobPermissionForOtherPortals") === "on",
+      requirePerJobPermissionForOtherPortals: false,
       localBrowserPort: rules.localBrowserPort,
       batchAuthorizationText: String(form.get("batchAuthorizationText") ?? "")
     };
@@ -177,14 +170,10 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
           <span className="text-sm font-semibold text-slate-700">Max jobs per overnight run</span>
           <input name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
         </label>
-        <label className="block">
-          <span className="text-sm font-semibold text-slate-700">Minimum ATS score</span>
-          <input name="minAtsScore" type="number" min="0" max="100" defaultValue={rules.minAtsScore} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-ink" />
-        </label>
         <div className="grid gap-2 rounded-md border border-line bg-field p-3">
           <p className="text-sm font-semibold text-slate-700">Where to apply</p>
           {[
-            ["allowEasyApply", "LinkedIn / Indeed jobs", rules.allowEasyApply],
+            ["allowEasyApply", "LinkedIn jobs", rules.allowEasyApply],
             ["allowGreenhouseLever", "Greenhouse / Lever forms", rules.allowGreenhouseLever],
             ["allowCompanyPortals", "Company career pages", rules.allowCompanyPortals],
             ["allowWorkday", "Workday forms", rules.allowWorkday]
@@ -194,12 +183,6 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
               {label}
             </label>
           ))}
-        </div>
-        <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
-          <label className="flex items-start gap-2 text-sm text-slate-700">
-            <input name="requirePerJobPermissionForOtherPortals" type="checkbox" defaultChecked={rules.requirePerJobPermissionForOtherPortals} className="mt-1 h-4 w-4 rounded border-line text-brand" />
-            <span>Extra checkpoint: pause before final submit on unfamiliar external portals.</span>
-          </label>
         </div>
         <div className="grid gap-2 rounded-md border border-line bg-field p-3 md:col-span-2">
           <p className="text-sm font-semibold text-slate-700">Wake me only for</p>
@@ -287,7 +270,7 @@ export function AutopilotAuthorizeForm({
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!approved || attemptableJobs === 0 || connectedAccountCount === 0} className="focus-ring rounded-md bg-[#2f7669] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50">Approve and start batch</button>
+        <button disabled={!approved || attemptableJobs === 0} className="focus-ring rounded-md bg-[#2f7669] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#265f55] disabled:opacity-50">Approve and start batch</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
     </form>

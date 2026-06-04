@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
-import { sendAutopilotBatchEmail } from "@/lib/autopilot-batch-email";
 import { sendAutopilotBatchToRunner } from "@/lib/autopilot-runner";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { logAudit } from "@/lib/audit";
@@ -11,16 +10,14 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
-    const body = await parseJson<{ authorization?: string }>(request);
+    const body = await parseJson<{ authorization?: string; jobIds?: string[] }>(request);
     const authorization = body.authorization?.trim() ?? "";
     if (authorization.length < 20) return apiError("Type a clear batch authorization before starting autopilot.", 400);
 
     const plan = await getAutopilotPlan(auth.user.id);
-    const attemptable = plan.items.filter((item) => item.status === "ready_for_overnight" || item.status === "attempt_with_pause_rules");
-    const savedConnectionCount = Object.values(plan.rules.connectedAccounts ?? {}).filter((account) => account?.status === "connected").length;
-    const connectedAccountCount = savedConnectionCount || (plan.rules.linkedInAccessConfirmed ? 1 : 0);
-    if (!connectedAccountCount) return apiError("Connect LinkedIn, Indeed, or Google before approving a batch.", 422);
-    if (!attemptable.length) return apiError("No jobs are ready for this batch yet. Select jobs and generate resumes first.", 422);
+    const requestedJobIds = Array.isArray(body.jobIds) ? new Set(body.jobIds.filter((id) => typeof id === "string")) : null;
+    const attemptable = requestedJobIds ? plan.items.filter((item) => requestedJobIds.has(item.id)) : plan.items;
+    if (!attemptable.length) return apiError("No jobs are selected for this batch yet.", 422);
 
     const preparedApplications = await Promise.all(
       attemptable.map(async (item) => {
@@ -34,7 +31,7 @@ export async function POST(request: NextRequest) {
         });
         const applicationData = {
           generated_resume_id: item.resumeId,
-          application_status: "ready_for_review" as const,
+          application_status: item.blockers.length ? ("needs_user_info" as const) : ("ready_for_review" as const),
           application_method: item.method,
           notes: [item.supportMessage, "Batch approved. CareerPilot can attempt this job and pause when user input is needed."].filter(Boolean).join("\n")
         };
@@ -49,7 +46,7 @@ export async function POST(request: NextRequest) {
             });
         await prisma.jobListing.update({
           where: { id: item.id },
-          data: { status: "ready_for_review", application_method: item.method }
+          data: { status: item.blockers.length ? "draft" : "ready_for_review", application_method: item.method }
         });
         return application.id;
       })
@@ -67,25 +64,6 @@ export async function POST(request: NextRequest) {
       connectedWorkflows: plan.runner.connectedWorkflows
     });
 
-    let emailDelivery: Awaited<ReturnType<typeof sendAutopilotBatchEmail>> | { status: "skipped"; reason: string };
-    try {
-      emailDelivery = await sendAutopilotBatchEmail({
-        to: auth.user.email,
-        userName: auth.user.full_name,
-        jobs: attemptable.map((item) => ({
-          title: item.title,
-          company: item.company,
-          fallbackAnswers: item.fallbackAnswers
-        })),
-        runnerStatus: runnerResult.message
-      });
-    } catch (emailError) {
-      emailDelivery = {
-        status: "skipped",
-        reason: emailError instanceof Error ? emailError.message : "Batch email could not be sent"
-      };
-    }
-
     await logAudit({
       userId: auth.user.id,
       action: "autopilot.batch.authorized",
@@ -97,8 +75,7 @@ export async function POST(request: NextRequest) {
         counts: plan.totals,
         jobIds: attemptable.map((item) => item.id),
         applicationIds: preparedApplications,
-        runner: runnerResult,
-        emailDelivery
+        runner: runnerResult
       }
     });
 
@@ -107,8 +84,7 @@ export async function POST(request: NextRequest) {
       attemptableJobs: attemptable.length,
       needsSetupJobs: plan.totals.needsSetup,
       preparedApplications: preparedApplications.length,
-      runner: runnerResult,
-      emailDelivery
+      runner: runnerResult
     });
   } catch (error) {
     return apiError("Could not authorize autopilot batch", 400, error instanceof Error ? error.message : error);

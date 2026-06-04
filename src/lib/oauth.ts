@@ -7,7 +7,7 @@ export const oauthStateCookieName = "careerpilot_oauth_state";
 type OAuthProviderConfig = {
   provider: ConnectedAccountProvider;
   label: string;
-  envPrefix: "GOOGLE" | "LINKEDIN" | "INDEED";
+  envPrefix: "GOOGLE" | "LINKEDIN";
   authUrl: string;
   tokenUrl: string;
   userInfoUrl?: string;
@@ -36,17 +36,6 @@ export const oauthProviders: Record<ConnectedAccountProvider, OAuthProviderConfi
     userInfoUrl: "https://api.linkedin.com/v2/userinfo",
     scopes: ["openid", "profile", "email"],
     permissions: ["Your LinkedIn name", "Your LinkedIn email address", "Basic profile identity for matching applications"]
-  },
-  indeed: {
-    provider: "indeed",
-    label: "Indeed",
-    envPrefix: "INDEED",
-    authUrl: process.env.INDEED_OAUTH_AUTH_URL || "",
-    tokenUrl: process.env.INDEED_OAUTH_TOKEN_URL || "",
-    userInfoUrl: process.env.INDEED_OAUTH_USERINFO_URL || "",
-    scopes: (process.env.INDEED_OAUTH_SCOPES || "openid email profile").split(/\s+/).filter(Boolean),
-    permissions: ["Your Indeed account identity", "Your Indeed email address when available", "Application access granted by your Indeed partner app"],
-    usesGenericEndpoints: true
   }
 };
 
@@ -61,7 +50,7 @@ function secretKey() {
 }
 
 export function oauthProvider(provider: string) {
-  if (provider === "google" || provider === "linkedin" || provider === "indeed") return oauthProviders[provider];
+  if (provider === "google" || provider === "linkedin") return oauthProviders[provider];
   return null;
 }
 

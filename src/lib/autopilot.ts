@@ -3,7 +3,7 @@ import { applicationSupportMessage, detectApplicationMethod, findMissingApplicat
 import { getProfileBundle } from "@/lib/profile";
 import { prisma } from "@/lib/prisma";
 
-export type ConnectedAccountProvider = "linkedin" | "indeed" | "google";
+export type ConnectedAccountProvider = "linkedin" | "google";
 
 export type ConnectedAccount = {
   provider: ConnectedAccountProvider;
@@ -43,7 +43,7 @@ export type AutopilotRules = {
 export const defaultAutopilotRules: AutopilotRules = {
   enabled: false,
   maxJobsPerRun: 25,
-  minAtsScore: 75,
+  minAtsScore: 0,
   allowEasyApply: true,
   allowCompanyPortals: true,
   allowGreenhouseLever: true,
@@ -67,7 +67,11 @@ type StoredReusableAnswers = {
 
 function storedRules(value: unknown): AutopilotRules {
   const reusable = typeof value === "object" && value ? (value as StoredReusableAnswers) : {};
-  return { ...defaultAutopilotRules, ...(reusable.autopilot ?? {}) };
+  const rules = { ...defaultAutopilotRules, ...(reusable.autopilot ?? {}) };
+  const connectedAccounts = Object.fromEntries(
+    Object.entries(rules.connectedAccounts ?? {}).filter(([provider]) => provider === "linkedin" || provider === "google")
+  ) as Partial<Record<ConnectedAccountProvider, ConnectedAccount>>;
+  return { ...rules, connectedAccounts };
 }
 
 function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
@@ -85,16 +89,12 @@ function portalCautions(method: ApplicationMethod) {
   return [];
 }
 
-function needsPerJobPortalPermission(method: ApplicationMethod) {
-  return method === "greenhouse" || method === "lever" || method === "company_portal" || method === "manual";
-}
-
 export function hasConnectedAccount(rules: AutopilotRules, provider: ConnectedAccountProvider) {
   return rules.connectedAccounts?.[provider]?.status === "connected";
 }
 
 function hasEasyApplyAccount(rules: AutopilotRules) {
-  return rules.linkedInAccessConfirmed || hasConnectedAccount(rules, "linkedin") || hasConnectedAccount(rules, "indeed");
+  return rules.linkedInAccessConfirmed || hasConnectedAccount(rules, "linkedin");
 }
 
 const sensitiveApplicationFields = new Set(["first_name", "last_name", "email", "phone", "work_authorization", "visa_sponsorship"]);
@@ -151,16 +151,14 @@ export async function getAutopilotPlan(userId: string) {
     }));
     const blockers = [
       ...blockerFields.map((field) => `Missing saved answer: ${fieldLabel(field)}`),
-      ...(latestResume ? [] : ["Tailored resume not generated yet"]),
-      ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
       ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`]),
-      ...(method === "easy_apply" && !hasEasyApplyAccount(rules) ? ["Connect LinkedIn or Indeed before Easy Apply jobs can run"] : []),
+      ...(method === "easy_apply" && !hasEasyApplyAccount(rules) ? ["Connect LinkedIn before Easy Apply jobs can run"] : []),
       ...(method === "workday" && !rules.workdayApprovalConfirmed ? ["Enable the Workday browser flow before Workday jobs can run"] : [])
     ];
     const cautions = [
       ...portalCautions(method),
+      ...(latestResume ? [] : ["Tailored resume is not generated yet. Generate it before expecting a final portal submission."]),
       ...(method === "easy_apply" && hasEasyApplyAccount(rules) ? ["Will use the connected job-board account for this application."] : []),
-      ...(needsPerJobPortalPermission(method) && rules.requirePerJobPermissionForOtherPortals ? ["Extra checkpoint enabled for this external portal before final submit."] : []),
       ...(fallbackAnswers.length ? [`Will fill best-guess non-sensitive fields and email the user what was used: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
@@ -170,6 +168,7 @@ export async function getAutopilotPlan(userId: string) {
       title: job.job_title,
       company: job.company_name,
       location: job.location,
+      description: job.description,
       method,
       score: job.estimated_match_score,
       resumeId: latestResume?.id ?? null,
@@ -177,6 +176,7 @@ export async function getAutopilotPlan(userId: string) {
       status,
       blockers,
       cautions,
+      missingFields: blockerFields,
       fallbackAnswers,
       supportMessage: applicationSupportMessage(method),
       url: job.job_url

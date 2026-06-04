@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
+import { AutopilotMissingInfoForm } from "@/components/autopilot-missing-info-form";
 import { AccountConnectionPanel, AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { requirePageUser } from "@/lib/page-auth";
@@ -59,7 +60,7 @@ export default async function AutopilotPage() {
           <AutopilotSettingsForm rules={plan.rules} />
           <AutopilotAuthorizeForm
             defaultAuthorization={plan.rules.batchAuthorizationText}
-            attemptableJobs={plan.totals.ready + plan.totals.attemptable}
+            attemptableJobs={plan.totals.inRunLimit}
             needsSetupJobs={plan.totals.needsSetup}
             connectedAccountCount={connectedAccountCount}
           />
@@ -70,7 +71,7 @@ export default async function AutopilotPage() {
             <div>
               <h2 className="text-xl font-semibold text-ink">Tonight's Queue</h2>
               <p className="mt-1 text-sm leading-6 text-slate-600">
-                Selected jobs are capped at {plan.rules.maxJobsPerRun} per run and filtered at {plan.rules.minAtsScore}% ATS minimum.
+                Selected jobs are capped at {plan.rules.maxJobsPerRun} per run. Open a job to read the description, fix missing information, or generate its resume.
               </p>
             </div>
             <Link href="/jobs/selected" className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
@@ -82,22 +83,40 @@ export default async function AutopilotPage() {
             <div className="mt-5 space-y-3">
               {plan.items.map((item) => (
                 <article key={item.id} className="rounded-lg border border-line bg-white p-4">
-                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div>
-                      <Link href={`/jobs/${item.id}`} className="font-semibold text-ink hover:text-brand">
-                        {item.title}
-                      </Link>
-                      <p className="text-sm text-slate-600">{item.company} - {item.location ?? "Location not listed"}</p>
-                      <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                        <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.method.replace(/_/g, " ")}</span>
-                        <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.score}% ATS</span>
+                  <details>
+                    <summary className="cursor-pointer list-none">
+                      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                        <div>
+                          <p className="font-semibold text-ink hover:text-brand">{item.title}</p>
+                          <p className="text-sm text-slate-600">{item.company} - {item.location ?? "Location not listed"}</p>
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                            <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.method.replace(/_/g, " ")}</span>
+                            <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">{item.score}% ATS estimate</span>
+                            <span className="rounded-md border border-line bg-field px-2 py-1 font-semibold text-slate-600">Resume {item.resumeId ? "ready" : "needed"}</span>
+                          </div>
+                        </div>
+                        <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
+                          <StatusIcon status={item.status} />
+                          {item.status.replace(/_/g, " ")}
+                        </span>
                       </div>
+                    </summary>
+                    <div className="mt-4 rounded-md border border-line bg-field p-3 text-sm leading-6 text-slate-700">
+                      <p className="whitespace-pre-wrap">{item.description}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Link href={`/jobs/${item.id}`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                          Full job page
+                        </Link>
+                        <Link href="/jobs/selected" className="focus-ring rounded-md bg-[#13231f] px-3 py-2 text-xs font-semibold text-white hover:bg-black">
+                          Generate or download resume
+                        </Link>
+                        <Link href="/profile" className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-field">
+                          Fill profile info
+                        </Link>
+                      </div>
+                      {item.missingFields.length ? <AutopilotMissingInfoForm fields={item.missingFields} /> : null}
                     </div>
-                    <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
-                      <StatusIcon status={item.status} />
-                      {item.status.replace(/_/g, " ")}
-                    </span>
-                  </div>
+                  </details>
                   {item.blockers.length ? (
                     <ul className="mt-3 space-y-1 text-sm text-rose-700">
                       {item.blockers.map((blocker) => <li key={blocker}>- {blocker}</li>)}

@@ -97,7 +97,6 @@ function hostSource(url: string) {
   try {
     const hostname = new URL(url).hostname.replace(/^www\./, "");
     if (hostname.includes("linkedin")) return "LinkedIn";
-    if (hostname.includes("indeed")) return "Indeed";
     if (hostname.includes("greenhouse")) return "Greenhouse";
     if (hostname.includes("lever")) return "Lever";
     if (hostname.includes("workday")) return "Workday";
@@ -291,7 +290,6 @@ async function fetchJson(url: URL, init?: RequestInit) {
 function parseTitleAndCompany(rawTitle: string, fallbackTitle: string, fallbackCompany: string) {
   const title = rawTitle
     .replace(/\s+\|\s+LinkedIn.*$/i, "")
-    .replace(/\s+-\s+Indeed.*$/i, "")
     .replace(/\s+\|\s+Glassdoor.*$/i, "")
     .trim();
   const hiringMatch = title.match(/^(.+?)\s+hiring\s+(.+?)(?:\s+in\s+.+)?$/i);
@@ -513,15 +511,12 @@ async function fetchMuseJobs(input: JobSearchInput): Promise<SearchJobCandidate[
     .filter((job): job is SearchJobCandidate => Boolean(job));
 }
 
-async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "Indeed" | "LinkedIn"): Promise<SearchJobCandidate[]> {
+async function fetchDirectHtmlCrawlerJobs(input: JobSearchInput, source: "LinkedIn"): Promise<SearchJobCandidate[]> {
   if (!directCrawlersEnabled()) return [];
 
-  const url =
-    source === "Indeed"
-      ? new URL("https://www.indeed.com/jobs")
-      : new URL("https://www.linkedin.com/jobs/search");
-  url.searchParams.set(source === "Indeed" ? "q" : "keywords", input.target_job_title);
-  if (input.location) url.searchParams.set(source === "Indeed" ? "l" : "location", input.location);
+  const url = new URL("https://www.linkedin.com/jobs/search");
+  url.searchParams.set("keywords", input.target_job_title);
+  if (input.location) url.searchParams.set("location", input.location);
 
   const html = await fetch(url, { headers: { Accept: "text/html" } }).then(async (response) => {
     if (!response.ok) throw new Error(`${source} direct crawler failed: ${response.status}`);
@@ -559,7 +554,7 @@ async function fetchGoogleDirectCrawlerJobs(input: JobSearchInput): Promise<Sear
   if (!directCrawlersEnabled()) return [];
 
   const url = new URL("https://www.google.com/search");
-  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:indeed.com/jobs"));
+  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com"));
   const html = await fetch(url, { headers: { Accept: "text/html" } }).then(async (response) => {
     if (!response.ok) throw new Error(`Google direct crawler failed: ${response.status}`);
     return response.text();
@@ -572,7 +567,7 @@ async function fetchGoogleDirectCrawlerJobs(input: JobSearchInput): Promise<Sear
         return match[1];
       }
     })
-    .filter((href) => /linkedin\.com\/jobs|indeed\.com\/jobs|indeed\.com\/viewjob/i.test(href));
+    .filter((href) => /linkedin\.com\/jobs|boards\.greenhouse\.io|jobs\.lever\.co|myworkdayjobs\.com/i.test(href));
 
   return unique(links)
     .slice(0, Math.min(input.requested_count, 10))
@@ -672,7 +667,7 @@ async function fetchGoogleCustomSearchJobs(input: JobSearchInput): Promise<Searc
   url.searchParams.set("key", key);
   url.searchParams.set("cx", cx);
   url.searchParams.set("num", String(Math.min(input.requested_count, 10)));
-  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:indeed.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com"));
+  url.searchParams.set("q", buildQuery(input, "site:linkedin.com/jobs OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com"));
 
   const data = await fetchJson(url);
   return extractItems(isRecord(data) ? data.items : data)
@@ -686,7 +681,7 @@ async function fetchBingJobs(input: JobSearchInput): Promise<SearchJobCandidate[
 
   const url = new URL("https://api.bing.microsoft.com/v7.0/search");
   url.searchParams.set("count", String(Math.min(input.requested_count, 20)));
-  url.searchParams.set("q", buildQuery(input, "(site:linkedin.com/jobs OR site:indeed.com OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com)"));
+  url.searchParams.set("q", buildQuery(input, "(site:linkedin.com/jobs OR site:boards.greenhouse.io OR site:jobs.lever.co OR site:myworkdayjobs.com)"));
 
   const data = await fetchJson(url, { headers: { "Ocp-Apim-Subscription-Key": key } });
   const items = isRecord(data) && isRecord(data.webPages) ? data.webPages.value : [];
@@ -761,13 +756,11 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchMuseJobs(input),
     () => fetchLinkedInGuestJobs(input),
     () => fetchGoogleDirectCrawlerJobs(input),
-    () => fetchDirectHtmlCrawlerJobs(input, "Indeed"),
     () => fetchDirectHtmlCrawlerJobs(input, "LinkedIn"),
     () => fetchSerpApiJobs(input),
     () => fetchGoogleCustomSearchJobs(input),
     () => fetchBingJobs(input),
-    () => fetchApprovedEndpoint(input, "LinkedIn jobs API", "LINKEDIN_JOBS_API_URL", "LINKEDIN_JOBS_API_KEY"),
-    () => fetchApprovedEndpoint(input, "Indeed jobs API", "INDEED_JOBS_API_URL", "INDEED_JOBS_API_KEY")
+    () => fetchApprovedEndpoint(input, "LinkedIn jobs API", "LINKEDIN_JOBS_API_URL", "LINKEDIN_JOBS_API_KEY")
   ];
 
   const settled = await Promise.allSettled(providers.map((provider) => provider()));

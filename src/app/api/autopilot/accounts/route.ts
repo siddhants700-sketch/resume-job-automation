@@ -7,12 +7,11 @@ import { prisma } from "@/lib/prisma";
 
 const providerLabels: Record<ConnectedAccountProvider, string> = {
   linkedin: "LinkedIn",
-  indeed: "Indeed",
   google: "Google"
 };
 
 function providerValue(value: unknown): ConnectedAccountProvider | null {
-  if (value === "linkedin" || value === "indeed" || value === "google") return value;
+  if (value === "linkedin" || value === "google") return value;
   return null;
 }
 
@@ -28,7 +27,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await parseJson<{ provider?: string; action?: string }>(request);
     const provider = providerValue(body.provider);
-    if (!provider) return apiError("Choose LinkedIn, Indeed, or Google.", 400);
+    if (!provider) return apiError("Choose LinkedIn or Google.", 400);
     const action = body.action === "disconnect" ? "disconnect" : "connect";
     if (action === "connect") return apiError("Use the secure provider consent flow to connect this account.", 400);
 
@@ -38,7 +37,7 @@ export async function POST(request: NextRequest) {
 
     delete connectedAccounts[provider];
 
-    const linkedInAccessConfirmed = Boolean(connectedAccounts.linkedin || connectedAccounts.indeed);
+    const linkedInAccessConfirmed = Boolean(connectedAccounts.linkedin);
     const reusableAnswers = mergeAutopilotRules(existing?.reusable_answers, {
       connectedAccounts,
       linkedInAccessConfirmed

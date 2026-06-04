@@ -78,9 +78,11 @@ select {
 
 .glass-pill-active {
   border-color: rgba(19, 35, 31, 0.96);
+  border-radius: 999px;
   background: linear-gradient(135deg, #101716, #174b42);
   color: #fff;
   box-shadow: 0 16px 42px rgba(18, 112, 93, 0.22);
+  backdrop-filter: blur(22px);
 }
 
 .glass-field {

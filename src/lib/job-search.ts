@@ -38,6 +38,7 @@ type UnknownRecord = Record<string, unknown>;
 const requestTimeoutMs = 12000;
 const minimumDiscoveryCount = 20;
 const weakLocationTerms = new Set(["united", "states", "usa", "remote", "worldwide", "global"]);
+const genericEmployerNames = new Set(["linkedin", "google", "google jobs", "company site", "jobs", "careers", "workday", "greenhouse", "lever"]);
 
 function directCrawlersEnabled() {
   return process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "false";
@@ -755,8 +756,6 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchJobicyJobs(input),
     () => fetchMuseJobs(input),
     () => fetchLinkedInGuestJobs(input),
-    () => fetchGoogleDirectCrawlerJobs(input),
-    () => fetchDirectHtmlCrawlerJobs(input, "LinkedIn"),
     () => fetchSerpApiJobs(input),
     () => fetchGoogleCustomSearchJobs(input),
     () => fetchBingJobs(input),
@@ -793,6 +792,19 @@ function dedupeJobs(jobs: SearchJobCandidate[]) {
     seen.add(key);
     return true;
   });
+}
+
+function hasRealEmployer(job: SearchJobCandidate) {
+  const company = job.company_name.trim().toLowerCase();
+  if (!company || genericEmployerNames.has(company)) return false;
+  try {
+    const hostname = new URL(job.job_url).hostname.replace(/^www\./, "").toLowerCase();
+    if (hostname.includes("linkedin.com") && company === "linkedin") return false;
+    if (hostname.includes("google.com") && company.includes("google")) return false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
@@ -852,7 +864,7 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
   const target = discoveryTargetCount(input);
   const discoveredJobs = await progressiveProviderJobs(input);
-  const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs);
+  const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs).filter(hasRealEmployer);
   const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, input);
   const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, input, rankedJobs) : [];
   const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(input);

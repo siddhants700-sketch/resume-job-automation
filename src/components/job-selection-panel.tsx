@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ExternalLink } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
 import { StatusBadge } from "@/components/status-badge";
 
@@ -10,6 +11,8 @@ type Job = {
   company_name: string;
   job_title: string;
   location?: string | null;
+  job_url: string;
+  source: string;
   description: string;
   requirements: string[];
   preferred_qualifications: string[];
@@ -57,6 +60,11 @@ export function JobSelectionPanel({ jobs }: { jobs: Job[] }) {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <StatusBadge value={job.status} />
                   <StatusBadge value={job.application_method} />
+                  <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
+                  <a href={job.job_url} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
+                    Open source
+                    <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                  </a>
                   {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}
                   {job.remote_type ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.remote_type}</span> : null}
                 </div>
@@ -68,6 +76,10 @@ export function JobSelectionPanel({ jobs }: { jobs: Job[] }) {
             <summary className="cursor-pointer text-sm font-semibold text-brand">View job description</summary>
             <div className="mt-3 space-y-3 text-sm leading-6 text-slate-700">
               <p>{job.description}</p>
+              <a href={job.job_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand">
+                Open original source
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+              </a>
               {job.requirements.length ? (
                 <div>
                   <p className="font-semibold text-ink">Requirements</p>

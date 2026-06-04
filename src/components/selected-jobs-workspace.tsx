@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckSquare, Download, FileText, Play, Square, WandSparkles } from "lucide-react";
+import { CheckSquare, Download, ExternalLink, FileText, Play, ShieldCheck, Square, WandSparkles, X } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
 import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import { hasResumeRequirementDetails, ResumeRequirementsModal, type ResumeRequirementDetails } from "@/components/resume-requirements-modal";
@@ -14,6 +14,8 @@ type SelectedJobItem = {
   title: string;
   company: string;
   location: string | null;
+  source: string;
+  jobUrl: string;
   description: string;
   status: string;
   score: number;
@@ -38,6 +40,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const [approvalOpen, setApprovalOpen] = useState(false);
   const [requirements, setRequirements] = useState<ResumeRequirementDetails | null>(null);
   const [pendingGeneration, setPendingGeneration] = useState<{ jobIds: string[]; successText: string; continueBatch: boolean } | null>(null);
   const selectedJobs = useMemo(() => jobs.filter((job) => selected.includes(job.id)), [jobs, selected]);
@@ -184,12 +187,12 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
     router.refresh();
   }
 
-  async function approveBatch() {
+  async function startApprovedBatch() {
     if (!selectedJobs.length) {
       setMessage("Select at least one job first.");
       return;
     }
-    if (!window.confirm(`Approve CareerPilot to attempt ${selectedJobs.length} selected job${selectedJobs.length === 1 ? "" : "s"} in this batch?`)) return;
+    setApprovalOpen(false);
     setWorking(true);
     updateProgress(null);
     setMessage("Preparing selected jobs...");
@@ -222,7 +225,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
 
   return (
     <div className="space-y-4">
-      <section className="glass-panel p-4">
+      <section id="batch-controls" className="glass-panel scroll-mt-40 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <button
             type="button"
@@ -246,7 +249,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
             <button
               type="button"
               disabled={working || !selected.length}
-              onClick={approveBatch}
+              onClick={() => setApprovalOpen(true)}
               className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 disabled:opacity-50"
             >
               <Play aria-hidden="true" className="h-4 w-4" />
@@ -306,6 +309,10 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
                     <p className="text-sm text-slate-600">{job.company} - {job.location ?? "Location not listed"}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <StatusBadge value={job.status} />
+                      <a href={job.jobUrl} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
+                        {job.source || "Open source"}
+                        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                      </a>
                       <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">
                         Resume {job.resumeId ? "ready" : "needed"}
                       </span>
@@ -320,6 +327,10 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
                 <summary className="cursor-pointer font-semibold text-ink">Read job description and actions</summary>
                 <p className="mt-2 whitespace-pre-wrap">{job.description}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
+                  <a href={job.jobUrl} target="_blank" rel="noreferrer" className="focus-ring glass-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold hover:bg-white">
+                    Open original source
+                    <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                  </a>
                   <button
                     type="button"
                     disabled={working}
@@ -358,6 +369,40 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
           }}
           onSaved={continuePendingGeneration}
         />
+      ) : null}
+      {approvalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-3xl border border-white/70 bg-white/92 p-5 shadow-2xl shadow-emerald-950/20 backdrop-blur-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex gap-3">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13231f] text-white">
+                  <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Batch permission</p>
+                  <h3 className="mt-1 text-xl font-semibold text-ink">Approve {selectedJobs.length} selected job{selectedJobs.length === 1 ? "" : "s"}?</h3>
+                </div>
+              </div>
+              <button type="button" onClick={() => setApprovalOpen(false)} className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-slate-600 hover:bg-field" aria-label="Close">
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
+              <p>CareerPilot will generate any missing resumes, send the selected jobs to the automation runner, and fill saved profile details where it can.</p>
+              <p>If a portal needs login, OTP, CAPTCHA, or account verification, CareerPilot will pause and show a browser handoff so the user can sign in on the official job site.</p>
+              <p>It will not submit the same already-applied job twice.</p>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setApprovalOpen(false)} className="focus-ring glass-secondary px-4 py-2.5 text-sm font-semibold hover:bg-white">
+                Cancel
+              </button>
+              <button type="button" onClick={startApprovedBatch} className="focus-ring glass-primary inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold hover:brightness-105">
+                <Play aria-hidden="true" className="h-4 w-4" />
+                Approve & Start
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

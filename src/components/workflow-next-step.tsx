@@ -75,8 +75,8 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       eyebrow: "Selected",
       title: "Approve and start the batch",
       description: `${selectedJobs || reviewApplications} selected job${(selectedJobs || reviewApplications) === 1 ? "" : "s"} can be generated, downloaded, and started from one page.`,
-      href: "/jobs/selected",
-      cta: "Approve & Start"
+      href: "/jobs/selected#batch-controls",
+      cta: "Open batch controls"
     };
   } else if (foundJobs > 0) {
     step = {
@@ -121,7 +121,7 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
               <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">{step.description}</p>
             </div>
           </div>
-          <Link href={step.href} className="focus-ring inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black">
+          <Link href={step.href} className="focus-ring glass-primary inline-flex shrink-0 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold hover:brightness-105">
             {step.cta}
             <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>

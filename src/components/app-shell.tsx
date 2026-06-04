@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { BrandMark } from "@/components/brand-mark";
 import { FloatingAssistant } from "@/components/floating-assistant";
 import { LogoutButton } from "@/components/logout-button";
@@ -17,10 +18,13 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
         <div className="mx-auto max-w-[1500px] px-3 py-3 sm:px-6">
           <div className="glass-panel">
             <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
-                <BrandMark className="h-10 w-10" />
-                <span className="truncate">CareerPilot</span>
-              </Link>
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <BackButton />
+                <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
+                  <BrandMark className="h-10 w-10" />
+                  <span className="truncate">CareerPilot</span>
+                </Link>
+              </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3 sm:justify-end">
                 <div className="hidden text-right sm:block">
                   <p className="text-xs text-slate-500">Signed in as</p>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ExternalLink } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
 import { StatusBadge } from "@/components/status-badge";
 
@@ -11,6 +12,7 @@ type Job = {
   job_title: string;
   location?: string | null;
   source: string;
+  job_url: string;
   description: string;
   requirements: string[];
   preferred_qualifications?: string[];
@@ -20,6 +22,81 @@ type Job = {
   employment_type?: string | null;
   remote_type?: string | null;
 };
+
+const roleSuggestions = [
+  "Senior IT Auditor",
+  "IT Audit Analyst",
+  "Technology Risk Manager",
+  "Information Security Analyst",
+  "GRC Analyst",
+  "SOX ITGC Auditor",
+  "Cybersecurity GRC Manager",
+  "Internal Audit Manager",
+  "Senior Software Engineer",
+  "Full Stack Engineer",
+  "Product Manager",
+  "Data Analyst"
+];
+
+const locationSuggestions = [
+  "New York, NY",
+  "Chicago, IL",
+  "San Francisco, CA",
+  "Los Angeles, CA",
+  "Dallas, TX",
+  "Austin, TX",
+  "Seattle, WA",
+  "Boston, MA",
+  "Atlanta, GA",
+  "Washington, DC",
+  "Dublin, Ireland",
+  "London, UK",
+  "Toronto, Canada",
+  "Remote, US",
+  "Remote"
+];
+
+const locationAliases: Record<string, string> = {
+  newyork: "New York, NY",
+  nyc: "New York, NY",
+  newyorkcity: "New York, NY",
+  sf: "San Francisco, CA",
+  sanfran: "San Francisco, CA",
+  bayarea: "San Francisco, CA",
+  chicago: "Chicago, IL",
+  dallas: "Dallas, TX",
+  austin: "Austin, TX",
+  seattle: "Seattle, WA",
+  boston: "Boston, MA",
+  atlanta: "Atlanta, GA",
+  washingtondc: "Washington, DC",
+  dc: "Washington, DC",
+  dublin: "Dublin, Ireland",
+  london: "London, UK",
+  toronto: "Toronto, Canada",
+  remoteus: "Remote, US",
+  wfh: "Remote"
+};
+
+function normalizeSuggestionKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function matchesSuggestion(option: string, query: string) {
+  if (!query.trim()) return false;
+  const optionKey = normalizeSuggestionKey(option);
+  const queryKey = normalizeSuggestionKey(query);
+  return option.toLowerCase().includes(query.toLowerCase()) || optionKey.includes(queryKey) || queryKey.includes(optionKey.slice(0, Math.min(6, optionKey.length)));
+}
+
+function suggestionList(options: string[], query: string) {
+  return options.filter((option) => matchesSuggestion(option, query)).slice(0, 6);
+}
+
+function normalizeLocation(value: string) {
+  const key = normalizeSuggestionKey(value);
+  return locationAliases[key] ?? value;
+}
 
 type JobSearchPayload = {
   target_job_title: FormDataEntryValue | string | null;
@@ -51,6 +128,10 @@ function jobKey(job: Job) {
 
 export function JobSearchPanel() {
   const router = useRouter();
+  const [titleValue, setTitleValue] = useState("Senior Software Engineer");
+  const [locationValue, setLocationValue] = useState("");
+  const [titleFocused, setTitleFocused] = useState(false);
+  const [locationFocused, setLocationFocused] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState("");
@@ -91,12 +172,14 @@ export function JobSearchPanel() {
 
   async function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const normalizedLocation = normalizeLocation(locationValue.trim());
+    if (normalizedLocation !== locationValue) setLocationValue(normalizedLocation);
     const form = new FormData(event.currentTarget);
     const requested = Number(form.get("requested_count") || 20);
     const payload: JobSearchPayload = {
-      target_job_title: form.get("target_job_title"),
+      target_job_title: titleValue.trim(),
       job_description: form.get("job_description"),
-      location: form.get("location"),
+      location: normalizedLocation,
       remote_type: form.get("remote_type"),
       experience_level: form.get("experience_level"),
       salary_range: form.get("salary_range"),
@@ -134,20 +217,86 @@ export function JobSearchPanel() {
     setMessage(data.error ?? "Selection failed");
   }
 
+  const titleMatches = suggestionList(roleSuggestions, titleValue);
+  const locationMatches = suggestionList(locationSuggestions, locationValue);
+
   return (
     <div className="space-y-6">
       <form onSubmit={search} className="rounded-lg border border-line bg-white p-5 shadow-sm">
         <div className="grid gap-4 md:grid-cols-3">
           <label className="block md:col-span-2">
             <span className="text-sm font-semibold text-slate-700">Job title or role</span>
-            <input name="target_job_title" required defaultValue="Senior Software Engineer" className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
+            <div className="relative mt-1">
+              <input
+                name="target_job_title"
+                required
+                value={titleValue}
+                onChange={(event) => setTitleValue(event.target.value)}
+                onFocus={() => setTitleFocused(true)}
+                onBlur={() => window.setTimeout(() => setTitleFocused(false), 120)}
+                placeholder="Senior IT Auditor, GRC Analyst, Software Engineer"
+                className="focus-ring w-full rounded-md border border-line px-3 py-2"
+              />
+              {titleFocused && titleMatches.length ? (
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-2xl border border-white/70 bg-white/94 shadow-2xl shadow-emerald-950/12 backdrop-blur-2xl">
+                  {titleMatches.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setTitleValue(suggestion);
+                        setTitleFocused(false);
+                      }}
+                      className="block w-full px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-field"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </label>
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">Number of jobs</span>
             <input name="requested_count" type="number" min="20" max="100" defaultValue="20" className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
           </label>
+          <label className="block">
+            <span className="text-sm font-semibold text-slate-700">Location</span>
+            <div className="relative mt-1">
+              <input
+                name="location"
+                value={locationValue}
+                onChange={(event) => setLocationValue(event.target.value)}
+                onFocus={() => setLocationFocused(true)}
+                onBlur={() => {
+                  setLocationValue((current) => normalizeLocation(current.trim()));
+                  window.setTimeout(() => setLocationFocused(false), 120);
+                }}
+                placeholder="New York, NY or Remote"
+                className="focus-ring w-full rounded-md border border-line px-3 py-2"
+              />
+              {locationFocused && locationMatches.length ? (
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-2xl border border-white/70 bg-white/94 shadow-2xl shadow-emerald-950/12 backdrop-blur-2xl">
+                  {locationMatches.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setLocationValue(suggestion);
+                        setLocationFocused(false);
+                      }}
+                      className="block w-full px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-field"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </label>
           {[
-            ["location", "Location"],
             ["remote_type", "Remote type"],
             ["experience_level", "Experience level"],
             ["salary_range", "Salary range"],
@@ -207,6 +356,10 @@ export function JobSearchPanel() {
                     <div className="mt-2 flex flex-wrap gap-2">
                       <StatusBadge value={job.application_method} />
                       <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
+                      <a href={job.job_url} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
+                        Open source
+                        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                      </a>
                       {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}
                       {job.remote_type ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.remote_type}</span> : null}
                     </div>
@@ -234,7 +387,13 @@ export function JobSearchPanel() {
                       </ul>
                     </div>
                   ) : null}
-                  <a href={`/jobs/${job.id}`} className="inline-flex font-semibold text-brand">Open full job record</a>
+                  <div className="flex flex-wrap gap-3">
+                    <a href={job.job_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand">
+                      Open original source
+                      <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                    </a>
+                    <a href={`/jobs/${job.id}`} className="inline-flex font-semibold text-brand">Open full job record</a>
+                  </div>
                 </div>
               </details>
             </article>

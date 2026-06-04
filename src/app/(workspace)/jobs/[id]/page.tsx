@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExternalLink } from "lucide-react";
 import { ClientActionButton } from "@/components/client-action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { canReadUserResource } from "@/lib/access-control";
@@ -25,6 +26,10 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         <p className="mt-1 text-sm text-slate-600">{job.company_name} - {job.location ?? "Location not listed"}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           <StatusBadge value={job.status} />
+          <a href={job.job_url} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
+            Open original source
+            <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+          </a>
         </div>
       </div>
       <section className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">

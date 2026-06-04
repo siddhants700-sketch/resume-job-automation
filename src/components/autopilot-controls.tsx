@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MousePointerClick, ShieldCheck, Unlink, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
 const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
+const BROWSER_HANDOFF_CONSENT_KEY = "careerpilot.browserHandoffConsent";
 
 const accountCards: {
   provider: ConnectedAccountProvider;
@@ -61,6 +62,18 @@ function GlassSwitch({
 export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffEnabled, setHandoffEnabled] = useState(false);
+
+  useEffect(() => {
+    setHandoffEnabled(window.localStorage.getItem(BROWSER_HANDOFF_CONSENT_KEY) === "true");
+  }, []);
+
+  function approveBrowserHandoff() {
+    window.localStorage.setItem(BROWSER_HANDOFF_CONSENT_KEY, "true");
+    setHandoffEnabled(true);
+    setHandoffOpen(false);
+  }
 
   async function disconnect(provider: ConnectedAccountProvider) {
     const response = await fetch("/api/autopilot/accounts", {
@@ -89,6 +102,37 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
       </div>
 
       <div className="mt-5 grid gap-3">
+        <article className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
+                <MousePointerClick aria-hidden="true" className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold text-ink">Browser handoff</h3>
+                  {handoffEnabled ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                      <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      Enabled
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-sm leading-5 text-slate-600">
+                  If a portal needs login or security verification, CareerPilot asks first, opens the official job site, lets the user sign in, then retries the job.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHandoffOpen(true)}
+              className="focus-ring glass-primary inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105 sm:w-auto"
+            >
+              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+              {handoffEnabled ? "Review permission" : "Enable"}
+            </button>
+          </div>
+        </article>
         {accountCards.map((card) => {
           const account = rules.connectedAccounts?.[card.provider];
           const connected = account?.status === "connected";
@@ -141,6 +185,34 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
         })}
       </div>
       {message ? <p className="mt-4 text-sm text-slate-600">{message}</p> : null}
+      {handoffOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl border border-white/70 bg-white/92 p-5 shadow-2xl shadow-emerald-950/20 backdrop-blur-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Permission</p>
+                <h3 className="mt-1 text-xl font-semibold text-ink">Allow browser handoff?</h3>
+              </div>
+              <button type="button" onClick={() => setHandoffOpen(false)} className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-slate-600 hover:bg-field" aria-label="Close">
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-sm leading-6 text-slate-700">
+              <p>CareerPilot can open the official job portal when a batch gets stuck at login, OTP, CAPTCHA, or account verification.</p>
+              <p>You sign in on the real website. CareerPilot then retries that job with your approved resume and saved profile details.</p>
+              <p>CareerPilot does not ask for your portal password and does not bypass security checks.</p>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setHandoffOpen(false)} className="focus-ring glass-secondary px-4 py-2.5 text-sm font-semibold hover:bg-white">
+                Cancel
+              </button>
+              <button type="button" onClick={approveBrowserHandoff} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105">
+                Yes, allow handoff
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -291,6 +363,7 @@ export function AutopilotAuthorizeForm({
   const authorization =
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
+  const disabledReason = attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
 
   function updateProgress(nextProgress: BatchProgress | null) {
     setProgress(nextProgress);
@@ -385,9 +458,10 @@ export function AutopilotAuthorizeForm({
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!approved || attemptableJobs === 0} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">Approve & Start</button>
+        <button disabled={!approved || attemptableJobs === 0} title={disabledReason} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">Approve & Start</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
+      {disabledReason ? <p className="mt-2 text-sm text-slate-500">{disabledReason}</p> : null}
       {progress ? (
         <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

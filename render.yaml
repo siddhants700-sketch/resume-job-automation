@@ -4,9 +4,8 @@ services:
     runtime: docker
     plan: free
     region: oregon
-    rootDir: runner
-    dockerfilePath: ./runner/Dockerfile
-    dockerContext: ./runner
+    dockerfilePath: runner/Dockerfile
+    dockerContext: runner
     envVars:
       - key: RUNNER_TOKEN
         sync: false

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
-import { AutopilotAuthorizeForm, AutopilotSettingsForm, BrowserSessionPanel } from "@/components/autopilot-controls";
+import { AccountConnectionPanel, AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -19,6 +19,8 @@ function StatusIcon({ status }: { status: string }) {
 export default async function AutopilotPage() {
   const user = await requirePageUser();
   const plan = await getAutopilotPlan(user.id);
+  const savedConnectionCount = Object.values(plan.rules.connectedAccounts ?? {}).filter((account) => account?.status === "connected").length;
+  const connectedAccountCount = savedConnectionCount || (plan.rules.linkedInAccessConfirmed ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -31,7 +33,7 @@ export default async function AutopilotPage() {
             </div>
             <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply while the user sleeps, wake only for exceptions.</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-white/72">
-              Autopilot is designed for one batch confirmation. A connected browser runner can attempt jobs that match the saved rules and answers, use fallback values for non-sensitive unknowns, then stop for sponsorship, legal attestations, login, OTP, CAPTCHA, or blocked portals.
+              Connect the job accounts once, approve the batch, and CareerPilot works through matching jobs with your saved resume, profile, and reusable answers. It pauses when a site needs you.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -53,9 +55,14 @@ export default async function AutopilotPage() {
 
       <div className="grid gap-5 xl:grid-cols-[0.92fr_1.08fr]">
         <div className="space-y-5">
-          <BrowserSessionPanel rules={plan.rules} />
+          <AccountConnectionPanel rules={plan.rules} />
           <AutopilotSettingsForm rules={plan.rules} />
-          <AutopilotAuthorizeForm defaultAuthorization={plan.rules.batchAuthorizationText} />
+          <AutopilotAuthorizeForm
+            defaultAuthorization={plan.rules.batchAuthorizationText}
+            attemptableJobs={plan.totals.ready + plan.totals.attemptable}
+            needsSetupJobs={plan.totals.needsSetup}
+            connectedAccountCount={connectedAccountCount}
+          />
         </div>
 
         <section className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">

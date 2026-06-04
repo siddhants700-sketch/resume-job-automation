@@ -766,8 +766,8 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchSerpApiJobs(input),
     () => fetchGoogleCustomSearchJobs(input),
     () => fetchBingJobs(input),
-    () => fetchApprovedEndpoint(input, "LinkedIn approved jobs API", "LINKEDIN_JOBS_API_URL", "LINKEDIN_JOBS_API_KEY"),
-    () => fetchApprovedEndpoint(input, "Indeed approved jobs API", "INDEED_JOBS_API_URL", "INDEED_JOBS_API_KEY")
+    () => fetchApprovedEndpoint(input, "LinkedIn jobs API", "LINKEDIN_JOBS_API_URL", "LINKEDIN_JOBS_API_KEY"),
+    () => fetchApprovedEndpoint(input, "Indeed jobs API", "INDEED_JOBS_API_URL", "INDEED_JOBS_API_KEY")
   ];
 
   const settled = await Promise.allSettled(providers.map((provider) => provider()));

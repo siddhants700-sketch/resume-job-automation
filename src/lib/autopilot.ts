@@ -3,6 +3,16 @@ import { applicationSupportMessage, detectApplicationMethod, findMissingApplicat
 import { getProfileBundle } from "@/lib/profile";
 import { prisma } from "@/lib/prisma";
 
+export type ConnectedAccountProvider = "linkedin" | "indeed" | "google";
+
+export type ConnectedAccount = {
+  provider: ConnectedAccountProvider;
+  label: string;
+  status: "connected";
+  connectedAt: string;
+  method: "user_signed_in";
+};
+
 export type AutopilotRules = {
   enabled: boolean;
   maxJobsPerRun: number;
@@ -19,6 +29,7 @@ export type AutopilotRules = {
   linkedInAccessConfirmed: boolean;
   workdayApprovalConfirmed: boolean;
   requirePerJobPermissionForOtherPortals: boolean;
+  connectedAccounts: Partial<Record<ConnectedAccountProvider, ConnectedAccount>>;
   localBrowserPort: number;
   batchAuthorizationText?: string;
 };
@@ -39,6 +50,7 @@ export const defaultAutopilotRules: AutopilotRules = {
   linkedInAccessConfirmed: false,
   workdayApprovalConfirmed: true,
   requirePerJobPermissionForOtherPortals: true,
+  connectedAccounts: {},
   localBrowserPort: 9222,
   batchAuthorizationText: ""
 };
@@ -63,12 +75,20 @@ function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
 function portalCautions(method: ApplicationMethod) {
   if (method === "workday") return ["Workday flow can run through the connected browser; it still pauses for login, OTP, CAPTCHA, legal attestations, and unknown required fields."];
   if (method === "easy_apply") return ["Easy Apply uses the user's connected browser session and can still pause for CAPTCHA, OTP, or final portal confirmation."];
-  if (method === "manual") return ["Manual/company pages may vary; the runner should stop on unknown questions."];
+  if (method === "manual") return ["Manual/company pages may vary; CareerPilot should stop on unknown questions."];
   return [];
 }
 
 function needsPerJobPortalPermission(method: ApplicationMethod) {
   return method === "greenhouse" || method === "lever" || method === "company_portal" || method === "manual";
+}
+
+export function hasConnectedAccount(rules: AutopilotRules, provider: ConnectedAccountProvider) {
+  return rules.connectedAccounts?.[provider]?.status === "connected";
+}
+
+function hasEasyApplyAccount(rules: AutopilotRules) {
+  return rules.linkedInAccessConfirmed || hasConnectedAccount(rules, "linkedin") || hasConnectedAccount(rules, "indeed");
 }
 
 const sensitiveApplicationFields = new Set(["first_name", "last_name", "email", "phone", "work_authorization", "visa_sponsorship"]);
@@ -110,12 +130,12 @@ export async function getAutopilotPlan(userId: string) {
       ...(latestResume ? [] : ["Tailored resume not generated yet"]),
       ...(job.estimated_match_score < rules.minAtsScore ? [`ATS score ${job.estimated_match_score}% is below ${rules.minAtsScore}% minimum`] : []),
       ...(methodAllowed(method, rules) ? [] : [`${method.replace(/_/g, " ")} is not allowed by current autopilot rules`]),
-      ...(method === "easy_apply" && !rules.linkedInAccessConfirmed ? ["Connect a logged-in browser session before Easy Apply jobs can run"] : []),
+      ...(method === "easy_apply" && !hasEasyApplyAccount(rules) ? ["Connect LinkedIn or Indeed before Easy Apply jobs can run"] : []),
       ...(method === "workday" && !rules.workdayApprovalConfirmed ? ["Enable the Workday browser flow before Workday jobs can run"] : [])
     ];
     const cautions = [
       ...portalCautions(method),
-      ...(method === "easy_apply" && rules.linkedInAccessConfirmed ? [`Will use the user's logged-in Chrome session on local port ${rules.localBrowserPort}.`] : []),
+      ...(method === "easy_apply" && hasEasyApplyAccount(rules) ? ["Will use the connected job-board account for this application."] : []),
       ...(needsPerJobPortalPermission(method) && rules.requirePerJobPermissionForOtherPortals ? ["Must ask the user for per-job permission before final submit on this external portal."] : []),
       ...(fallbackAnswers.length ? [`Will use "${rules.nonSensitiveFallbackValue || "*"}" for missing non-sensitive fields: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
@@ -143,11 +163,12 @@ export async function getAutopilotPlan(userId: string) {
   return {
     rules,
     runner: {
-      mode: rules.linkedInAccessConfirmed ? "local_logged_in_browser" : "not_connected",
+      mode: Object.values(rules.connectedAccounts ?? {}).some((account) => account?.status === "connected") || rules.linkedInAccessConfirmed ? "connected_accounts" : "not_connected",
       localBrowserPort: rules.localBrowserPort,
       requiresLocalRunner: true,
       connectedWorkflows: {
-        easyApply: rules.linkedInAccessConfirmed,
+        easyApply: hasEasyApplyAccount(rules),
+        google: hasConnectedAccount(rules, "google"),
         workday: rules.workdayApprovalConfirmed
       },
       otherPortalPolicy: rules.requirePerJobPermissionForOtherPortals ? "ask_user_before_final_submit" : "batch_authorization_only"

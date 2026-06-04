@@ -35,7 +35,8 @@ AUTOPILOT_RUNNER_TOKEN=the-same-secret-you-put-in-render
 
 - Accepts approved batches at `POST /run`.
 - Opens each job URL with Playwright/Chromium.
-- Detects portal/login/application-entry state.
+- Uses portal adapters for Greenhouse, Lever, and simple company-hosted application forms.
+- Fills common profile fields, attaches the generated tailored resume PDF, submits the form, and reports success only when a portal confirmation is visible.
 - Reports the result back to CareerPilot at `/api/autopilot/runner-callback`.
 
-It does not bypass login, OTP, CAPTCHA, anti-bot checks, or security controls. Portal-specific final-submit adapters should be added one-by-one after the provider flow is approved and tested.
+It does not bypass login, OTP, CAPTCHA, anti-bot checks, or security controls. LinkedIn and Workday still need logged-in browser-session adapters before automatic final submit.

@@ -1,4 +1,7 @@
 import type { getAutopilotPlan } from "@/lib/autopilot";
+import { prisma } from "@/lib/prisma";
+import { getProfileBundle } from "@/lib/profile";
+import { renderResumePdfBuffer, type ResumeContent } from "@/lib/resume";
 
 type Plan = Awaited<ReturnType<typeof getAutopilotPlan>>;
 type PlanItem = Plan["items"][number];
@@ -26,11 +29,79 @@ function runnerCallbackUrl() {
   return appUrl ? `${appUrl}/api/autopilot/runner-callback` : undefined;
 }
 
+function splitName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return {
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" ")
+  };
+}
+
+function safeFileName(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 96);
+}
+
+async function resumePayload(userId: string, resumeId: string | null) {
+  if (!resumeId) return null;
+  const resume = await prisma.generatedResume.findFirst({ where: { id: resumeId, user_id: userId } });
+  if (!resume) return null;
+  const content = resume.resume_content_json as unknown as ResumeContent;
+  const pdf = renderResumePdfBuffer(content);
+  return {
+    id: resume.id,
+    title: resume.resume_title,
+    fileName: `${safeFileName(resume.resume_title) || "careerpilot-resume"}.pdf`,
+    mimeType: "application/pdf",
+    pdfBase64: Buffer.from(pdf).toString("base64")
+  };
+}
+
 export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<RunnerResult> {
   const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
   if (!runnerUrl) return { status: "skipped", message: "Automation runner is not configured yet." };
 
   try {
+    const profile = await getProfileBundle(input.user.id);
+    const names = splitName(input.user.full_name);
+    const applicant = {
+      fullName: input.user.full_name,
+      firstName: names.firstName,
+      lastName: names.lastName,
+      email: input.user.email,
+      phone: profile?.profile?.phone ?? "",
+      location: profile?.profile?.location ?? "",
+      currentTitle: profile?.profile?.current_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
+      linkedinUrl: profile?.profile?.linkedin_url ?? "",
+      portfolioUrl: profile?.profile?.portfolio_url ?? "",
+      githubUrl: profile?.profile?.github_url ?? "",
+      workAuthorization: profile?.profile?.work_authorization ?? "",
+      visaStatus: profile?.profile?.visa_status ?? "",
+      expectedSalary: profile?.profile?.expected_salary ?? "",
+      noticePeriod: profile?.profile?.notice_period ?? ""
+    };
+    const jobs = await Promise.all(
+      input.items.map(async (item, index) => ({
+        id: item.id,
+        applicationId: input.applicationIds[index],
+        title: item.title,
+        company: item.company,
+        location: item.location,
+        method: item.method,
+        url: item.url,
+        resumeId: item.resumeId,
+        resume: await resumePayload(input.user.id, item.resumeId),
+        applicant,
+        score: item.score,
+        fallbackAnswers: item.fallbackAnswers,
+        unknownQuestionFallback: item.fallbackAnswers[0]?.value ?? "*",
+        cautions: item.cautions
+      }))
+    );
+
     const response = await fetch(runnerUrl, {
       method: "POST",
       headers: {
@@ -45,19 +116,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
         callbackUrl: runnerCallbackUrl(),
         unknownQuestionPolicy: "best_effort_then_email_user",
         portals: ["linkedin", "workday", "greenhouse", "lever", "company_portal"],
-        jobs: input.items.map((item, index) => ({
-          id: item.id,
-          applicationId: input.applicationIds[index],
-          title: item.title,
-          company: item.company,
-          location: item.location,
-          method: item.method,
-          url: item.url,
-          resumeId: item.resumeId,
-          score: item.score,
-          fallbackAnswers: item.fallbackAnswers,
-          cautions: item.cautions
-        }))
+        jobs
       })
     });
 

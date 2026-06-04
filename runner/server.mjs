@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { chromium } from "playwright";
+import { runPortalAdapter } from "./adapters.mjs";
 
 const port = Number(process.env.PORT || 8080);
 const runnerToken = process.env.RUNNER_TOKEN || process.env.AUTOPILOT_RUNNER_TOKEN || "";
@@ -38,7 +39,7 @@ function readJson(request) {
     let body = "";
     request.on("data", (chunk) => {
       body += chunk;
-      if (body.length > 5_000_000) {
+      if (body.length > 20_000_000) {
         request.destroy();
         reject(new Error("Request body too large"));
       }
@@ -132,38 +133,16 @@ async function inspectJobPage(job) {
     await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
     await page.waitForTimeout(1500);
 
+    const portal = detectPortal(job);
     const title = await page.title().catch(() => "");
-    const currentUrl = page.url();
-    const bodyText = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
-    const controls = await page
-      .locator("a, button, input[type='submit']")
-      .evaluateAll((elements) =>
-        elements.slice(0, 80).map((element) => ({
-          tag: element.tagName.toLowerCase(),
-          text: (element.innerText || element.value || element.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim(),
-          href: element.getAttribute("href")
-        }))
-      )
-      .catch(() => []);
-
-    const applyControl = controls.find((control) => /apply|submit application|continue/i.test(control.text));
-    const requiresUser = /captcha|security check|verify|two[- ]?factor|one[- ]?time|sign in|log in|login|password/i.test(bodyText);
-    const message = requiresUser
-      ? "Runner reached the portal, but the site needs login, verification, or another user-controlled step."
-      : applyControl
-        ? "Runner reached the job page and found an application entry point. A portal-specific adapter is needed before automatic final submit."
-        : "Runner reached the job page, but could not identify a reliable application entry point.";
-
+    const result = await runPortalAdapter(page, job, portal);
     return {
-      status: "needs_user_info",
-      message,
+      ...result,
       evidence: {
-        portal: detectPortal(job),
+        portal,
         title: visibleText(title),
-        reachedUrl: currentUrl,
-        applyControl: applyControl || null,
-        requiresUser,
-        textSnippet: visibleText(bodyText).slice(0, 1200)
+        reachedUrl: page.url(),
+        ...(result.evidence || {})
       }
     };
   } finally {
@@ -181,8 +160,9 @@ async function processJob(batch, runId, job, index) {
       jobId: job.id,
       status: result.status,
       message: result.message,
+      confirmationNumber: result.confirmationNumber,
       evidence: result.evidence,
-      filledAnswers: job.fallbackAnswers || []
+      filledAnswers: [...(job.fallbackAnswers || []), ...(Array.isArray(result.evidence?.filledFields) ? result.evidence.filledFields : [])]
     });
     console.log("runner.job.result", {
       runId,

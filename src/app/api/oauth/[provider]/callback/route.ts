@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { apiError, requireRouteUser } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 import { defaultAutopilotRules, mergeAutopilotRules, type AutopilotRules } from "@/lib/autopilot";
-import { completeOAuthExchange, oauthProvider, oauthStateCookieName, readOAuthStateToken } from "@/lib/oauth";
+import { completeOAuthExchange, oauthProvider, oauthRedirectUri, oauthStateCookieName, readOAuthStateToken } from "@/lib/oauth";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -37,7 +37,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   try {
-    const account = await completeOAuthExchange(config, code);
+    const redirectUri = oauthRedirectUri(config.provider, new URL(request.url).origin);
+    const account = await completeOAuthExchange(config, code, redirectUri);
     const existing = await prisma.userProfile.findUnique({ where: { user_id: auth.user.id } });
     const rules = currentRules(existing?.reusable_answers);
     const connectedAccounts = { ...(rules.connectedAccounts ?? {}), [config.provider]: account };

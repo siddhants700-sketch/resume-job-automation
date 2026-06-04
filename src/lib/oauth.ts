@@ -65,8 +65,9 @@ export function oauthProvider(provider: string) {
   return null;
 }
 
-export function oauthRedirectUri(provider: ConnectedAccountProvider) {
-  return `${appBaseUrl()}/api/oauth/${provider}/callback`;
+export function oauthRedirectUri(provider: ConnectedAccountProvider, baseUrl?: string) {
+  const base = (baseUrl || appBaseUrl()).replace(/\/+$/, "");
+  return `${base}/api/oauth/${provider}/callback`;
 }
 
 export function oauthCredentials(config: OAuthProviderConfig) {
@@ -108,11 +109,11 @@ export async function readOAuthStateToken(token?: string | null) {
   }
 }
 
-export function buildAuthorizationUrl(config: OAuthProviderConfig, state: string) {
+export function buildAuthorizationUrl(config: OAuthProviderConfig, state: string, redirectUri?: string) {
   const credentials = oauthCredentials(config);
   const url = new URL(credentials.authUrl);
   url.searchParams.set("client_id", credentials.clientId);
-  url.searchParams.set("redirect_uri", oauthRedirectUri(config.provider));
+  url.searchParams.set("redirect_uri", redirectUri || oauthRedirectUri(config.provider));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", config.scopes.join(" "));
   url.searchParams.set("state", state);
@@ -194,13 +195,13 @@ function accountFromTokenSet(config: OAuthProviderConfig, tokenSet: TokenSet, us
   };
 }
 
-export async function completeOAuthExchange(config: OAuthProviderConfig, code: string) {
+export async function completeOAuthExchange(config: OAuthProviderConfig, code: string, redirectUri?: string) {
   const credentials = oauthCredentials(config);
   if (!credentials.configured) throw new Error(`${config.label} connection is not configured yet.`);
   const body = new URLSearchParams({
     grant_type: "authorization_code",
     code,
-    redirect_uri: oauthRedirectUri(config.provider),
+    redirect_uri: redirectUri || oauthRedirectUri(config.provider),
     client_id: credentials.clientId,
     client_secret: credentials.clientSecret
   });

@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
-import { sendApplicationReceiptEmail } from "@/lib/application-receipt-email";
+import { sendApplicationReceiptEmail, sendApplicationStatusEmail } from "@/lib/application-receipt-email";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -19,6 +19,25 @@ type RunnerCallbackBody = {
   confirmationNumber?: string;
   evidence?: unknown;
   filledAnswers?: unknown;
+};
+
+type RunnerApplication = {
+  id: string;
+  user_id: string;
+  job_listing_id: string;
+  application_method: ApplicationMethod;
+  notes: string | null;
+  user: {
+    email: string;
+    full_name: string;
+  };
+  job_listing: {
+    job_title: string;
+    company_name: string;
+    location?: string | null;
+    source: string;
+    job_url: string;
+  };
 };
 
 function bearerToken(request: NextRequest) {
@@ -55,6 +74,24 @@ function jsonSnapshot(body: RunnerCallbackBody): Prisma.InputJsonObject {
       filledAnswers: body.filledAnswers ?? []
     })
   ) as Prisma.InputJsonObject;
+}
+
+async function sendRunnerStatusEmail(application: RunnerApplication, status: "failed" | "needs_user_info", message: string) {
+  try {
+    return await sendApplicationStatusEmail({
+      to: application.user.email,
+      userName: application.user.full_name,
+      method: application.application_method,
+      status,
+      message,
+      job: application.job_listing
+    });
+  } catch (emailError) {
+    return {
+      status: "skipped" as const,
+      reason: emailError instanceof Error ? emailError.message : "Status email failed."
+    };
+  }
 }
 
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
@@ -157,6 +194,7 @@ export async function POST(request: NextRequest) {
 
     if (body.status === "needs_user_info") {
       await upsertRunnerDraft(application, body);
+      const emailDelivery = await sendRunnerStatusEmail(application, "needs_user_info", message);
       const updated = await prisma.application.update({
         where: { id: application.id },
         data: {
@@ -171,11 +209,12 @@ export async function POST(request: NextRequest) {
         action: "autopilot.runner.needs_user_info",
         entityType: "application",
         entityId: application.id,
-        metadata: { runId: body.runId, evidence: body.evidence ?? null }
+        metadata: { runId: body.runId, evidence: body.evidence ?? null, emailDelivery }
       });
-      return ok({ application: updated });
+      return ok({ application: updated, emailDelivery });
     }
 
+    const emailDelivery = await sendRunnerStatusEmail(application, "failed", message);
     const updated = await prisma.application.update({
       where: { id: application.id },
       data: {
@@ -190,9 +229,9 @@ export async function POST(request: NextRequest) {
       action: "autopilot.runner.failed",
       entityType: "application",
       entityId: application.id,
-      metadata: { runId: body.runId, evidence: body.evidence ?? null }
+      metadata: { runId: body.runId, evidence: body.evidence ?? null, emailDelivery }
     });
-    return ok({ application: updated });
+    return ok({ application: updated, emailDelivery });
   } catch (error) {
     return apiError("Runner callback failed.", 400, error instanceof Error ? error.message : error);
   }

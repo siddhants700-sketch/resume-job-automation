@@ -19,6 +19,36 @@ export async function POST(request: NextRequest) {
     const attemptable = requestedJobIds ? plan.items.filter((item) => requestedJobIds.has(item.id)) : plan.items;
     if (!attemptable.length) return apiError("No jobs are selected for this batch yet.", 422);
 
+    const attemptableIds = attemptable.map((item) => item.id);
+    const [submittedApplications, appliedJobs] = await Promise.all([
+      prisma.application.findMany({
+        where: {
+          user_id: auth.user.id,
+          job_listing_id: { in: attemptableIds },
+          application_status: "submitted"
+        },
+        include: { job_listing: { select: { id: true, job_title: true, company_name: true } } }
+      }),
+      prisma.jobListing.findMany({
+        where: {
+          user_id: auth.user.id,
+          id: { in: attemptableIds },
+          status: "applied"
+        },
+        select: { id: true, job_title: true, company_name: true }
+      })
+    ]);
+    const alreadyApplied = new Map<string, string>();
+    submittedApplications.forEach((application) => {
+      alreadyApplied.set(application.job_listing.id, `${application.job_listing.job_title} at ${application.job_listing.company_name}`);
+    });
+    appliedJobs.forEach((job) => {
+      alreadyApplied.set(job.id, `${job.job_title} at ${job.company_name}`);
+    });
+    if (alreadyApplied.size) {
+      return apiError(`Already applied to: ${Array.from(alreadyApplied.values()).join(", ")}. CareerPilot will not submit the same job twice.`, 409);
+    }
+
     const preparedApplications = await Promise.all(
       attemptable.map(async (item) => {
         const existingApplication = await prisma.application.findFirst({

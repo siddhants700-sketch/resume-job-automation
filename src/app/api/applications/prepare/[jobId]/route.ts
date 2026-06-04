@@ -21,6 +21,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (!profile?.profile) return apiError("Complete your profile before preparing applications.", 422);
   if (!job) return apiError("Job not found", 404);
+  if (job.status === "applied") return apiError(`This job has already been applied to: ${job.job_title} at ${job.company_name}.`, 409);
+
+  const submittedApplication = await prisma.application.findFirst({
+    where: {
+      user_id: auth.user.id,
+      job_listing_id: job.id,
+      application_status: "submitted"
+    },
+    select: { id: true }
+  });
+  if (submittedApplication) return apiError(`This job has already been applied to: ${job.job_title} at ${job.company_name}.`, 409);
 
   const latestResume = job.generated_resumes[0];
   const method = detectApplicationMethod(job.source, job.job_url);

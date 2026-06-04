@@ -91,3 +91,62 @@ export async function sendApplicationReceiptEmail(input: ApplicationReceiptInput
     html
   });
 }
+
+export async function sendApplicationStatusEmail(
+  input: Omit<ApplicationReceiptInput, "confirmationNumber" | "submittedAt"> & {
+    status: "failed" | "needs_user_info";
+    message: string;
+  }
+): Promise<EmailSendResult> {
+  const jobTitle = `${input.job.job_title} at ${input.job.company_name}`;
+  const statusLabel = input.status === "needs_user_info" ? "needs your input" : "could not be completed";
+  const subject = `CareerPilot update: ${jobTitle} ${statusLabel}`;
+  const method = formatMethod(input.method);
+  const location = input.job.location ? `\nLocation: ${input.job.location}` : "";
+
+  const text = [
+    `Hi ${input.userName},`,
+    "",
+    `CareerPilot worked on this job, but it ${statusLabel}.`,
+    "",
+    `Job: ${jobTitle}`,
+    `Source: ${input.job.source}`,
+    `Method: ${method}`,
+    location.trim(),
+    `Reason: ${input.message}`,
+    `Job link: ${input.job.job_url}`,
+    "",
+    input.status === "needs_user_info"
+      ? "Open CareerPilot Drafts to answer the missing question, then run the batch again."
+      : "Open CareerPilot to review the job and decide whether to retry or apply manually."
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;line-height:1.55;color:#17211f">
+      <p>Hi ${escapeHtml(input.userName)},</p>
+      <p><strong>CareerPilot worked on this job, but it ${escapeHtml(statusLabel)}.</strong></p>
+      <table style="border-collapse:collapse;margin:16px 0;width:100%;max-width:640px">
+        <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Job</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(jobTitle)}</td></tr>
+        <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Source</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(input.job.source)}</td></tr>
+        <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Method</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(method)}</td></tr>
+        ${
+          input.job.location
+            ? `<tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Location</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(input.job.location)}</td></tr>`
+            : ""
+        }
+        <tr><td style="padding:8px;border:1px solid #dfe7e3"><strong>Reason</strong></td><td style="padding:8px;border:1px solid #dfe7e3">${escapeHtml(input.message)}</td></tr>
+      </table>
+      <p><a href="${escapeHtml(input.job.job_url)}">Open job link</a></p>
+      <p style="color:#5c6b66">${escapeHtml(input.status === "needs_user_info" ? "Open CareerPilot Drafts to answer the missing question, then run the batch again." : "Open CareerPilot to review the job and decide whether to retry or apply manually.")}</p>
+    </div>
+  `;
+
+  return sendTransactionalEmail({
+    to: input.to,
+    subject,
+    text,
+    html
+  });
+}

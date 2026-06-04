@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+
+export type BatchProgress = {
+  total: number;
+  completed: number;
+  submitted: number;
+  needsInfo: number;
+  failed: number;
+  percent: number;
+  status: string;
+  message: string;
+  runId?: string;
+  updatedAt?: string;
+};
+
+const STORAGE_KEY = "careerpilot.activeBatchRun";
+const EVENT_NAME = "careerpilot:batch-progress";
+const terminalStatuses = new Set(["complete", "failed", "check_failed", "skipped"]);
+
+function isBrowser() {
+  return typeof window !== "undefined";
+}
+
+function normalizeProgress(progress: BatchProgress): BatchProgress {
+  return {
+    ...progress,
+    total: Number.isFinite(progress.total) ? progress.total : 0,
+    completed: Number.isFinite(progress.completed) ? progress.completed : 0,
+    submitted: Number.isFinite(progress.submitted) ? progress.submitted : 0,
+    needsInfo: Number.isFinite(progress.needsInfo) ? progress.needsInfo : 0,
+    failed: Number.isFinite(progress.failed) ? progress.failed : 0,
+    percent: Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, progress.percent)) : 0,
+    updatedAt: progress.updatedAt ?? new Date().toISOString()
+  };
+}
+
+function readStoredProgress() {
+  if (!isBrowser()) return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as BatchProgress) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function publishBatchProgress(progress: BatchProgress | null) {
+  if (!isBrowser()) return;
+  if (!progress) {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: null }));
+    return;
+  }
+
+  const normalized = normalizeProgress(progress);
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: normalized }));
+}
+
+function progressFromRun(data: { status?: unknown; results?: unknown }, runId: string, fallbackTotal: number): BatchProgress {
+  const results = Array.isArray(data.results) ? data.results : [];
+  const completed = results.length;
+  const submitted = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "submitted").length;
+  const needsInfo = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "needs_user_info").length;
+  const failed = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "failed").length;
+  const total = fallbackTotal || completed;
+  const status = typeof data.status === "string" ? data.status : "running";
+  return {
+    total,
+    completed,
+    submitted,
+    needsInfo,
+    failed,
+    percent: total ? Math.min(100, Math.round((completed / total) * 100)) : 0,
+    status,
+    message: status === "complete" ? "Batch finished." : "CareerPilot is working through the selected jobs.",
+    runId
+  };
+}
+
+export function BatchProgressTracker() {
+  const [progress, setProgress] = useState<BatchProgress | null>(null);
+
+  useEffect(() => {
+    setProgress(readStoredProgress());
+    function handleEvent(event: Event) {
+      setProgress((event as CustomEvent<BatchProgress | null>).detail ?? null);
+    }
+    function handleStorage(event: StorageEvent) {
+      if (event.key === STORAGE_KEY) setProgress(readStoredProgress());
+    }
+    window.addEventListener(EVENT_NAME, handleEvent);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(EVENT_NAME, handleEvent);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!progress?.runId || terminalStatuses.has(progress.status)) return;
+    let cancelled = false;
+
+    async function poll() {
+      if (!progress?.runId) return;
+      const response = await fetch(`/api/autopilot/runs/${progress.runId}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (cancelled) return;
+      if (!response.ok) {
+        publishBatchProgress({
+          ...progress,
+          status: "check_failed",
+          message: typeof data.error === "string" ? data.error : "Could not read run progress."
+        });
+        return;
+      }
+      publishBatchProgress(progressFromRun(data, progress.runId, progress.total));
+    }
+
+    void poll();
+    const interval = window.setInterval(() => void poll(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [progress?.runId, progress?.status, progress?.total]);
+
+  if (!progress) return null;
+
+  return (
+    <aside className="fixed bottom-24 left-3 z-40 w-[calc(100vw-1.5rem)] max-w-[380px] rounded-2xl border border-white/70 bg-white/88 p-4 text-sm shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl sm:bottom-4 sm:left-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Batch tracker</p>
+          <p className="mt-1 font-semibold text-ink">{progress.percent}% complete</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => publishBatchProgress(null)}
+          aria-label="Close batch tracker"
+          className="focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-white text-slate-600 hover:bg-field"
+        >
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-200/80">
+        <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
+      </div>
+      <p className="mt-3 text-slate-600">
+        {progress.completed}/{progress.total} checked · {progress.submitted} submitted · {progress.needsInfo} need info · {progress.failed} failed
+      </p>
+      <p className="mt-1 text-slate-600">{progress.message}</p>
+      {progress.runId ? <p className="mt-2 truncate text-xs text-slate-500">Run ID: {progress.runId}</p> : null}
+    </aside>
+  );
+}

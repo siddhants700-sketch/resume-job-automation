@@ -10,6 +10,35 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = selectJobsSchema.parse(await parseJson(request));
+    const [appliedJobs, submittedApplications] = await Promise.all([
+      prisma.jobListing.findMany({
+        where: {
+          id: { in: body.jobIds },
+          user_id: auth.user.id,
+          status: "applied"
+        },
+        select: { id: true, job_title: true, company_name: true }
+      }),
+      prisma.application.findMany({
+        where: {
+          user_id: auth.user.id,
+          job_listing_id: { in: body.jobIds },
+          application_status: "submitted"
+        },
+        include: { job_listing: { select: { id: true, job_title: true, company_name: true } } }
+      })
+    ]);
+    const alreadyApplied = new Map<string, string>();
+    appliedJobs.forEach((job) => {
+      alreadyApplied.set(job.id, `${job.job_title} at ${job.company_name}`);
+    });
+    submittedApplications.forEach((application) => {
+      alreadyApplied.set(application.job_listing.id, `${application.job_listing.job_title} at ${application.job_listing.company_name}`);
+    });
+    if (alreadyApplied.size) {
+      return apiError(`Already applied to: ${Array.from(alreadyApplied.values()).join(", ")}. CareerPilot will not add the same job again.`, 409);
+    }
+
     const result = await prisma.jobListing.updateMany({
       where: { id: { in: body.jobIds }, user_id: auth.user.id },
       data: { status: "selected" }

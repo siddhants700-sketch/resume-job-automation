@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Paperclip, Sparkles } from "lucide-react";
 
@@ -25,6 +25,8 @@ type ImportedSuggestion = {
 };
 
 type DraftProfile = Record<string, string | boolean>;
+
+const PROFILE_FORM_COLLAPSED_KEY = "careerpilot.profileFormCollapsed";
 
 const fieldConfigs = [
   { name: "full_name", label: "Full name", placeholder: "Siddhant Singh", help: "Your resume header name." },
@@ -113,6 +115,20 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileCollapsed, setProfileCollapsed] = useState(false);
 
+  useEffect(() => {
+    if (window.localStorage.getItem(PROFILE_FORM_COLLAPSED_KEY) === "true") setProfileCollapsed(true);
+  }, []);
+
+  function openProfileForm() {
+    window.localStorage.removeItem(PROFILE_FORM_COLLAPSED_KEY);
+    setProfileCollapsed(false);
+  }
+
+  function collapseProfileForm() {
+    window.localStorage.setItem(PROFILE_FORM_COLLAPSED_KEY, "true");
+    setProfileCollapsed(true);
+  }
+
   function setDraftValue(name: string, value: string | boolean) {
     setDraft((current) => ({ ...current, [name]: value }));
   }
@@ -193,11 +209,11 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       setImported(null);
       setMessage(`Profile saved.${importedMessage}`);
       setProfileSaved(true);
-      setProfileCollapsed(true);
+      collapseProfileForm();
     } catch (error) {
       setMessage(error instanceof Error ? `Profile saved, but imported resume details need review: ${error.message}` : "Profile saved, but imported resume details need review.");
       setProfileSaved(true);
-      setProfileCollapsed(true);
+      collapseProfileForm();
     }
     router.refresh();
   }
@@ -230,7 +246,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     const relatedCount = (importedData.skills?.length ?? 0) + (importedData.workExperience?.length ?? 0) + (importedData.education?.length ?? 0) + (importedData.certifications?.length ?? 0);
     setMessage(`AI filled the profile fields. Review them, then click Save Profile${relatedCount ? ` to save ${relatedCount} resume details too` : ""}.`);
     setProfileSaved(false);
-    setProfileCollapsed(false);
+    openProfileForm();
   }
 
   async function addQuick(endpoint: string, payload: unknown, form?: HTMLFormElement) {
@@ -289,8 +305,8 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       {profileCollapsed ? (
         <section
           tabIndex={0}
-          onMouseEnter={() => setProfileCollapsed(false)}
-          onFocus={() => setProfileCollapsed(false)}
+          onMouseEnter={openProfileForm}
+          onFocus={openProfileForm}
           className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl"
         >
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Profile saved</p>

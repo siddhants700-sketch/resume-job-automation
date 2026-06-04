@@ -80,6 +80,12 @@ async function postCallback(batch, payload) {
     const details = await response.text().catch(() => "");
     throw new Error(`CareerPilot callback failed. ${details}`.trim());
   }
+  console.log("runner.callback.sent", {
+    runId: payload.runId,
+    applicationId: payload.applicationId,
+    jobId: payload.jobId,
+    status: payload.status
+  });
   return response.json().catch(() => ({ ok: true }));
 }
 
@@ -178,9 +184,25 @@ async function processJob(batch, runId, job, index) {
       evidence: result.evidence,
       filledAnswers: job.fallbackAnswers || []
     });
+    console.log("runner.job.result", {
+      runId,
+      applicationId,
+      jobId: job.id,
+      title: job.title,
+      company: job.company,
+      status: result.status
+    });
     return { index, applicationId, jobId: job.id, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Runner failed while inspecting this job.";
+    console.error("runner.job.failed", {
+      runId,
+      applicationId,
+      jobId: job.id,
+      title: job.title,
+      company: job.company,
+      message
+    });
     await postCallback(batch, {
       runId,
       applicationId,
@@ -204,6 +226,7 @@ async function processBatch(runId, batch) {
   if (!run) return;
   run.status = "running";
   run.startedAt = new Date().toISOString();
+  console.log("runner.batch.started", { runId, jobCount: batch.jobs.length, mode: runnerMode });
 
   for (const [index, job] of batch.jobs.entries()) {
     run.results.push(await processJob(batch, runId, job, index));
@@ -211,6 +234,13 @@ async function processBatch(runId, batch) {
 
   run.status = "complete";
   run.completedAt = new Date().toISOString();
+  console.log("runner.batch.complete", {
+    runId,
+    jobCount: batch.jobs.length,
+    submitted: run.results.filter((result) => result.status === "submitted").length,
+    needsUserInfo: run.results.filter((result) => result.status === "needs_user_info").length,
+    failed: run.results.filter((result) => result.status === "failed").length
+  });
 }
 
 function validateBatch(body) {
@@ -258,9 +288,16 @@ const server = createServer(async (request, response) => {
         results: []
       };
       runs.set(runId, run);
+      console.log("runner.batch.accepted", {
+        runId,
+        jobCount: body.jobs.length,
+        mode: runnerMode,
+        callbackUrl: callbackUrlFromBatch(body) || "missing"
+      });
       setTimeout(() => processBatch(runId, body).catch((error) => {
         run.status = "failed";
         run.error = error instanceof Error ? error.message : "Batch processing failed.";
+        console.error("runner.batch.failed", { runId, message: run.error });
       }), 0);
 
       return sendJson(response, 202, {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckSquare, Download, FileText, Play, Square, WandSparkles } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
+import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import { StatusBadge } from "@/components/status-badge";
 
 type SelectedJobItem = {
@@ -17,18 +18,6 @@ type SelectedJobItem = {
   score: number;
   resumeId: string | null;
   applicationStatus: string | null;
-};
-
-type BatchProgress = {
-  total: number;
-  completed: number;
-  submitted: number;
-  needsInfo: number;
-  failed: number;
-  percent: number;
-  status: string;
-  message: string;
-  runId?: string;
 };
 
 function downloadResume(resumeId: string, format: "pdf" | "word") {
@@ -51,6 +40,11 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
   const selectedJobs = useMemo(() => jobs.filter((job) => selected.includes(job.id)), [jobs, selected]);
   const selectedResumeJobs = selectedJobs.filter((job) => job.resumeId);
   const allSelected = selected.length === jobs.length && jobs.length > 0;
+
+  function updateProgress(nextProgress: BatchProgress | null) {
+    setProgress(nextProgress);
+    publishBatchProgress(nextProgress);
+  }
 
   function toggleAll() {
     setSelected(allSelected ? [] : jobs.map((job) => job.id));
@@ -95,7 +89,12 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
       const response = await fetch(`/api/autopilot/runs/${runId}`, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setProgress((current) => current ? { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." } : current);
+        setProgress((current) => {
+          if (!current) return current;
+          const nextProgress = { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." };
+          publishBatchProgress(nextProgress);
+          return nextProgress;
+        });
         return;
       }
 
@@ -105,7 +104,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
       const needsInfo = results.filter((item: { status?: string }) => item.status === "needs_user_info").length;
       const failed = results.filter((item: { status?: string }) => item.status === "failed").length;
       const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-      setProgress({
+      updateProgress({
         total,
         completed,
         submitted,
@@ -131,7 +130,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
     }
     if (!window.confirm(`Approve CareerPilot to attempt ${selectedJobs.length} selected job${selectedJobs.length === 1 ? "" : "s"} in this batch?`)) return;
     setWorking(true);
-    setProgress(null);
+    updateProgress(null);
     setMessage("Preparing selected jobs...");
 
     const missingResumeJobs = selectedJobs.filter((job) => !job.resumeId);
@@ -157,7 +156,7 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
       const total = Number(data.attemptableJobs ?? selectedJobs.length);
       const runId = typeof data.runner?.runId === "string" ? data.runner.runId : undefined;
       const runnerStatus = typeof data.runner?.status === "string" ? data.runner.status : "prepared";
-      setProgress({
+      updateProgress({
         total,
         completed: runnerStatus === "queued" ? 0 : total,
         submitted: 0,

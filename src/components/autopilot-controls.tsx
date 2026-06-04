@@ -1,23 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
-type BatchProgress = {
-  total: number;
-  completed: number;
-  submitted: number;
-  needsInfo: number;
-  failed: number;
-  percent: number;
-  status: string;
-  message: string;
-  runId?: string;
-};
+const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
 
 const accountCards: {
   provider: ConnectedAccountProvider;
@@ -134,6 +125,20 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const [message, setMessage] = useState("");
   const [collapsed, setCollapsed] = useState(false);
 
+  useEffect(() => {
+    if (window.localStorage.getItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY) === "true") setCollapsed(true);
+  }, []);
+
+  function openSettingsForm() {
+    window.localStorage.removeItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY);
+    setCollapsed(false);
+  }
+
+  function collapseSettingsForm() {
+    window.localStorage.setItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY, "true");
+    setCollapsed(true);
+  }
+
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -163,7 +168,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? "Autopilot rules saved" : data.error ?? "Save failed");
-    if (response.ok) setCollapsed(true);
+    if (response.ok) collapseSettingsForm();
     router.refresh();
   }
 
@@ -171,8 +176,8 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     return (
       <section
         tabIndex={0}
-        onMouseEnter={() => setCollapsed(false)}
-        onFocus={() => setCollapsed(false)}
+        onMouseEnter={openSettingsForm}
+        onFocus={openSettingsForm}
         className="rounded-lg border border-white/60 bg-white/72 p-5 shadow-[0_18px_55px_rgba(15,31,27,0.08)] backdrop-blur-xl"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2 saved</p>
@@ -271,13 +276,23 @@ export function AutopilotAuthorizeForm({
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
 
+  function updateProgress(nextProgress: BatchProgress | null) {
+    setProgress(nextProgress);
+    publishBatchProgress(nextProgress);
+  }
+
   async function pollRun(runId: string, total: number) {
     for (let attempt = 0; attempt < 90; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000));
       const response = await fetch(`/api/autopilot/runs/${runId}`, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setProgress((current) => current ? { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." } : current);
+        setProgress((current) => {
+          if (!current) return current;
+          const nextProgress = { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." };
+          publishBatchProgress(nextProgress);
+          return nextProgress;
+        });
         return;
       }
 
@@ -287,7 +302,7 @@ export function AutopilotAuthorizeForm({
       const needsInfo = results.filter((item: { status?: string }) => item.status === "needs_user_info").length;
       const failed = results.filter((item: { status?: string }) => item.status === "failed").length;
       const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-      setProgress({
+      updateProgress({
         total,
         completed,
         submitted,
@@ -308,7 +323,7 @@ export function AutopilotAuthorizeForm({
 
   async function authorize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setProgress(null);
+    updateProgress(null);
     setMessage("Starting batch...");
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
@@ -321,7 +336,7 @@ export function AutopilotAuthorizeForm({
       const total = Number(data.attemptableJobs ?? attemptableJobs);
       const runId = typeof data.runner?.runId === "string" ? data.runner.runId : undefined;
       const runnerStatus = typeof data.runner?.status === "string" ? data.runner.status : "prepared";
-      setProgress({
+      updateProgress({
         total,
         completed: runnerStatus === "queued" ? 0 : total,
         submitted: 0,

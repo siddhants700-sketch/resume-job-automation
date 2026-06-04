@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: careerpilot-runner
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: runner
+    dockerfilePath: ./runner/Dockerfile
+    dockerContext: ./runner
+    envVars:
+      - key: RUNNER_TOKEN
+        sync: false
+      - key: CAREERPILOT_CALLBACK_TOKEN
+        sync: false
+      - key: CAREERPILOT_CALLBACK_URL
+        value: https://resumebuild.store/api/autopilot/runner-callback
+      - key: RUNNER_MODE
+        value: browser_assist
+      - key: MAX_JOBS_PER_BATCH
+        value: "30"

@@ -123,6 +123,36 @@ Use a private repository until real user data handling, production credentials, 
 
 Vercel will run on Linux, so the local macOS SWC signing workaround from the Quick Start section should not be needed there.
 
+### Deploy The Autopilot Runner On Render
+
+The runner is a separate Docker service in the `runner/` folder. It receives approved batches from Vercel at `/run`, inspects job portals with Playwright, and reports results back to CareerPilot.
+
+Beginner path:
+
+1. Push this repo to GitHub.
+2. In Render, choose `New +` and then `Blueprint`.
+3. Pick this GitHub repo.
+4. Render will read `render.yaml` and create `careerpilot-runner`.
+5. In Render, set:
+
+   ```txt
+   RUNNER_TOKEN=careerpilot-runner-secret-change-this
+   CAREERPILOT_CALLBACK_TOKEN=careerpilot-runner-secret-change-this
+   CAREERPILOT_CALLBACK_URL=https://resumebuild.store/api/autopilot/runner-callback
+   RUNNER_MODE=browser_assist
+   MAX_JOBS_PER_BATCH=30
+   ```
+
+6. After Render deploys, copy its URL and add this in Vercel:
+
+   ```txt
+   AUTOPILOT_RUNNER_URL=https://YOUR-RENDER-SERVICE.onrender.com/run
+   AUTOPILOT_RUNNER_TOKEN=careerpilot-runner-secret-change-this
+   AUTOPILOT_RUNNER_CALLBACK_URL=https://resumebuild.store/api/autopilot/runner-callback
+   ```
+
+The runner token values must match. Use a stronger secret before public launch.
+
 ### Use Your Domain
 
 After the Vercel deployment is live, add your domain in the Vercel project domain settings. Then update your DNS records where the domain is registered. For an apex/root domain, use Vercel's recommended `A` record. For `www` or another subdomain, use the recommended `CNAME`. After DNS is verified, update `APP_URL` to the final domain and redeploy.

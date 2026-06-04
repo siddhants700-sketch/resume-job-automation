@@ -20,6 +20,12 @@ export type RunnerResult =
   | { status: "skipped"; message: string }
   | { status: "failed"; message: string };
 
+function runnerCallbackUrl() {
+  if (process.env.AUTOPILOT_RUNNER_CALLBACK_URL) return process.env.AUTOPILOT_RUNNER_CALLBACK_URL;
+  const appUrl = process.env.APP_URL?.replace(/\/+$/, "");
+  return appUrl ? `${appUrl}/api/autopilot/runner-callback` : undefined;
+}
+
 export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<RunnerResult> {
   const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
   if (!runnerUrl) return { status: "skipped", message: "Automation runner is not configured yet." };
@@ -36,6 +42,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
         authorization: input.authorization,
         connectedWorkflows: input.connectedWorkflows,
         applicationIds: input.applicationIds,
+        callbackUrl: runnerCallbackUrl(),
         unknownQuestionPolicy: "best_effort_then_email_user",
         portals: ["linkedin", "indeed", "workday", "greenhouse", "lever", "company_portal"],
         jobs: input.items.map((item, index) => ({

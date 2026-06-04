@@ -167,6 +167,7 @@ async function startBatch(payload = {}) {
 
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];
   if (!jobs.length) {
+    await setState({ active: false, lastRunId: runId });
     await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
       runId,
       total: 0,

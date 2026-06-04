@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
 import { sendAutopilotBatchToRunner } from "@/lib/autopilot-runner";
@@ -18,6 +19,7 @@ export async function POST(request: NextRequest) {
     const requestedJobIds = Array.isArray(body.jobIds) ? new Set(body.jobIds.filter((id) => typeof id === "string")) : null;
     const attemptable = requestedJobIds ? plan.items.filter((item) => requestedJobIds.has(item.id)) : plan.items;
     if (!attemptable.length) return apiError("No jobs are selected for this batch yet.", 422);
+    const localCompanionRunId = body.runnerMode === "local_companion" ? `companion-${randomUUID()}` : undefined;
 
     const attemptableIds = attemptable.map((item) => item.id);
     const [submittedApplications, appliedJobs] = await Promise.all([
@@ -63,7 +65,11 @@ export async function POST(request: NextRequest) {
           generated_resume_id: item.resumeId,
           application_status: item.blockers.length ? ("needs_user_info" as const) : ("ready_for_review" as const),
           application_method: item.method,
-          notes: [item.supportMessage, "Batch approved. CareerPilot can attempt this job and pause when user input is needed."].filter(Boolean).join("\n")
+          notes: [
+            item.supportMessage,
+            "Batch approved. CareerPilot can attempt this job and pause when user input is needed.",
+            localCompanionRunId ? `Local companion run: ${localCompanionRunId}` : null
+          ].filter(Boolean).join("\n")
         };
         const application = existingApplication
           ? await prisma.application.update({ where: { id: existingApplication.id }, data: applicationData })
@@ -86,6 +92,7 @@ export async function POST(request: NextRequest) {
       body.runnerMode === "local_companion"
         ? {
             status: "skipped" as const,
+            runId: localCompanionRunId,
             message: "Batch is approved and starting the CareerPilot Chrome companion on this computer."
           }
         : await sendAutopilotBatchToRunner({

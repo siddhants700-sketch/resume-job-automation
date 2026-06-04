@@ -172,7 +172,8 @@ export async function POST(request: NextRequest) {
       return apiError("Companion token cannot update another user's application.", 403);
     }
 
-    const message = body.message || `Runner reported ${body.status}.`;
+	    const message = body.message || `Runner reported ${body.status}.`;
+	    const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;
     const snapshot = jsonSnapshot(body);
 
     if (body.status === "submitted") {
@@ -185,7 +186,7 @@ export async function POST(request: NextRequest) {
           submitted_at: submittedAt,
           confirmation_number: confirmationNumber,
           confirmation_snapshot: snapshot,
-          notes: appendNote(application.notes, message)
+	          notes: appendNote(application.notes, noteMessage)
         }
       });
       await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "applied" } });
@@ -226,7 +227,7 @@ export async function POST(request: NextRequest) {
         data: {
           application_status: "needs_user_info",
           confirmation_snapshot: snapshot,
-          notes: appendNote(application.notes, message)
+	          notes: appendNote(application.notes, noteMessage)
         }
       });
       await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "draft" } });
@@ -246,7 +247,7 @@ export async function POST(request: NextRequest) {
       data: {
         application_status: "failed",
         confirmation_snapshot: snapshot,
-        notes: appendNote(application.notes, message)
+	        notes: appendNote(application.notes, noteMessage)
       }
     });
     await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "failed" } });

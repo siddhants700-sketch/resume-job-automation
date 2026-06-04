@@ -36,8 +36,7 @@ export async function GET(request: NextRequest) {
       application_status: "ready_for_review",
       job_listing: {
         status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] }
-      },
-      OR: [{ notes: null }, { notes: { not: { contains: "[Companion" } } }]
+      }
     },
     orderBy: [{ updated_at: "asc" }],
     take: limit,
@@ -72,6 +71,7 @@ export async function GET(request: NextRequest) {
       prisma.application.update({
         where: { id: application.id },
         data: {
+          application_status: "draft",
           notes: appendNote(application.notes, `Pulled by CareerPilot Chrome companion for run ${runId}.`)
         }
       })

@@ -25,30 +25,30 @@ export default async function AutopilotPage() {
 
   return (
     <div className="space-y-6">
-      <section className="glass-panel-dark overflow-hidden text-white">
+      <section className="glass-panel overflow-hidden text-ink">
         <div className="grid gap-6 p-5 lg:grid-cols-[1.1fr_0.9fr] lg:p-7">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-emerald-100">
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">
               <Moon aria-hidden="true" className="h-4 w-4" />
               Sleep mode
             </div>
             <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply while the user sleeps, wake only for exceptions.</h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-white/72">
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
               Connect the job accounts once, approve the batch, and CareerPilot works through matching jobs with your saved resume, profile, and reusable answers. It pauses when a site needs you.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
+            <div className="rounded-2xl border border-white/65 bg-white/62 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.ready}</p>
-              <p className="mt-1 text-xs text-white/68">Ready</p>
+              <p className="mt-1 text-xs text-slate-600">Ready</p>
             </div>
-            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
+            <div className="rounded-2xl border border-white/65 bg-white/62 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.attemptable}</p>
-              <p className="mt-1 text-xs text-white/68">Attemptable</p>
+              <p className="mt-1 text-xs text-slate-600">Attemptable</p>
             </div>
-            <div className="rounded-2xl border border-white/12 bg-white/10 p-3 backdrop-blur-xl">
+            <div className="rounded-2xl border border-white/65 bg-white/62 p-3 backdrop-blur-xl">
               <p className="text-2xl font-semibold">{plan.totals.needsSetup}</p>
-              <p className="mt-1 text-xs text-white/68">Needs setup</p>
+              <p className="mt-1 text-xs text-slate-600">Needs setup</p>
             </div>
           </div>
         </div>

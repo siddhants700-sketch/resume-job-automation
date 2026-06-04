@@ -93,20 +93,20 @@ export function SetupGate({
   if (complete) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/76 px-4 py-6 backdrop-blur-md">
-      <div className="mx-auto max-w-3xl rounded-3xl border border-white/16 bg-[#101716]/96 p-5 text-white shadow-2xl shadow-black/35 backdrop-blur-2xl sm:p-6">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/35 px-4 py-6 backdrop-blur-md">
+      <div className="mx-auto max-w-3xl rounded-3xl border border-white/75 bg-white/88 p-5 text-ink shadow-2xl shadow-emerald-950/18 backdrop-blur-2xl sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-200 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#10201c]">
               <ShieldCheck aria-hidden="true" className="h-4 w-4" />
               Required setup
             </p>
-            <h2 className="mt-4 text-2xl font-semibold tracking-normal text-white">Welcome, {userName}. Connect the browser first.</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-100">
+            <h2 className="mt-4 text-2xl font-semibold tracking-normal text-ink">Welcome, {userName}. Connect the browser first.</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-700">
               CareerPilot needs these three connections before profiles, job search, resumes, and autopilot unlock. This keeps the flow simple and avoids fake sessions later.
             </p>
           </div>
-          <div className="rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-center text-slate-950 shadow-sm">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-slate-950 shadow-sm">
             <p className="text-2xl font-semibold">{checklist}/3</p>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-700">Ready</p>
           </div>
@@ -170,7 +170,7 @@ export function SetupGate({
             <p className="mt-2">Chrome blocks normal websites from opening the Extensions page directly, so CareerPilot copies the address for you instead.</p>
           </div>
         ) : null}
-        {lastChecked ? <p className="mt-4 text-xs text-slate-200">Last checked {new Date(lastChecked).toLocaleTimeString()}.</p> : null}
+        {lastChecked ? <p className="mt-4 text-xs text-slate-500">Last checked {new Date(lastChecked).toLocaleTimeString()}.</p> : null}
       </div>
     </div>
   );

@@ -1,15 +1,66 @@
 import { NextRequest } from "next/server";
 import { apiError, ok, requireRouteUser } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
+
+function isLocalCompanionRun(runId: string) {
+  return runId.startsWith("companion-") || runId.startsWith("chrome-");
+}
+
+async function localCompanionRun(userId: string, runId: string) {
+  const applications = await prisma.application.findMany({
+    where: {
+      user_id: userId,
+      notes: { contains: runId }
+    },
+    orderBy: { updated_at: "asc" },
+    include: {
+      job_listing: {
+        select: {
+          id: true,
+          job_title: true,
+          company_name: true,
+          job_url: true
+        }
+      }
+    }
+  });
+
+  const finalStatuses = new Set(["submitted", "failed", "needs_user_info"]);
+  const results = applications
+    .filter((application) => finalStatuses.has(application.application_status))
+    .map((application) => ({
+      applicationId: application.id,
+      jobId: application.job_listing_id,
+      title: application.job_listing.job_title,
+      company: application.job_listing.company_name,
+      url: application.job_listing.job_url,
+      status: application.application_status,
+      message: application.notes?.split("\n").pop() ?? application.application_status,
+      confirmationNumber: application.confirmation_number
+    }));
+  const total = applications.length;
+  const status = total > 0 && results.length >= total ? "complete" : "running";
+  return ok({
+    runId,
+    source: "local_companion",
+    status,
+    total,
+    results,
+    message: total ? "CareerPilot Chrome companion progress." : "Waiting for the CareerPilot Chrome companion to pull approved jobs."
+  });
+}
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ runId: string }> }) {
   const auth = await requireRouteUser(request);
   if (auth.response) return auth.response;
 
-  const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
-  if (!runnerUrl) return ok({ status: "skipped", message: "Automation runner is not configured yet.", results: [] });
-
   try {
     const { runId } = await params;
+    if (isLocalCompanionRun(runId)) return localCompanionRun(auth.user.id, runId);
+
+    const runnerUrl = process.env.AUTOPILOT_RUNNER_URL;
+    if (!runnerUrl) return ok({ status: "skipped", message: "Automation runner is not configured yet.", results: [] });
+
     const url = new URL(runnerUrl);
     url.pathname = `/runs/${encodeURIComponent(runId)}`;
     url.search = "";

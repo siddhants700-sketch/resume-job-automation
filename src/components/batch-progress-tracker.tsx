@@ -60,13 +60,14 @@ export function publishBatchProgress(progress: BatchProgress | null) {
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: normalized }));
 }
 
-function progressFromRun(data: { status?: unknown; results?: unknown }, runId: string, fallbackTotal: number): BatchProgress {
+function progressFromRun(data: { status?: unknown; results?: unknown; total?: unknown; message?: unknown }, runId: string, fallbackTotal: number): BatchProgress {
   const results = Array.isArray(data.results) ? data.results : [];
   const completed = results.length;
   const submitted = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "submitted").length;
   const needsInfo = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "needs_user_info").length;
   const failed = results.filter((item) => typeof item === "object" && item && (item as { status?: string }).status === "failed").length;
-  const total = fallbackTotal || completed;
+  const totalFromResponse = typeof data.total === "number" && Number.isFinite(data.total) ? data.total : 0;
+  const total = totalFromResponse || fallbackTotal || completed;
   const status = typeof data.status === "string" ? data.status : "running";
   return {
     total,
@@ -76,7 +77,7 @@ function progressFromRun(data: { status?: unknown; results?: unknown }, runId: s
     failed,
     percent: total ? Math.min(100, Math.round((completed / total) * 100)) : 0,
     status,
-    message: status === "complete" ? "Batch finished." : "CareerPilot is working through the selected jobs.",
+    message: typeof data.message === "string" ? data.message : status === "complete" ? "Batch finished." : "CareerPilot is working through the selected jobs.",
     runId
   };
 }

@@ -36,7 +36,7 @@ type RunnerApplicationInput = {
 
 export type RunnerResult =
   | { status: "queued"; message: string; runId?: string }
-  | { status: "skipped"; message: string }
+  | { status: "skipped"; message: string; runId?: string }
   | { status: "failed"; message: string };
 
 function runnerCallbackUrl() {

@@ -15,7 +15,7 @@ function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
   window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
 }
 
-async function startChromeCompanion(total?: number) {
+async function startChromeCompanion(total?: number, runId?: string) {
   const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? "Could not connect CareerPilot Chrome companion.");
@@ -23,7 +23,7 @@ async function startChromeCompanion(total?: number) {
   const token = typeof data.token === "string" ? data.token : "";
   if (!token) throw new Error("CareerPilot did not return a companion token.");
   postToCompanion("CAREERPILOT_CONNECT_COMPANION", { appUrl, token });
-  window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total }), 400);
+  window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total, runId }), 400);
 }
 
 const accountCards: {
@@ -453,13 +453,13 @@ export function AutopilotAuthorizeForm({
         failed: 0,
         percent: runnerStatus === "queued" ? 0 : waitingForCompanion ? 10 : 100,
         status: waitingForCompanion ? "waiting_for_companion" : runnerStatus,
-        message: runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Starting the Chrome companion.",
+        message: waitingForCompanion ? "Batch approved. Starting the Chrome companion on this computer." : runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Starting the Chrome companion.",
         runId
       });
-      if (runId) void pollRun(runId, total);
+      if (runId && !waitingForCompanion) void pollRun(runId, total);
       if (waitingForCompanion) {
         setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
-        void startChromeCompanion(total).catch((error) => {
+        void startChromeCompanion(total, runId).catch((error) => {
           setMessage(error instanceof Error ? error.message : "Install or reload the CareerPilot Chrome extension, then start the companion from Step 1.");
         });
       }

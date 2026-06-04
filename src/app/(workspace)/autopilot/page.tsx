@@ -109,9 +109,14 @@ export default async function AutopilotPage() {
                     </ul>
                   ) : null}
                   {item.fallbackAnswers.length ? (
-                    <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-                      Fallback answers: {item.fallbackAnswers.map((answer) => `${answer.field.replace(/_/g, " ")} = ${answer.value}`).join("; ")}
-                    </div>
+                    <details className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                      <summary className="cursor-pointer font-semibold">Best-guess answers will be emailed after batch approval</summary>
+                      <ul className="mt-2 space-y-1">
+                        {item.fallbackAnswers.map((answer) => (
+                          <li key={`${item.id}-${answer.field}`}>{answer.field.replace(/_/g, " ")}: {answer.value}</li>
+                        ))}
+                      </ul>
+                    </details>
                   ) : null}
                   <p className="mt-3 text-xs leading-5 text-slate-500">{item.supportMessage}</p>
                 </article>

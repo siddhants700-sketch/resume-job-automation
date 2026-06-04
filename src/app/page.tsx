@@ -135,7 +135,7 @@ export default function LandingPage() {
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#a7f5dc]">Built for serious workflows</p>
             <h2 className="mt-5 text-4xl font-semibold leading-[0.98] tracking-normal sm:text-5xl lg:text-7xl">
-              From job search to final review, every step has a checkpoint.
+              From job search to batch approval, every step has a checkpoint.
             </h2>
           </div>
           <div className="grid gap-3">

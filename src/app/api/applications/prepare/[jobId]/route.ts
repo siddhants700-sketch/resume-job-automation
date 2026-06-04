@@ -70,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (missingFields.length) {
     const draftData = {
       missing_fields: missingFields,
-      reason: "Missing required fields or resume approval before user-confirmed submission.",
+      reason: "Missing required fields or resume approval before CareerPilot can include this job in a batch.",
       required_questions: missingFields.map((field) => ({
         field,
         prompt: `Please provide or confirm ${field.replace(/_/g, " ")}.`

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
+import { sendAutopilotBatchEmail } from "@/lib/autopilot-batch-email";
+import { sendAutopilotBatchToRunner } from "@/lib/autopilot-runner";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
@@ -53,6 +55,37 @@ export async function POST(request: NextRequest) {
       })
     );
 
+    const runnerResult = await sendAutopilotBatchToRunner({
+      user: {
+        id: auth.user.id,
+        email: auth.user.email,
+        full_name: auth.user.full_name
+      },
+      authorization,
+      items: attemptable,
+      applicationIds: preparedApplications,
+      connectedWorkflows: plan.runner.connectedWorkflows
+    });
+
+    let emailDelivery: Awaited<ReturnType<typeof sendAutopilotBatchEmail>> | { status: "skipped"; reason: string };
+    try {
+      emailDelivery = await sendAutopilotBatchEmail({
+        to: auth.user.email,
+        userName: auth.user.full_name,
+        jobs: attemptable.map((item) => ({
+          title: item.title,
+          company: item.company,
+          fallbackAnswers: item.fallbackAnswers
+        })),
+        runnerStatus: runnerResult.message
+      });
+    } catch (emailError) {
+      emailDelivery = {
+        status: "skipped",
+        reason: emailError instanceof Error ? emailError.message : "Batch email could not be sent"
+      };
+    }
+
     await logAudit({
       userId: auth.user.id,
       action: "autopilot.batch.authorized",
@@ -63,15 +96,19 @@ export async function POST(request: NextRequest) {
         rules: plan.rules,
         counts: plan.totals,
         jobIds: attemptable.map((item) => item.id),
-        applicationIds: preparedApplications
+        applicationIds: preparedApplications,
+        runner: runnerResult,
+        emailDelivery
       }
     });
 
     return ok({
-      message: `Batch approved. ${attemptable.length} job${attemptable.length === 1 ? "" : "s"} are ready for CareerPilot to attempt.`,
+      message: runnerResult.status === "queued" ? `Batch approved. ${attemptable.length} job${attemptable.length === 1 ? "" : "s"} sent to CareerPilot automation.` : `Batch approved. ${attemptable.length} job${attemptable.length === 1 ? "" : "s"} are prepared. ${runnerResult.message}`,
       attemptableJobs: attemptable.length,
       needsSetupJobs: plan.totals.needsSetup,
-      preparedApplications: preparedApplications.length
+      preparedApplications: preparedApplications.length,
+      runner: runnerResult,
+      emailDelivery
     });
   } catch (error) {
     return apiError("Could not authorize autopilot batch", 400, error instanceof Error ? error.message : error);

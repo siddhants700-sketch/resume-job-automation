@@ -10,7 +10,13 @@ export type ConnectedAccount = {
   label: string;
   status: "connected";
   connectedAt: string;
-  method: "user_signed_in";
+  method: "oauth" | "user_signed_in";
+  email?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  scopes?: string[];
+  expiresAt?: string;
+  encryptedTokenSet?: string;
 };
 
 export type AutopilotRules = {
@@ -49,7 +55,7 @@ export const defaultAutopilotRules: AutopilotRules = {
   nonSensitiveFallbackValue: "*",
   linkedInAccessConfirmed: false,
   workdayApprovalConfirmed: true,
-  requirePerJobPermissionForOtherPortals: true,
+  requirePerJobPermissionForOtherPortals: false,
   connectedAccounts: {},
   localBrowserPort: 9222,
   batchAuthorizationText: ""
@@ -101,6 +107,24 @@ function fieldLabel(field: string) {
   return field.replace(/_/g, " ");
 }
 
+function bestGuessValue(field: string, profile: Awaited<ReturnType<typeof getProfileBundle>> | null, rules: AutopilotRules) {
+  const fallback = rules.nonSensitiveFallbackValue || "Best available answer";
+  const userProfile = profile?.profile;
+  const firstEducation = profile?.education[0];
+  if (field === "location") return userProfile?.location || "Open to the role location or remote work";
+  if (field === "current_title") return userProfile?.current_title || userProfile?.desired_title || userProfile?.profession || "Candidate";
+  if (field === "total_experience") return userProfile?.years_of_experience !== null && userProfile?.years_of_experience !== undefined ? `${userProfile.years_of_experience} years` : fallback;
+  if (field === "expected_salary") return userProfile?.expected_salary || "Negotiable";
+  if (field === "notice_period") return userProfile?.notice_period || "Available upon request";
+  if (field === "remote_preference") return userProfile?.remote_preference || "Flexible";
+  if (field === "willing_to_relocate") return userProfile?.open_to_relocation ? "Yes" : "Open to discussing relocation";
+  if (field === "degree") return firstEducation?.degree || "Listed on resume";
+  if (field === "school") return firstEducation?.school_name || "Listed on resume";
+  if (field === "field_of_study") return firstEducation?.field_of_study || "Listed on resume";
+  if (field === "graduation_year") return firstEducation?.end_date || "Listed on resume";
+  return fallback;
+}
+
 export async function getAutopilotPlan(userId: string) {
   const [profile, jobs] = await Promise.all([
     getProfileBundle(userId),
@@ -123,7 +147,7 @@ export async function getAutopilotPlan(userId: string) {
     const blockerFields = missingFields.filter((field) => !fallbackAllowed(field, rules));
     const fallbackAnswers = fallbackFields.map((field) => ({
       field,
-      value: rules.nonSensitiveFallbackValue || "*"
+      value: bestGuessValue(field, profile, rules)
     }));
     const blockers = [
       ...blockerFields.map((field) => `Missing saved answer: ${fieldLabel(field)}`),
@@ -136,8 +160,8 @@ export async function getAutopilotPlan(userId: string) {
     const cautions = [
       ...portalCautions(method),
       ...(method === "easy_apply" && hasEasyApplyAccount(rules) ? ["Will use the connected job-board account for this application."] : []),
-      ...(needsPerJobPortalPermission(method) && rules.requirePerJobPermissionForOtherPortals ? ["Must ask the user for per-job permission before final submit on this external portal."] : []),
-      ...(fallbackAnswers.length ? [`Will use "${rules.nonSensitiveFallbackValue || "*"}" for missing non-sensitive fields: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
+      ...(needsPerJobPortalPermission(method) && rules.requirePerJobPermissionForOtherPortals ? ["Extra checkpoint enabled for this external portal before final submit."] : []),
+      ...(fallbackAnswers.length ? [`Will fill best-guess non-sensitive fields and email the user what was used: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
 

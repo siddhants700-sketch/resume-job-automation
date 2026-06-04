@@ -65,18 +65,18 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
       label: "Next",
       eyebrow: "Drafts",
       title: "Answer missing application fields",
-      description: `${pendingDrafts} draft${pendingDrafts === 1 ? "" : "s"} need extra details before final review.`,
+      description: `${pendingDrafts} draft${pendingDrafts === 1 ? "" : "s"} need extra details before CareerPilot can include them in a batch.`,
       href: "/drafts",
       cta: "Complete draft"
     };
   } else if (reviewApplications > 0) {
     step = {
       label: "Next",
-      eyebrow: "Review",
-      title: "Review and confirm submission",
-      description: `${reviewApplications} application${reviewApplications === 1 ? "" : "s"} are ready for your final confirmation and receipt email.`,
-      href: "/applications/review",
-      cta: "Open final review"
+      eyebrow: "Autopilot",
+      title: "Approve the batch",
+      description: `${reviewApplications} application${reviewApplications === 1 ? "" : "s"} are ready for batch approval.`,
+      href: "/autopilot",
+      cta: "Approve batch"
     };
   } else if (selectedJobs > 0) {
     step = {

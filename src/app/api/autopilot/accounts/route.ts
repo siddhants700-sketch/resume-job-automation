@@ -30,22 +30,13 @@ export async function POST(request: NextRequest) {
     const provider = providerValue(body.provider);
     if (!provider) return apiError("Choose LinkedIn, Indeed, or Google.", 400);
     const action = body.action === "disconnect" ? "disconnect" : "connect";
+    if (action === "connect") return apiError("Use the secure provider consent flow to connect this account.", 400);
 
     const existing = await prisma.userProfile.findUnique({ where: { user_id: auth.user.id } });
     const rules = currentRules(existing?.reusable_answers);
     const connectedAccounts = { ...(rules.connectedAccounts ?? {}) };
 
-    if (action === "connect") {
-      connectedAccounts[provider] = {
-        provider,
-        label: providerLabels[provider],
-        status: "connected",
-        connectedAt: new Date().toISOString(),
-        method: "user_signed_in"
-      };
-    } else {
-      delete connectedAccounts[provider];
-    }
+    delete connectedAccounts[provider];
 
     const linkedInAccessConfirmed = Boolean(connectedAccounts.linkedin || connectedAccounts.indeed);
     const reusableAnswers = mergeAutopilotRules(existing?.reusable_answers, {
@@ -64,14 +55,14 @@ export async function POST(request: NextRequest) {
 
     await logAudit({
       userId: auth.user.id,
-      action: action === "connect" ? "autopilot.account.connected" : "autopilot.account.disconnected",
+      action: "autopilot.account.disconnected",
       entityType: "autopilot_account",
       entityId: provider,
       metadata: { provider }
     });
 
     return ok({
-      message: action === "connect" ? `${providerLabels[provider]} connected.` : `${providerLabels[provider]} disconnected.`,
+      message: `${providerLabels[provider]} disconnected.`,
       connectedAccounts
     });
   } catch (error) {

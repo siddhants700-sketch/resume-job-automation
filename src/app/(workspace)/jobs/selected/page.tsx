@@ -18,7 +18,7 @@ export default async function SelectedJobsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Selected Jobs</h1>
-        <p className="mt-1 text-sm text-slate-600">Generate the resume, then open application review. CareerPilot records a submission only after permission and portal confirmation evidence.</p>
+        <p className="mt-1 text-sm text-slate-600">These are the jobs CareerPilot will work on after resumes are ready and you approve the batch.</p>
       </div>
       {jobs.length ? (
         <div className="space-y-3">
@@ -46,15 +46,15 @@ export default async function SelectedJobsPage() {
               <div className="mt-4 flex flex-wrap gap-3">
                 <ClientActionButton endpoint={`/api/resume/generate/${job.id}`} label={job.generated_resumes.length ? "Regenerate Resume" : "Generate Resume"} successMessage="Resume ready" />
                 {hasReview ? (
-                  <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
-                    Open Final Review
+                  <Link href="/autopilot" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
+                    Approve Batch Apply
                   </Link>
                 ) : (
-                  <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Prepare Final Review" successMessage="Review step ready" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+                  <ClientActionButton endpoint={`/api/applications/prepare/${job.id}`} label="Add to Batch" successMessage="Added to batch" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
                 )}
               </div>
               <p className="mt-3 text-xs leading-5 text-slate-500">
-                Prepare Final Review checks for missing fields and sends you to Drafts or Application Review. It does not mark the job applied without confirmation evidence.
+                CareerPilot can attempt LinkedIn, Indeed, Workday, Greenhouse, Lever, and company portal jobs after you connect accounts and approve the batch.
               </p>
             </article>
           );

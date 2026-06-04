@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, ExternalLink, Link2, Mail, Unlink, UserCheck } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, Link2, Mail, ShieldCheck, Unlink, UserCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
@@ -16,40 +17,38 @@ const accountCards: {
   {
     provider: "linkedin",
     label: "LinkedIn",
-    description: "Use your signed-in LinkedIn account for Easy Apply style jobs and portal confirmations.",
-    signInUrl: "https://www.linkedin.com/login",
+    description: "Connect through LinkedIn consent so CareerPilot can use the account in approved application batches.",
+    signInUrl: "/autopilot/connect/linkedin",
     icon: BriefcaseBusiness
   },
   {
     provider: "indeed",
     label: "Indeed",
-    description: "Use your signed-in Indeed account for matching jobs and application forms.",
-    signInUrl: "https://secure.indeed.com/auth",
+    description: "Connect through Indeed consent when your Indeed partner credentials are configured.",
+    signInUrl: "/autopilot/connect/indeed",
     icon: UserCheck
   },
   {
     provider: "google",
     label: "Google",
-    description: "Use the same Google email identity for confirmation tracking and CareerPilot receipts.",
-    signInUrl: "https://accounts.google.com/",
+    description: "Connect through Google consent so CareerPilot can identify the email used for confirmations.",
+    signInUrl: "/autopilot/connect/google",
     icon: Mail
   }
 ];
 
 export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
-  const [pendingProvider, setPendingProvider] = useState<ConnectedAccountProvider | null>(null);
   const [message, setMessage] = useState("");
 
-  async function saveConnection(provider: ConnectedAccountProvider, action: "connect" | "disconnect") {
+  async function disconnect(provider: ConnectedAccountProvider) {
     const response = await fetch("/api/autopilot/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider, action })
+      body: JSON.stringify({ provider, action: "disconnect" })
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Account update failed");
-    setPendingProvider(null);
     router.refresh();
   }
 
@@ -63,7 +62,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 1</p>
           <h2 className="mt-1 text-xl font-semibold text-ink">Connect your accounts</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Sign in on the provider website, come back, and click the confirmation button. CareerPilot never asks for your provider password.
+            Review exactly what CareerPilot will access, then sign in through the provider consent screen. CareerPilot never asks for your provider password.
           </p>
         </div>
       </div>
@@ -92,12 +91,13 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
                     </div>
                     <p className="mt-1 text-sm leading-5 text-slate-600">{card.description}</p>
                     {connected ? <p className="mt-1 text-xs text-slate-500">Linked {new Date(account.connectedAt).toLocaleDateString()}</p> : null}
+                    {connected && account.email ? <p className="mt-1 text-xs text-slate-500">{account.email}</p> : null}
                   </div>
                 </div>
                 {connected ? (
                   <button
                     type="button"
-                    onClick={() => saveConnection(card.provider, "disconnect")}
+                    onClick={() => disconnect(card.provider)}
                     className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-field sm:w-auto"
                   >
                     <Unlink aria-hidden="true" className="h-4 w-4" />
@@ -105,25 +105,13 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
                   </button>
                 ) : (
                   <div className="grid gap-2 sm:min-w-44">
-                    <a
+                    <Link
                       href={card.signInUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={() => setPendingProvider(card.provider)}
                       className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-[#13231f] px-3 py-2 text-sm font-semibold text-white hover:bg-black"
                     >
-                      <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                      <ShieldCheck aria-hidden="true" className="h-4 w-4" />
                       Connect
-                    </a>
-                    {pendingProvider === card.provider ? (
-                      <button
-                        type="button"
-                        onClick={() => saveConnection(card.provider, "connect")}
-                        className="focus-ring rounded-md border border-[#2f7669]/30 bg-emerald-50 px-3 py-2 text-sm font-semibold text-[#2f7669] hover:bg-emerald-100"
-                      >
-                        I signed in
-                      </button>
-                    ) : null}
+                    </Link>
                   </div>
                 )}
               </div>
@@ -177,7 +165,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Choose what CareerPilot can do</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch and pause when it needs your attention.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch, fill best-guess answers when safe, and email you what it used.</p>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -210,7 +198,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
         <div className="grid gap-3 rounded-md border border-line bg-field p-3 md:col-span-2">
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input name="requirePerJobPermissionForOtherPortals" type="checkbox" defaultChecked={rules.requirePerJobPermissionForOtherPortals} className="mt-1 h-4 w-4 rounded border-line text-brand" />
-            <span>Ask me before final submit when a site is unfamiliar or asks for something CareerPilot has not seen before.</span>
+            <span>Extra checkpoint: pause before final submit on unfamiliar external portals.</span>
           </label>
         </div>
         <div className="grid gap-2 rounded-md border border-line bg-field p-3 md:col-span-2">
@@ -230,7 +218,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input name="useFallbackForNonSensitiveUnknowns" type="checkbox" defaultChecked={rules.useFallbackForNonSensitiveUnknowns} className="mt-1 h-4 w-4 rounded border-line text-brand" />
             <span>
-              Use a fallback value for missing non-sensitive fields. Sponsorship, work authorization, name, email, and phone still stop the run.
+              Fill best-guess answers for missing non-sensitive fields and email me what was used. Sponsorship, work authorization, name, email, and phone still stop the run.
             </span>
           </label>
           <label className="block max-w-xs">
@@ -268,7 +256,7 @@ export function AutopilotAuthorizeForm({
   const [approved, setApproved] = useState(false);
   const authorization =
     defaultAuthorization?.trim() ||
-    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should pause for login, OTP, CAPTCHA, legal attestations, sensitive missing information, or unfamiliar final-submit steps.`;
+    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
 
   async function authorize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -3,6 +3,7 @@ import { BackButton } from "@/components/back-button";
 import { BrandMark } from "@/components/brand-mark";
 import { FloatingAssistant } from "@/components/floating-assistant";
 import { LogoutButton } from "@/components/logout-button";
+import { SetupGate } from "@/components/setup-gate";
 import { TopGlassNav } from "@/components/top-glass-nav";
 
 type ShellUser = {
@@ -11,7 +12,14 @@ type ShellUser = {
   role: string;
 };
 
-export function AppShell({ user, children }: { user: ShellUser; children: React.ReactNode }) {
+type SetupStatus = {
+  linkedInConnected: boolean;
+  googleConnected: boolean;
+};
+
+export function AppShell({ user, setup, children }: { user: ShellUser; setup: SetupStatus; children: React.ReactNode }) {
+  const serverLocked = !setup.linkedInConnected || !setup.googleConnected;
+
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e8fff6_0,#f6f7f2_32%,#eef7ff_70%,#fff6e8_100%)]">
       <header className="sticky top-0 z-20 border-b border-white/45 bg-white/36 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
@@ -35,12 +43,13 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
               </div>
             </div>
             <div className="border-t border-white/60 px-3 pb-3 pt-3">
-              <TopGlassNav role={user.role} />
+              <TopGlassNav role={user.role} locked={serverLocked} />
             </div>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1500px] px-4 py-6 pb-32 sm:px-6 lg:px-8">{children}</main>
+      <main className={`mx-auto max-w-[1500px] px-4 py-6 pb-32 transition sm:px-6 lg:px-8 ${serverLocked ? "pointer-events-none select-none opacity-35 grayscale" : ""}`}>{children}</main>
+      <SetupGate userName={user.full_name} linkedInConnected={setup.linkedInConnected} googleConnected={setup.googleConnected} />
       <FloatingAssistant />
     </div>
   );

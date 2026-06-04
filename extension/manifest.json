@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "CareerPilot Browser Companion",
+  "version": "0.1.0",
+  "description": "Connects CareerPilot to a user-approved browser session for job application assistance.",
+  "permissions": ["tabs", "storage", "scripting"],
+  "host_permissions": [
+    "https://resumebuild.store/*",
+    "https://www.resumebuild.store/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "https://www.linkedin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://resumebuild.store/*", "https://www.resumebuild.store/*", "http://localhost:3000/*", "http://127.0.0.1:3000/*"],
+      "js": ["site-bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.linkedin.com/*"],
+      "js": ["linkedin-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "externally_connectable": {
+    "matches": ["https://resumebuild.store/*", "https://www.resumebuild.store/*", "http://localhost:3000/*", "http://127.0.0.1:3000/*"]
+  },
+  "action": {
+    "default_title": "CareerPilot"
+  }
+}

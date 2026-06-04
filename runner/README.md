@@ -47,17 +47,18 @@ It does not bypass login, OTP, CAPTCHA, anti-bot checks, or security controls.
 
 The remote Render runner cannot reuse a user's signed-in Chrome/LinkedIn session. For LinkedIn Easy Apply, use the local Browser Companion instead.
 
-In CareerPilot:
+Product flow:
 
 1. Open Autopilot.
-2. Click **Create link** in the Browser Companion card.
-3. Copy the generated Mac command.
-4. In the project folder, paste the command into Terminal and leave it running.
+2. Click **Open** in the Browser Companion card.
+3. CareerPilot opens `careerpilot://start?...`.
+4. The installed CareerPilot Companion app receives that launch URL, opens the saved browser profile, and starts polling approved jobs.
+5. If the companion is not installed yet, CareerPilot shows an install/fallback panel.
 
-The command installs the runner dependencies, installs Playwright Chromium if needed, and starts:
+Developer fallback:
 
 ```txt
-pnpm --dir runner companion
+pnpm --dir runner install && pnpm --dir runner exec playwright install chromium && CAREERPILOT_APP_URL="https://resumebuild.store" CAREERPILOT_COMPANION_TOKEN="..." pnpm --dir runner companion
 ```
 
 The companion:

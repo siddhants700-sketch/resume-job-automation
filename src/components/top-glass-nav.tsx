@@ -30,7 +30,7 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function TopGlassNav({ role }: { role: string }) {
+export function TopGlassNav({ role, locked = false }: { role: string; locked?: boolean }) {
   const pathname = usePathname();
   const nav = role === "master_admin" ? [...userNav, ...adminNav] : userNav;
 
@@ -39,18 +39,26 @@ export function TopGlassNav({ role }: { role: string }) {
       {nav.map((item) => {
         const Icon = item.icon;
         const active = isActive(pathname, item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`focus-ring inline-flex h-10 shrink-0 items-center gap-2 px-3 text-xs font-semibold transition sm:text-sm ${
-              active
-                ? "glass-pill-active"
-                : "glass-pill text-slate-700 hover:border-[#2f7669]/30 hover:bg-white/82 hover:text-ink"
-            }`}
-          >
+        const className = `focus-ring inline-flex h-10 shrink-0 items-center gap-2 px-3 text-xs font-semibold transition sm:text-sm ${
+          locked
+            ? "glass-pill cursor-not-allowed text-slate-400 opacity-45"
+            : active
+              ? "glass-pill-active"
+              : "glass-pill text-slate-700 hover:border-[#2f7669]/30 hover:bg-white/82 hover:text-ink"
+        }`;
+        const content = (
+          <>
             <Icon aria-hidden="true" className="h-4 w-4" />
             {item.label}
+          </>
+        );
+        return locked ? (
+          <span key={item.href} aria-disabled="true" className={className}>
+            {content}
+          </span>
+        ) : (
+          <Link key={item.href} href={item.href} className={className}>
+            {content}
           </Link>
         );
       })}

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckSquare, Download, FileText, Play, Square, WandSparkles } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
 import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
+import { hasResumeRequirementDetails, ResumeRequirementsModal, type ResumeRequirementDetails } from "@/components/resume-requirements-modal";
 import { StatusBadge } from "@/components/status-badge";
 
 type SelectedJobItem = {
@@ -37,6 +38,8 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const [requirements, setRequirements] = useState<ResumeRequirementDetails | null>(null);
+  const [pendingGeneration, setPendingGeneration] = useState<{ jobIds: string[]; successText: string; continueBatch: boolean } | null>(null);
   const selectedJobs = useMemo(() => jobs.filter((job) => selected.includes(job.id)), [jobs, selected]);
   const selectedResumeJobs = selectedJobs.filter((job) => job.resumeId);
   const allSelected = selected.length === jobs.length && jobs.length > 0;
@@ -54,10 +57,10 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
     setSelected((current) => (current.includes(jobId) ? current.filter((id) => id !== jobId) : [...current, jobId]));
   }
 
-  async function generateResumes(targetJobs: SelectedJobItem[], successText = "Resume generation finished") {
+  async function generateResumes(targetJobs: SelectedJobItem[], successText = "Resume generation finished", options: { continueBatch?: boolean } = {}) {
     if (!targetJobs.length) {
       setMessage("Select at least one job first.");
-      return;
+      return false;
     }
     setWorking(true);
     setMessage(`Generating 0 of ${targetJobs.length}...`);
@@ -72,6 +75,17 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (response.status === 422 && hasResumeRequirementDetails(data.details)) {
+          setRequirements(data.details);
+          setPendingGeneration({
+            jobIds: targetJobs.slice(completed).map((item) => item.id),
+            successText,
+            continueBatch: Boolean(options.continueBatch)
+          });
+          setWorking(false);
+          setMessage("Add the missing resume details, then CareerPilot will continue generating.");
+          return false;
+        }
         failures.push(`${job.title}: ${data.error ?? "failed"}`);
       }
       completed += 1;
@@ -81,6 +95,22 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
     setMessage(failures.length ? `${successText}, but ${failures.length} failed. ${failures[0]}` : successText);
     router.refresh();
     return failures.length === 0;
+  }
+
+  async function continuePendingGeneration() {
+    const pending = pendingGeneration;
+    setRequirements(null);
+    setPendingGeneration(null);
+    setMessage("Details saved. Generating now...");
+    router.refresh();
+    if (!pending) return;
+
+    const pendingJobs = jobs.filter((job) => pending.jobIds.includes(job.id));
+    const generated = await generateResumes(pendingJobs, pending.successText, { continueBatch: pending.continueBatch });
+    if (generated && pending.continueBatch) {
+      setWorking(true);
+      await sendApprovedBatch();
+    }
   }
 
   async function pollRun(runId: string, total: number) {
@@ -123,27 +153,9 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
     }
   }
 
-  async function approveBatch() {
-    if (!selectedJobs.length) {
-      setMessage("Select at least one job first.");
-      return;
-    }
-    if (!window.confirm(`Approve CareerPilot to attempt ${selectedJobs.length} selected job${selectedJobs.length === 1 ? "" : "s"} in this batch?`)) return;
+  async function sendApprovedBatch() {
+    setMessage("Starting batch...");
     setWorking(true);
-    updateProgress(null);
-    setMessage("Preparing selected jobs...");
-
-    const missingResumeJobs = selectedJobs.filter((job) => !job.resumeId);
-    if (missingResumeJobs.length) {
-      const generated = await generateResumes(missingResumeJobs, "Missing resumes generated");
-      if (!generated) {
-        setWorking(false);
-        return;
-      }
-      setMessage("Starting batch...");
-      setWorking(true);
-    }
-
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -170,6 +182,29 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
       if (runId) void pollRun(runId, total);
     }
     router.refresh();
+  }
+
+  async function approveBatch() {
+    if (!selectedJobs.length) {
+      setMessage("Select at least one job first.");
+      return;
+    }
+    if (!window.confirm(`Approve CareerPilot to attempt ${selectedJobs.length} selected job${selectedJobs.length === 1 ? "" : "s"} in this batch?`)) return;
+    setWorking(true);
+    updateProgress(null);
+    setMessage("Preparing selected jobs...");
+
+    const missingResumeJobs = selectedJobs.filter((job) => !job.resumeId);
+    if (missingResumeJobs.length) {
+      const generated = await generateResumes(missingResumeJobs, "Missing resumes generated", { continueBatch: true });
+      if (!generated) {
+        setWorking(false);
+        return;
+      }
+      setWorking(true);
+    }
+
+    await sendApprovedBatch();
   }
 
   function downloadSelected() {
@@ -313,6 +348,17 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
           );
         })}
       </div>
+
+      {requirements ? (
+        <ResumeRequirementsModal
+          requirements={requirements}
+          onCancel={() => {
+            setRequirements(null);
+            setPendingGeneration(null);
+          }}
+          onSaved={continuePendingGeneration}
+        />
+      ) : null}
     </div>
   );
 }

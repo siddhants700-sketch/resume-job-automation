@@ -4,6 +4,7 @@ import { apiError, ok, requireRouteUser } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
 import { generateTailoredResume } from "@/lib/resume";
+import { getResumeRequirementDetails } from "@/lib/resume-requirements";
 import { logAudit } from "@/lib/audit";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -17,6 +18,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const profile = await getProfileBundle(existing.user_id);
   if (!profile) return apiError("User profile not found.", 404);
+
+  const requirementDetails = getResumeRequirementDetails(profile);
+  if (requirementDetails) return apiError(requirementDetails.message, 422, requirementDetails);
 
   const content = await generateTailoredResume(profile, existing.job_listing);
   const resume = await prisma.generatedResume.update({

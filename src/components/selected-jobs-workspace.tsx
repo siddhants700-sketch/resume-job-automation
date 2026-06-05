@@ -47,6 +47,7 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
   const allSelected = selected.length === jobs.length && jobs.length > 0;
   const visibleProgress = globalProgress;
   const batchRunning = isActiveBatchProgress(visibleProgress);
+  const autopilotHref = selected.length ? `/autopilot?jobIds=${encodeURIComponent(selected.join(","))}#approve-batch` : "/autopilot#approve-batch";
 
   function toggleAll() {
     setSelected(allSelected ? [] : jobs.map((job) => job.id));
@@ -148,8 +149,13 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
                 <Play aria-hidden="true" className="h-4 w-4" />
                 Batch running
               </button>
+            ) : !selected.length ? (
+              <button type="button" disabled className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold opacity-50">
+                <Play aria-hidden="true" className="h-4 w-4" />
+                Select jobs first
+              </button>
             ) : (
-              <Link href="/autopilot#approve-batch" className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105">
+              <Link href={autopilotHref} className="focus-ring glass-primary inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:brightness-105">
                 <Play aria-hidden="true" className="h-4 w-4" />
                 Approve in Autopilot
               </Link>

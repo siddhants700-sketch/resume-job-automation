@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Briefcase, ClipboardList, FileText, Gauge, LayoutDashboard, Moon, Search, Settings, Shield, Sparkles, UserRound } from "lucide-react";
 
 const userNav = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Job Dashboard", icon: LayoutDashboard },
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/jobs/search", label: "Search", icon: Search },
   { href: "/jobs/selected", label: "Selected", icon: ClipboardList },

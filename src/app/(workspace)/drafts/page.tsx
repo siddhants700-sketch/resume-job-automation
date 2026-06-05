@@ -47,7 +47,7 @@ export default async function DraftsPage() {
       {drafts.length ? (
         <div className="space-y-4">
           {drafts.map((draft) => (
-            <article key={draft.id} className="glass-panel p-5">
+            <article id={`draft-${draft.id}`} key={draft.id} className="glass-panel scroll-mt-40 p-5">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
                   <p className="font-semibold text-ink">{draft.job_listing.job_title}</p>

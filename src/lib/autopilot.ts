@@ -158,7 +158,7 @@ export async function getAutopilotPlan(userId: string) {
     const cautions = [
       ...portalCautions(method),
       ...(latestResume ? [] : ["Tailored resume is not generated yet. Generate it before starting the batch."]),
-      ...(fallbackAnswers.length ? [`Will fill best-guess non-sensitive fields and email the user what was used: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
+      ...(fallbackAnswers.length ? [`Will fill best-guess non-sensitive fields and keep the attempt details in the dashboard: ${fallbackAnswers.map((answer) => fieldLabel(answer.field)).join(", ")}.`] : [])
     ];
     const status = blockers.length ? "needs_setup" : cautions.length ? "attempt_with_pause_rules" : "ready_for_overnight";
 

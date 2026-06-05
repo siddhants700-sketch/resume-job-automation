@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MonitorPlay, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { isActiveBatchProgress, publishBatchProgress, type BatchProgress, useBatchProgressState } from "@/components/batch-progress-tracker";
@@ -23,7 +23,7 @@ async function startChromeCompanion(total?: number, runId?: string) {
   const token = typeof data.token === "string" ? data.token : "";
   if (!token) throw new Error("CareerPilot did not return a companion token.");
   postToCompanion("CAREERPILOT_CONNECT_COMPANION", { appUrl, token });
-  window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total, runId }), 400);
+  window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total, runId, limit: total }), 400);
 }
 
 const accountCards: {
@@ -376,6 +376,7 @@ export function AutopilotAuthorizeForm({
   connectedAccountCount: number;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [message, setMessage] = useState("");
   const [approved, setApproved] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
@@ -384,8 +385,12 @@ export function AutopilotAuthorizeForm({
   const batchRunning = isActiveBatchProgress(visibleProgress);
   const authorization =
     defaultAuthorization?.trim() ||
-    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
+    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, record issues in the dashboard, send email only for successful submissions, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
   const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
+  const selectedJobIds = (searchParams.get("jobIds") ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
 
   function updateProgress(nextProgress: BatchProgress | null) {
     setProgress(nextProgress);
@@ -453,7 +458,7 @@ export function AutopilotAuthorizeForm({
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ authorization, runnerMode: "local_companion" })
+      body: JSON.stringify({ authorization, runnerMode: "local_companion", jobIds: selectedJobIds.length ? selectedJobIds : undefined })
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Authorization failed");
@@ -509,6 +514,11 @@ export function AutopilotAuthorizeForm({
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/65 bg-white/52 p-4 text-sm text-slate-700 backdrop-blur-xl">
         <p><span className="font-semibold text-ink">{connectedAccountCount}</span> connected account{connectedAccountCount === 1 ? "" : "s"}.</p>
         <p><span className="font-semibold text-ink">{attemptableJobs}</span> job{attemptableJobs === 1 ? "" : "s"} ready or attemptable.</p>
+        {selectedJobIds.length ? (
+          <p className="rounded-2xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 font-semibold text-emerald-900">
+            This run is limited to {selectedJobIds.length} job{selectedJobIds.length === 1 ? "" : "s"} selected on the Selected Jobs page.
+          </p>
+        ) : null}
         {needsSetupJobs ? <p><span className="font-semibold text-ink">{needsSetupJobs}</span> job{needsSetupJobs === 1 ? "" : "s"} need profile details before CareerPilot can include them.</p> : null}
         <label className="flex items-start gap-2">
           <input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} className="mt-1 h-4 w-4 rounded border-line text-brand" />

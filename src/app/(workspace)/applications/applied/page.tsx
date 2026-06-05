@@ -1,14 +1,19 @@
 import Link from "next/link";
+import { type ApplicationStatus } from "@prisma/client";
 import { AtsMeter } from "@/components/ats-meter";
 import { EmptyState } from "@/components/empty-state";
 import { StatusBadge } from "@/components/status-badge";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
 
-export default async function AppliedJobsPage() {
+const allowedStatuses = new Set(["submitted", "failed", "needs_user_info", "ready_for_review", "draft"]);
+
+export default async function AppliedJobsPage({ searchParams }: { searchParams?: Promise<{ status?: string }> }) {
   const user = await requirePageUser();
+  const query = await searchParams;
+  const status = query?.status && allowedStatuses.has(query.status) ? (query.status as ApplicationStatus) : null;
   const applications = await prisma.application.findMany({
-    where: { user_id: user.id },
+    where: { user_id: user.id, ...(status ? { application_status: status } : {}) },
     orderBy: { updated_at: "desc" },
     include: { job_listing: true, generated_resume: true }
   });
@@ -17,7 +22,14 @@ export default async function AppliedJobsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-ink">Applied Jobs</h1>
-        <p className="mt-1 text-sm text-slate-600">Track application records, receipt numbers, and the resume used for each submission.</p>
+        <p className="mt-1 text-sm text-slate-600">
+          {status ? `Showing ${status.replace(/_/g, " ")} records.` : "Track application records, receipt numbers, and the resume used for each submission."}
+        </p>
+        {status ? (
+          <Link href="/applications/applied" className="mt-2 inline-flex text-sm font-semibold text-brand">
+            Clear filter
+          </Link>
+        ) : null}
       </div>
       {applications.length ? (
         <div className="overflow-x-auto rounded-lg border border-line bg-white shadow-sm">

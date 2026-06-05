@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
-import { sendApplicationReceiptEmail, sendApplicationStatusEmail } from "@/lib/application-receipt-email";
+import { sendApplicationReceiptEmail } from "@/lib/application-receipt-email";
 import { friendlyRunnerMessage } from "@/lib/application-status";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
@@ -94,24 +94,6 @@ function handoffFromEvidence(evidence: unknown) {
     reason: typeof handoff.reason === "string" ? handoff.reason : "The portal needs a sign-in step before CareerPilot can continue.",
     actionLabel: typeof handoff.actionLabel === "string" ? handoff.actionLabel : "Yes, open sign-in"
   };
-}
-
-async function sendRunnerStatusEmail(application: RunnerApplication, status: "failed" | "needs_user_info", message: string) {
-  try {
-    return await sendApplicationStatusEmail({
-      to: application.user.email,
-      userName: application.user.full_name,
-      method: application.application_method,
-      status,
-      message,
-      job: application.job_listing
-    });
-  } catch (emailError) {
-    return {
-      status: "skipped" as const,
-      reason: emailError instanceof Error ? emailError.message : "Status email failed."
-    };
-  }
 }
 
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
@@ -222,8 +204,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.status === "needs_user_info") {
+      const emailDelivery = { status: "dashboard_only" as const };
       await upsertRunnerDraft(application, body);
-      const emailDelivery = await sendRunnerStatusEmail(application, "needs_user_info", message);
       const updated = await prisma.application.update({
         where: { id: application.id },
         data: {
@@ -243,7 +225,7 @@ export async function POST(request: NextRequest) {
       return ok({ application: updated, emailDelivery });
     }
 
-    const emailDelivery = await sendRunnerStatusEmail(application, "failed", message);
+    const emailDelivery = { status: "dashboard_only" as const };
     const updated = await prisma.application.update({
       where: { id: application.id },
       data: {

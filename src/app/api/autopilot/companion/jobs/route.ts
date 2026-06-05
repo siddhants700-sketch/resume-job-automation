@@ -28,12 +28,14 @@ export async function GET(request: NextRequest) {
   });
   if (!user?.is_active) return apiError("Companion user is inactive.", 401);
 
-  const limit = Math.min(10, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 5)));
-  const runId = request.nextUrl.searchParams.get("runId") || `local-${randomUUID()}`;
+  const limit = Math.min(50, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 5)));
+  const requestedRunId = request.nextUrl.searchParams.get("runId")?.trim() ?? "";
+  const runId = requestedRunId || `local-${randomUUID()}`;
   const applications = await prisma.application.findMany({
     where: {
       user_id: user.id,
       application_status: "ready_for_review",
+      notes: requestedRunId ? { contains: `Local companion run: ${requestedRunId}` } : { contains: "Local companion run:" },
       job_listing: {
         status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] }
       }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MonitorPlay, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { publishBatchProgress, type BatchProgress } from "@/components/batch-progress-tracker";
+import { isActiveBatchProgress, publishBatchProgress, type BatchProgress, useBatchProgressState } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
 const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
@@ -379,10 +379,13 @@ export function AutopilotAuthorizeForm({
   const [message, setMessage] = useState("");
   const [approved, setApproved] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const globalProgress = useBatchProgressState();
+  const visibleProgress = progress ?? globalProgress;
+  const batchRunning = isActiveBatchProgress(visibleProgress);
   const authorization =
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, email me what it used, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
-  const disabledReason = attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
+  const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
 
   function updateProgress(nextProgress: BatchProgress | null) {
     setProgress(nextProgress);
@@ -431,7 +434,21 @@ export function AutopilotAuthorizeForm({
 
   async function authorize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (batchRunning) {
+      setMessage("A batch is already running. Wait for it to finish before starting another one.");
+      return;
+    }
     updateProgress(null);
+    publishBatchProgress({
+      total: attemptableJobs,
+      completed: 0,
+      submitted: 0,
+      needsInfo: 0,
+      failed: 0,
+      percent: 2,
+      status: "starting",
+      message: "CareerPilot is preparing the approved batch."
+    });
     setMessage("Starting batch...");
     const response = await fetch("/api/autopilot/authorize", {
       method: "POST",
@@ -440,6 +457,10 @@ export function AutopilotAuthorizeForm({
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? data.message : data.error ?? "Authorization failed");
+    if (!response.ok) {
+      publishBatchProgress(null);
+      return;
+    }
     if (response.ok) {
       const total = Number(data.attemptableJobs ?? attemptableJobs);
       const runId = typeof data.runner?.runId === "string" ? data.runner.runId : undefined;
@@ -461,6 +482,17 @@ export function AutopilotAuthorizeForm({
         setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
         void startChromeCompanion(total, runId).catch((error) => {
           setMessage(error instanceof Error ? error.message : "Install or reload the CareerPilot Chrome extension, then start the companion from Step 1.");
+          publishBatchProgress({
+            total,
+            completed: 0,
+            submitted: 0,
+            needsInfo: 0,
+            failed: 0,
+            percent: 0,
+            status: "check_failed",
+            message: "CareerPilot could not start the Chrome companion.",
+            runId
+          });
         });
       }
     }
@@ -468,7 +500,7 @@ export function AutopilotAuthorizeForm({
   }
 
   return (
-    <form onSubmit={authorize} className="glass-panel p-5">
+    <form id="approve-batch" onSubmit={authorize} className="glass-panel scroll-mt-40 p-5">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 3</p>
       <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -484,23 +516,25 @@ export function AutopilotAuthorizeForm({
         </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!approved || attemptableJobs === 0} title={disabledReason} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">Approve & Start</button>
+        <button disabled={batchRunning || !approved || attemptableJobs === 0} title={disabledReason} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">
+          {batchRunning ? "Batch running" : "Approve & Start"}
+        </button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
       {disabledReason ? <p className="mt-2 text-sm text-slate-500">{disabledReason}</p> : null}
-      {progress ? (
+      {visibleProgress ? (
         <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <p className="font-semibold text-ink">{progress.percent}% complete</p>
+            <p className="font-semibold text-ink">{visibleProgress.percent}% complete</p>
             <p className="text-slate-600">
-              {progress.completed}/{progress.total} checked · {progress.submitted} submitted · {progress.needsInfo} need info · {progress.failed} failed
+              {visibleProgress.completed}/{visibleProgress.total} checked · {visibleProgress.submitted} applied · {visibleProgress.needsInfo} need input · {visibleProgress.failed} unable
             </p>
           </div>
           <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/80">
-            <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
           </div>
-          <p className="mt-2 text-sm text-slate-600">{progress.message}</p>
-          {progress.runId ? <p className="mt-1 text-xs text-slate-500">Run ID: {progress.runId}</p> : null}
+          <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
+          {visibleProgress.runId ? <p className="mt-1 text-xs text-slate-500">Run ID: {visibleProgress.runId}</p> : null}
         </div>
       ) : null}
     </form>

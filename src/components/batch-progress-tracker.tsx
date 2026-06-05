@@ -37,7 +37,7 @@ function normalizeProgress(progress: BatchProgress): BatchProgress {
   };
 }
 
-function readStoredProgress() {
+export function readStoredBatchProgress() {
   if (!isBrowser()) return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -45,6 +45,32 @@ function readStoredProgress() {
   } catch {
     return null;
   }
+}
+
+export function isActiveBatchProgress(progress: BatchProgress | null) {
+  return Boolean(progress && !terminalStatuses.has(progress.status));
+}
+
+export function useBatchProgressState() {
+  const [progress, setProgress] = useState<BatchProgress | null>(null);
+
+  useEffect(() => {
+    setProgress(readStoredBatchProgress());
+    function handleEvent(event: Event) {
+      setProgress((event as CustomEvent<BatchProgress | null>).detail ?? null);
+    }
+    function handleStorage(event: StorageEvent) {
+      if (event.key === STORAGE_KEY) setProgress(readStoredBatchProgress());
+    }
+    window.addEventListener(EVENT_NAME, handleEvent);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(EVENT_NAME, handleEvent);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
+
+  return progress;
 }
 
 export function publishBatchProgress(progress: BatchProgress | null) {
@@ -86,7 +112,7 @@ export function BatchProgressTracker() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
 
   useEffect(() => {
-    setProgress(readStoredProgress());
+    setProgress(readStoredBatchProgress());
     function handleEvent(event: Event) {
       setProgress((event as CustomEvent<BatchProgress | null>).detail ?? null);
     }
@@ -98,7 +124,7 @@ export function BatchProgressTracker() {
       if (progress && typeof progress === "object") publishBatchProgress(progress as BatchProgress);
     }
     function handleStorage(event: StorageEvent) {
-      if (event.key === STORAGE_KEY) setProgress(readStoredProgress());
+      if (event.key === STORAGE_KEY) setProgress(readStoredBatchProgress());
     }
     window.addEventListener(EVENT_NAME, handleEvent);
     window.addEventListener("message", handleCompanionMessage);
@@ -160,7 +186,7 @@ export function BatchProgressTracker() {
         <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
       </div>
       <p className="mt-3 text-slate-600">
-        {progress.completed}/{progress.total} checked · {progress.submitted} submitted · {progress.needsInfo} need info · {progress.failed} failed
+        {progress.completed}/{progress.total} checked · {progress.submitted} applied · {progress.needsInfo} need input · {progress.failed} unable
       </p>
       <p className="mt-1 text-slate-600">{progress.message}</p>
       {progress.runId ? <p className="mt-2 truncate text-xs text-slate-500">Run ID: {progress.runId}</p> : null}

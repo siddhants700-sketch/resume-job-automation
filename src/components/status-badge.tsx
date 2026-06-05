@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import { friendlyStatusLabel } from "@/lib/application-status";
 
 const colors: Record<string, string> = {
   found: "bg-slate-100 text-slate-700 border-slate-200",
@@ -19,9 +20,9 @@ const colors: Record<string, string> = {
 };
 
 export function StatusBadge({ value }: { value?: string | null }) {
-  const label = (value ?? "unknown").replace(/_/g, " ");
+  const label = friendlyStatusLabel(value);
   return (
-    <span className={clsx("inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold capitalize leading-4", colors[value ?? ""] ?? colors.found)}>
+    <span className={clsx("inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold leading-4", colors[value ?? ""] ?? colors.found)}>
       {label}
     </span>
   );

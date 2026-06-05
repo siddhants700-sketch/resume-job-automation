@@ -3,6 +3,7 @@ import { DraftAnswerForm } from "@/components/draft-answer-form";
 import { EmptyState } from "@/components/empty-state";
 import { PortalLoginHandoff } from "@/components/portal-login-handoff";
 import { StatusBadge } from "@/components/status-badge";
+import { friendlyFieldLabel } from "@/lib/application-status";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -55,7 +56,7 @@ export default async function DraftsPage() {
                     <StatusBadge value={draft.status} />
                     <StatusBadge value={draft.job_listing.application_method} />
                   </div>
-                  <p className="mt-3 text-sm text-slate-600">Missing: {draft.missing_fields.join(", ") || "None"}</p>
+                  <p className="mt-3 text-sm text-slate-600">Needs: {draft.missing_fields.map(friendlyFieldLabel).join(", ") || "None"}</p>
                 </div>
                 <Link href={`/jobs/${draft.job_listing_id}`} className="text-sm font-semibold text-brand">
                   View job

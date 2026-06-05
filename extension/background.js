@@ -18,8 +18,9 @@ async function setState(patch) {
   return state;
 }
 
-async function focusOrCreate(url) {
+async function focusOrCreate(url, options = {}) {
   const target = url || LINKEDIN_HOME;
+  if (options.reuse === false) return chrome.tabs.create({ url: target, active: true });
   const existing = await chrome.tabs.query({ url: ["https://www.linkedin.com/*"] });
   if (existing.length && existing[0].id) {
     await chrome.tabs.update(existing[0].id, { active: true, url: target });
@@ -179,6 +180,7 @@ async function runGenericPortalApply(job) {
   const portal = window.location.hostname.replace(/^www\./, "");
   const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|authenticator|single sign-on|sso/i.test(pageText());
   const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
+  const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
   const hasValidationError = () => /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i.test(pageText());
   const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
 
@@ -323,6 +325,13 @@ async function runGenericPortalApply(job) {
     }
 
     for (let step = 0; step < 9; step += 1) {
+      if (hasClosedApplicationSignal()) {
+        return {
+          status: "failed",
+          message: "This employer is no longer accepting applications for this job.",
+          evidence: { portal, reachedUrl: window.location.href, reason: "applications_closed", textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension" }
+        };
+      }
       if (hasSubmittedSignal()) {
         return {
           status: "submitted",
@@ -470,7 +479,7 @@ async function applyJob(job) {
     return applyExternalPortal(tab, job, job.url);
   }
 
-  const tab = await focusOrCreate(job.url);
+  const tab = await focusOrCreate(job.url, { reuse: false });
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
   await waitForTab(tab.id);
   const externalTabPromise = waitForExternalApplicationTab(tab.id);

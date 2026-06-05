@@ -8,6 +8,7 @@ const validationPattern = /required|can't be blank|cannot be blank|must be fille
 const blockerPattern = /captcha|security check|verify|verification code|two[- ]?factor|one[- ]?time|authenticator|sso|single sign-on/i;
 const loginPattern = /sign in|log in|login|password/i;
 const sensitivePattern = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
+const closedApplicationPattern = /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i;
 
 function clean(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
@@ -54,6 +55,20 @@ async function blockingReason(page, text) {
     return "The portal requires a logged-in account or password step before CareerPilot can continue.";
   }
   return "";
+}
+
+function closedApplicationResult(page, portal, text) {
+  if (!closedApplicationPattern.test(text || "")) return null;
+  return {
+    status: "failed",
+    message: "This employer is no longer accepting applications for this job.",
+    evidence: {
+      portal,
+      reachedUrl: page.url(),
+      reason: "applications_closed",
+      textSnippet: clean(text).slice(0, 900)
+    }
+  };
 }
 
 async function waitForUserHandoff(page, job, portal, reason) {
@@ -430,6 +445,8 @@ async function runStructuredFormAdapter(page, job, portal) {
   const resumePath = await writeResumeTempFile(job);
   try {
     const beforeText = await bodyText(page);
+    const closedBefore = closedApplicationResult(page, portal, beforeText);
+    if (closedBefore) return closedBefore;
     const beforeBlocker = await blockingReason(page, beforeText);
     if (beforeBlocker) {
       const result = await blockerResult(page, job, portal, beforeBlocker, beforeText);
@@ -438,6 +455,8 @@ async function runStructuredFormAdapter(page, job, portal) {
 
     await clickApplyEntry(page);
     const textAfterEntry = await bodyText(page);
+    const closedAfterEntry = closedApplicationResult(page, portal, textAfterEntry);
+    if (closedAfterEntry) return closedAfterEntry;
     const entryBlocker = await blockingReason(page, textAfterEntry);
     if (entryBlocker) {
       const result = await blockerResult(page, job, portal, entryBlocker, textAfterEntry);
@@ -570,6 +589,8 @@ async function runLinkedInAdapter(page, job) {
 
   try {
     const initialText = await bodyText(page);
+    const closedInitial = closedApplicationResult(page, "linkedin", initialText);
+    if (closedInitial) return closedInitial;
     const initialBlocker = await blockingReason(page, initialText);
     if (initialBlocker) {
       const result = await blockerResult(
@@ -619,6 +640,8 @@ async function runLinkedInAdapter(page, job) {
 
     for (let step = 0; step < 9; step += 1) {
       const stepText = await bodyText(page);
+      const closedStep = closedApplicationResult(page, "linkedin", stepText);
+      if (closedStep) return closedStep;
       const stepBlocker = await blockingReason(page, stepText);
       if (stepBlocker) {
         const result = await blockerResult(page, job, "linkedin", stepBlocker, stepText, stepBlocker, { filledFields: allFilledFields, resumeUpload });
@@ -736,6 +759,8 @@ async function runWorkdayAdapter(page, job) {
 
     for (let step = 0; step < 14; step += 1) {
       const text = await bodyText(page);
+      const closed = closedApplicationResult(page, "workday", text);
+      if (closed) return closed;
       if (/already applied|application submitted|application received/i.test(text)) {
         return {
           status: "submitted",

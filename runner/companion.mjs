@@ -60,6 +60,7 @@ async function postCallback(callbackUrl, payload) {
 async function processJob(context, batch, job, index) {
   const page = await context.newPage();
   const portal = detectPortal(job);
+  let keepPageOpen = false;
   const companionJob = {
     ...job,
     interactiveHandoff: true,
@@ -82,6 +83,7 @@ async function processJob(context, batch, job, index) {
     await page.waitForTimeout(1500);
     const title = await page.title().catch(() => "");
     const result = await runPortalAdapter(page, companionJob, portal);
+    keepPageOpen = result.status !== "submitted";
     await postCallback(batch.callbackUrl, {
       runId: batch.runId,
       applicationId: job.applicationId,
@@ -99,7 +101,9 @@ async function processJob(context, batch, job, index) {
       filledAnswers: [...(job.fallbackAnswers || []), ...(Array.isArray(result.evidence?.filledFields) ? result.evidence.filledFields : [])]
     });
     console.log(`CareerPilot result: ${result.status} - ${result.message}`);
+    if (keepPageOpen) console.log("CareerPilot left this tab open so the user can review the job site.");
   } catch (error) {
+    keepPageOpen = true;
     const message = error instanceof Error ? error.message : "Companion failed on this job.";
     await postCallback(batch.callbackUrl, {
       runId: batch.runId,
@@ -111,7 +115,7 @@ async function processJob(context, batch, job, index) {
     }).catch(() => null);
     console.error(`CareerPilot failed this job: ${message}`);
   } finally {
-    await page.close().catch(() => null);
+    if (!keepPageOpen) await page.close().catch(() => null);
   }
 }
 
@@ -158,4 +162,3 @@ main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 });
-

@@ -20,7 +20,6 @@ export default async function SelectedJobsPage() {
       </div>
       {jobs.length ? (
         <SelectedJobsWorkspace
-          authorizationText={`I approve CareerPilot to attempt the selected application batch using my saved resume, profile, connected accounts when available, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, use * where no better non-sensitive answer exists, and pause for login, OTP, CAPTCHA, legal attestations, sponsorship/work-authorization questions, or sensitive missing information.`}
           jobs={jobs.map((job) => ({
             id: job.id,
             title: job.job_title,

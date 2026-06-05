@@ -4,6 +4,7 @@ import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { sendApplicationReceiptEmail, sendApplicationStatusEmail } from "@/lib/application-receipt-email";
+import { friendlyRunnerMessage } from "@/lib/application-status";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -115,7 +116,8 @@ async function sendRunnerStatusEmail(application: RunnerApplication, status: "fa
 
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
   const handoff = handoffFromEvidence(body.evidence);
-  const missingField = handoff ? "login_handoff" : "runner_exception";
+  const missingField = handoff ? "login_handoff" : "application_review";
+  const message = friendlyRunnerMessage(body.message);
   const draftData = {
     missing_fields: [missingField],
     required_questions: [
@@ -123,11 +125,11 @@ async function upsertRunnerDraft(application: { user_id: string; job_listing_id:
         field: missingField,
         prompt: handoff
           ? "CareerPilot needs your permission to open the job portal sign-in handoff."
-          : body.message || "CareerPilot needs your input before it can continue this application.",
+          : message || "CareerPilot needs your review before it can continue this application.",
         evidence: body.evidence ?? null
       }
     ] as Prisma.InputJsonValue,
-    reason: handoff ? "Portal sign-in handoff needed." : body.message || "Runner needs user input.",
+    reason: handoff ? "Portal sign-in handoff needed." : message || "Application needs review.",
     status: "pending_user_input" as const
   };
   const existingDraft = await prisma.applicationDraft.findFirst({
@@ -172,8 +174,8 @@ export async function POST(request: NextRequest) {
       return apiError("Companion token cannot update another user's application.", 403);
     }
 
-	    const message = body.message || `Runner reported ${body.status}.`;
-	    const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;
+    const message = friendlyRunnerMessage(body.message || `Runner reported ${body.status}.`);
+    const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;
     const snapshot = jsonSnapshot(body);
 
     if (body.status === "submitted") {
@@ -186,7 +188,7 @@ export async function POST(request: NextRequest) {
           submitted_at: submittedAt,
           confirmation_number: confirmationNumber,
           confirmation_snapshot: snapshot,
-	          notes: appendNote(application.notes, noteMessage)
+          notes: appendNote(application.notes, noteMessage)
         }
       });
       await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "applied" } });
@@ -227,7 +229,7 @@ export async function POST(request: NextRequest) {
         data: {
           application_status: "needs_user_info",
           confirmation_snapshot: snapshot,
-	          notes: appendNote(application.notes, noteMessage)
+          notes: appendNote(application.notes, noteMessage)
         }
       });
       await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "draft" } });
@@ -247,7 +249,7 @@ export async function POST(request: NextRequest) {
       data: {
         application_status: "failed",
         confirmation_snapshot: snapshot,
-	        notes: appendNote(application.notes, noteMessage)
+        notes: appendNote(application.notes, noteMessage)
       }
     });
     await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "failed" } });

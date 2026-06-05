@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { friendlyFieldLabel } from "@/lib/application-status";
 
 export function DraftAnswerForm({ draftId, missingFields }: { draftId: string; missingFields: string[] }) {
   const router = useRouter();
@@ -34,8 +35,8 @@ export function DraftAnswerForm({ draftId, missingFields }: { draftId: string; m
     <form onSubmit={submit} className="mt-4 space-y-3">
       {missingFields.map((field) => (
         <label key={field} className="block">
-          <span className="text-sm font-semibold capitalize text-slate-700">{field.replace(/_/g, " ")}</span>
-          <input name={field} className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
+          <span className="text-sm font-semibold text-slate-700">{friendlyFieldLabel(field)}</span>
+          <input name={field} placeholder={field === "application_review" || field === "runner_exception" ? "Type retry, skip, or add anything CareerPilot should know." : ""} className="focus-ring mt-1 w-full rounded-md border border-line px-3 py-2" />
         </label>
       ))}
       <label className="flex items-center gap-2 text-sm text-slate-700">

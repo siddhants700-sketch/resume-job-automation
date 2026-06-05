@@ -165,6 +165,11 @@ function hasSubmittedSignal() {
   return /application submitted|your application was sent|application sent|applied successfully|you've applied/i.test(text);
 }
 
+function hasClosedApplicationSignal() {
+  const text = clean(document.body?.innerText || "");
+  return /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(text);
+}
+
 async function applyLinkedInJob(job) {
   if (!linkedinStatus().signedIn) {
     return {
@@ -175,6 +180,13 @@ async function applyLinkedInJob(job) {
   }
 
   await delay(1200);
+  if (hasClosedApplicationSignal()) {
+    return {
+      status: "failed",
+      message: "This employer is no longer accepting applications for this job.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
+    };
+  }
   const easyApply = findButton(/easy apply/i);
   if (!easyApply) {
     const externalApply = await openExternalApply(job);
@@ -207,6 +219,13 @@ async function applyLinkedInJob(job) {
         status: "needs_user_info",
         message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", filledFields }
+      };
+    }
+    if (hasClosedApplicationSignal()) {
+      return {
+        status: "failed",
+        message: "This employer is no longer accepting applications for this job.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed", filledFields, attachedResume }
       };
     }
 

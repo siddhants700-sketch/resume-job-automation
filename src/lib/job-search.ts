@@ -38,7 +38,41 @@ type UnknownRecord = Record<string, unknown>;
 const requestTimeoutMs = 12000;
 const minimumDiscoveryCount = 20;
 const weakLocationTerms = new Set(["united", "states", "usa", "remote", "worldwide", "global"]);
-const genericEmployerNames = new Set(["linkedin", "google", "google jobs", "company site", "jobs", "careers", "workday", "greenhouse", "lever"]);
+const genericEmployerNames = new Set([
+  "linkedin",
+  "linkedin jobs api",
+  "google",
+  "google jobs",
+  "company site",
+  "jobs",
+  "careers",
+  "workday",
+  "greenhouse",
+  "lever"
+]);
+const canonicalLocationByKey: Record<string, string> = {
+  sg: "Singapore",
+  singapore: "Singapore",
+  singaporesingapore: "Singapore",
+  singaporecity: "Singapore",
+  newyork: "New York, NY",
+  newyorkny: "New York, NY",
+  newyorkcity: "New York, NY",
+  nyc: "New York, NY",
+  sanfrancisco: "San Francisco, CA",
+  sanfranciscoca: "San Francisco, CA",
+  sanfran: "San Francisco, CA",
+  sf: "San Francisco, CA",
+  bayarea: "San Francisco, CA",
+  washingtondc: "Washington, DC",
+  londonuk: "London, UK",
+  dublinireland: "Dublin, Ireland",
+  torontocanada: "Toronto, Canada",
+  remoteus: "Remote, US"
+};
+const linkedinGeoIdByLocationKey: Record<string, string> = {
+  singapore: "103804675"
+};
 
 function directCrawlersEnabled() {
   return process.env.JOB_DIRECT_CRAWLERS_ENABLED !== "false";
@@ -86,6 +120,35 @@ function stringList(value: unknown): string[] {
 
 function compact(values: Array<string | null | undefined>) {
   return values.map((value) => value?.trim()).filter((value): value is string => Boolean(value));
+}
+
+function locationKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function normalizeRequestedLocation(location?: string | null) {
+  const trimmed = location?.trim().replace(/\s+/g, " ");
+  if (!trimmed) return null;
+  return canonicalLocationByKey[locationKey(trimmed)] ?? trimmed;
+}
+
+function normalizeSearchInput(input: JobSearchInput): JobSearchInput {
+  return {
+    ...input,
+    location: normalizeRequestedLocation(input.location)
+  };
+}
+
+function linkedinGeoId(location?: string | null) {
+  const normalized = normalizeRequestedLocation(location);
+  if (!normalized) return "";
+  return linkedinGeoIdByLocationKey[locationKey(normalized)] ?? "";
+}
+
+function linkedinSearchLocation(location?: string | null) {
+  const normalized = normalizeRequestedLocation(location);
+  if (!normalized) return "";
+  return locationKey(normalized) === "singapore" ? "Singapore, Singapore" : normalized;
 }
 
 function normalizeDate(value: unknown) {
@@ -203,16 +266,21 @@ function filterAndRankJobs(jobs: SearchJobCandidate[], input: JobSearchInput) {
 }
 
 function supplementaryRankedJobs(jobs: SearchJobCandidate[], input: JobSearchInput, excluded: SearchJobCandidate[]) {
-  const excludedKeys = new Set(excluded.map((job) => `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`));
+  const excludedUrlKeys = new Set(excluded.map(normalizedJobUrlKey).filter(Boolean));
+  const excludedListingKeys = new Set(excluded.map(jobListingKey));
   return jobs
     .map((job) => ({
       job,
-      key: `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`,
+      urlKey: normalizedJobUrlKey(job),
+      listingKey: jobListingKey(job),
       score: relevanceScore(job, input),
       coverage: titleCoverage(job, input),
       locationOk: locationMatches(job, input)
     }))
-    .filter(({ key, score, coverage, locationOk }) => !excludedKeys.has(key) && locationOk && score >= 8 && coverage >= 0.18)
+    .filter(({ urlKey, listingKey, score, coverage, locationOk }) => {
+      const alreadyIncluded = (urlKey && excludedUrlKeys.has(urlKey)) || excludedListingKeys.has(listingKey);
+      return !alreadyIncluded && locationOk && score >= 8 && coverage >= 0.18;
+    })
     .sort((a, b) => b.score - a.score)
     .map(({ job }) => job);
 }
@@ -244,7 +312,7 @@ function roleVariants(title: string, keywords: string[]) {
 }
 
 function locationVariants(location?: string | null, remoteType?: string | null) {
-  const value = location?.trim();
+  const value = normalizeRequestedLocation(location);
   const pieces = value?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
   const variants = [
     value,
@@ -603,7 +671,10 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
   const target = discoveryTargetCount(input);
   const baseUrl = new URL("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search");
   baseUrl.searchParams.set("keywords", input.target_job_title);
-  if (input.location) baseUrl.searchParams.set("location", input.location);
+  const linkedInLocation = linkedinSearchLocation(input.location);
+  if (linkedInLocation) baseUrl.searchParams.set("location", linkedInLocation);
+  const geoId = linkedinGeoId(input.location);
+  if (geoId) baseUrl.searchParams.set("geoId", geoId);
   const remoteCode = linkedinCode(input.remote_type, { remote: "2", hybrid: "3", onsite: "1", "on site": "1", "on-site": "1" });
   const experienceCode = linkedinCode(input.experience_level, { internship: "1", "entry level": "2", associate: "3", senior: "4", director: "5", executive: "6" });
   if (remoteCode) baseUrl.searchParams.set("f_WT", remoteCode);
@@ -770,28 +841,52 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
   });
 }
 
+function relevantJobCount(jobs: SearchJobCandidate[], input: JobSearchInput) {
+  return filterAndRankJobs(dedupeJobs(jobs).filter(hasRealEmployer), input).length;
+}
+
 async function progressiveProviderJobs(input: JobSearchInput) {
   const target = discoveryTargetCount(input);
   let jobs = dedupeJobs(await providerJobs(withSearchInput(input, {})));
-  if (jobs.length >= target) return jobs;
+  if (relevantJobCount(jobs, input) >= target) return jobs;
 
   for (const variant of expandedSearchInputs(input)) {
     const expanded = await providerJobs(variant);
     jobs = dedupeJobs([...jobs, ...expanded]);
-    if (jobs.length >= target) break;
+    if (relevantJobCount(jobs, input) >= target) break;
   }
 
   return jobs;
 }
 
 function dedupeJobs(jobs: SearchJobCandidate[]) {
-  const seen = new Set<string>();
+  const seenUrls = new Set<string>();
+  const seenListings = new Set<string>();
   return jobs.filter((job) => {
-    const key = `${job.job_url.toLowerCase()}|${job.company_name.toLowerCase()}|${job.job_title.toLowerCase()}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+    const urlKey = normalizedJobUrlKey(job);
+    const listingKey = jobListingKey(job);
+    if ((urlKey && seenUrls.has(urlKey)) || seenListings.has(listingKey)) return false;
+    if (urlKey) seenUrls.add(urlKey);
+    seenListings.add(listingKey);
     return true;
   });
+}
+
+function normalizedJobUrlKey(job: SearchJobCandidate) {
+  try {
+    const url = new URL(job.job_url);
+    return `${url.hostname.replace(/^www\./, "").toLowerCase()}${url.pathname.replace(/\/$/, "").toLowerCase()}`;
+  } catch {
+    return job.job_url.toLowerCase().split(/[?#]/)[0] ?? "";
+  }
+}
+
+function jobListingKey(job: SearchJobCandidate) {
+  return [job.company_name, job.job_title, job.location ?? ""]
+    .join("|")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function hasRealEmployer(job: SearchJobCandidate) {
@@ -809,7 +904,7 @@ function hasRealEmployer(job: SearchJobCandidate) {
 
 function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
   const baseTitle = input.target_job_title;
-  const location = input.location || "Remote, US";
+  const location = normalizeRequestedLocation(input.location) || "Remote";
   const keywords = input.keywords.length ? input.keywords : ["TypeScript", "React", "Node.js", "PostgreSQL"];
 
   return [
@@ -847,7 +942,7 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
       source: "Sample Workday portal",
       company_name: "Northwind Financial",
       job_title: `${baseTitle}, Internal Tools`,
-      location: input.location || "Chicago, IL",
+      location,
       job_url: "https://example.wd1.myworkdayjobs.com/en-US/northwind/job/987",
       description: `Design internal tools and automation for financial operations. Requires ${keywords.slice(0, 4).join(", ")}, SQL, stakeholder management, and 4+ years of experience.`,
       requirements: [keywords[0] ?? "TypeScript", "SQL", "Stakeholder management", "Internal tools"],
@@ -862,16 +957,17 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 }
 
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
-  const target = discoveryTargetCount(input);
-  const discoveredJobs = await progressiveProviderJobs(input);
+  const searchInput = normalizeSearchInput(input);
+  const target = discoveryTargetCount(searchInput);
+  const discoveredJobs = await progressiveProviderJobs(searchInput);
   const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs).filter(hasRealEmployer);
-  const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, input);
-  const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, input, rankedJobs) : [];
-  const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(input);
+  const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, searchInput);
+  const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, searchInput, rankedJobs) : [];
+  const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(searchInput);
 
   return rawJobs
     .filter((job) =>
-      input.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
+      searchInput.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
     .slice(0, target)
     .map((job) => ({

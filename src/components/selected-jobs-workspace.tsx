@@ -371,8 +371,8 @@ export function SelectedJobsWorkspace({ jobs, authorizationText }: { jobs: Selec
         />
       ) : null}
       {approvalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-3xl border border-white/70 bg-white/92 p-5 shadow-2xl shadow-emerald-950/20 backdrop-blur-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#07100e]/55 px-4 backdrop-blur-md">
+          <div className="glass-panel w-full max-w-xl p-5 text-ink">
             <div className="flex items-start justify-between gap-3">
               <div className="flex gap-3">
                 <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13231f] text-white">

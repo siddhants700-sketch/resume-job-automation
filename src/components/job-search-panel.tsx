@@ -39,6 +39,8 @@ const roleSuggestions = [
 ];
 
 const locationSuggestions = [
+  "Singapore",
+  "Singapore, Singapore",
   "New York, NY",
   "Chicago, IL",
   "San Francisco, CA",
@@ -52,11 +54,22 @@ const locationSuggestions = [
   "Dublin, Ireland",
   "London, UK",
   "Toronto, Canada",
+  "Sydney, Australia",
+  "Melbourne, Australia",
+  "Hong Kong",
+  "Tokyo, Japan",
+  "Dubai, UAE",
+  "Mumbai, India",
+  "Bengaluru, India",
   "Remote, US",
   "Remote"
 ];
 
 const locationAliases: Record<string, string> = {
+  sg: "Singapore",
+  singapore: "Singapore",
+  singaporesingapore: "Singapore",
+  singaporecity: "Singapore",
   newyork: "New York, NY",
   nyc: "New York, NY",
   newyorkcity: "New York, NY",
@@ -74,6 +87,14 @@ const locationAliases: Record<string, string> = {
   dublin: "Dublin, Ireland",
   london: "London, UK",
   toronto: "Toronto, Canada",
+  sydney: "Sydney, Australia",
+  melbourne: "Melbourne, Australia",
+  hongkong: "Hong Kong",
+  tokyo: "Tokyo, Japan",
+  dubai: "Dubai, UAE",
+  mumbai: "Mumbai, India",
+  bangalore: "Bengaluru, India",
+  bengaluru: "Bengaluru, India",
   remoteus: "Remote, US",
   wfh: "Remote"
 };
@@ -165,7 +186,9 @@ export function JobSearchPanel() {
     setLastPayload(payload);
     setMessage(
       mergedJobs.length < payload.requested_count
-        ? `Showing ${mergedJobs.length} of ${payload.requested_count} requested. Use Try finding more to broaden the pass, or adjust title/location if the source has fewer exact matches.`
+        ? payload.location
+          ? `Showing ${mergedJobs.length} of ${payload.requested_count} requested. CareerPilot kept the search anchored to ${payload.location}; use Try finding more or adjust the role if providers have fewer exact matches.`
+          : `Showing ${mergedJobs.length} of ${payload.requested_count} requested. Use Try finding more or adjust the role/location if providers have fewer exact matches.`
         : `Showing ${mergedJobs.length} matching jobs.`
     );
   }
@@ -273,7 +296,7 @@ export function JobSearchPanel() {
                   setLocationValue((current) => normalizeLocation(current.trim()));
                   window.setTimeout(() => setLocationFocused(false), 120);
                 }}
-                placeholder="New York, NY or Remote"
+                placeholder="Singapore, New York, NY, or Remote"
                 className="focus-ring w-full rounded-md border border-line px-3 py-2"
               />
               {locationFocused && locationMatches.length ? (

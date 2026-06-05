@@ -95,6 +95,17 @@ function progressFromRun(data: { status?: unknown; results?: unknown; total?: un
   const totalFromResponse = typeof data.total === "number" && Number.isFinite(data.total) ? data.total : 0;
   const total = totalFromResponse || fallbackTotal || completed;
   const status = typeof data.status === "string" ? data.status : "running";
+  const firstResult = results.find((item) => typeof item === "object" && item && typeof (item as { message?: unknown }).message === "string") as { message?: string; status?: string } | undefined;
+  const finalMessage =
+    status === "complete" && firstResult?.message
+      ? firstResult.message
+      : status === "complete" && needsInfo
+        ? `${needsInfo} job${needsInfo === 1 ? "" : "s"} need input. Open the dashboard to see what stopped.`
+        : status === "complete" && failed
+          ? `${failed} job${failed === 1 ? "" : "s"} could not be completed. Open the dashboard for the reason.`
+          : status === "complete" && submitted
+            ? `${submitted} job${submitted === 1 ? "" : "s"} applied successfully.`
+            : undefined;
   return {
     total,
     completed,
@@ -103,7 +114,7 @@ function progressFromRun(data: { status?: unknown; results?: unknown; total?: un
     failed,
     percent: total ? Math.min(100, Math.round((completed / total) * 100)) : 0,
     status,
-    message: typeof data.message === "string" ? data.message : status === "complete" ? "Batch finished." : "CareerPilot is working through the selected jobs.",
+    message: finalMessage ?? (typeof data.message === "string" ? data.message : status === "complete" ? "Batch finished." : "CareerPilot is working through the selected jobs."),
     runId
   };
 }

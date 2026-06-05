@@ -167,6 +167,14 @@ function progressPayload({ runId, total, completed, submitted, needsInfo, failed
   };
 }
 
+function batchMessageForResult(result, completed, total) {
+  if (completed < total) return "CareerPilot is continuing the approved queue.";
+  if (result?.status === "submitted") return result.message || "Chrome companion finished this approved queue.";
+  if (result?.status === "needs_user_info") return result.message || "Chrome companion needs user input for this job.";
+  if (result?.status === "failed") return result.message || "Chrome companion could not complete this job.";
+  return "Chrome companion finished this approved queue.";
+}
+
 async function runGenericPortalApply(job) {
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
@@ -633,7 +641,7 @@ async function startBatch(payload = {}) {
       needsInfo,
       failed,
       status: completed === total ? "complete" : "running",
-      message: completed === total ? "Chrome companion finished this approved queue." : "CareerPilot is continuing the approved queue."
+      message: batchMessageForResult(result, completed, total)
     }));
   }
 

@@ -10,6 +10,7 @@ import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
 const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
 type ExtensionStatus = "checking" | "installed" | "missing";
+const terminalProgressStatuses = new Set(["complete", "failed", "check_failed", "skipped"]);
 
 function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
   window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
@@ -381,7 +382,10 @@ export function AutopilotAuthorizeForm({
   const [approved, setApproved] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const globalProgress = useBatchProgressState();
-  const visibleProgress = progress ?? globalProgress;
+  const visibleProgress =
+    progress?.runId && globalProgress?.runId === progress.runId && (terminalProgressStatuses.has(globalProgress.status) || new Date(globalProgress.updatedAt ?? 0).getTime() >= new Date(progress.updatedAt ?? 0).getTime())
+      ? globalProgress
+      : progress ?? globalProgress;
   const batchRunning = isActiveBatchProgress(visibleProgress);
   const authorization =
     defaultAuthorization?.trim() ||
@@ -418,6 +422,18 @@ export function AutopilotAuthorizeForm({
       const needsInfo = results.filter((item: { status?: string }) => item.status === "needs_user_info").length;
       const failed = results.filter((item: { status?: string }) => item.status === "failed").length;
       const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+      const firstResult = results.find((item: { message?: unknown }) => typeof item.message === "string") as { message?: string } | undefined;
+      const status = typeof data.status === "string" ? data.status : "running";
+      const finalMessage =
+        status === "complete" && firstResult?.message
+          ? firstResult.message
+          : status === "complete" && needsInfo
+            ? `${needsInfo} job${needsInfo === 1 ? "" : "s"} need input. Open the dashboard to see what stopped.`
+            : status === "complete" && failed
+              ? `${failed} job${failed === 1 ? "" : "s"} could not be completed. Open the dashboard for the reason.`
+              : status === "complete" && submitted
+                ? `${submitted} job${submitted === 1 ? "" : "s"} applied successfully.`
+                : undefined;
       updateProgress({
         total,
         completed,
@@ -425,8 +441,8 @@ export function AutopilotAuthorizeForm({
         needsInfo,
         failed,
         percent,
-        status: typeof data.status === "string" ? data.status : "running",
-        message: data.status === "complete" ? "Batch finished." : "CareerPilot is working through the queue.",
+        status,
+        message: finalMessage ?? (status === "complete" ? "Batch finished." : "CareerPilot is working through the queue."),
         runId
       });
 
@@ -482,7 +498,7 @@ export function AutopilotAuthorizeForm({
         message: waitingForCompanion ? "Batch approved. Starting the Chrome companion on this computer." : runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Starting the Chrome companion.",
         runId
       });
-      if (runId && !waitingForCompanion) void pollRun(runId, total);
+      if (runId) void pollRun(runId, total);
       if (waitingForCompanion) {
         setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
         void startChromeCompanion(total, runId).catch((error) => {

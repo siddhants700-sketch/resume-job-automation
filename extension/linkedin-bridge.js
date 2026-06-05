@@ -42,6 +42,16 @@ function safeClick(element) {
   return true;
 }
 
+function closeMessagingOverlays() {
+  const messagingRoots = Array.from(document.querySelectorAll(".msg-overlay-bubble-header, .msg-overlay-conversation-bubble, [class*='msg-overlay']"))
+    .filter(visible);
+  for (const root of messagingRoots) {
+    const close = controls(root)
+      .find((control) => /minimize|dismiss|close|collapse/i.test(controlText(control)));
+    if (close) safeClick(close);
+  }
+}
+
 async function waitUntil(check, timeoutMs = 25000, intervalMs = 350) {
   const deadline = Date.now() + timeoutMs;
   let result = check();
@@ -71,7 +81,22 @@ function findButton(pattern, root = document) {
 function activeEasyApplyDialog() {
   const dialogs = Array.from(document.querySelectorAll("[role='dialog'], .jobs-easy-apply-modal, .artdeco-modal"))
     .filter(visible);
-  return dialogs.at(-1) || null;
+  const scored = dialogs
+    .map((dialog) => {
+      const text = clean(dialog.innerText || "");
+      const classes = typeof dialog.className === "string" ? dialog.className : "";
+      const fingerprint = `${classes} ${text}`.toLowerCase();
+      let score = 0;
+      if (/jobs-easy-apply|easy-apply/.test(fingerprint)) score += 100;
+      if (/easy apply|submit application|review your application|contact info|resume|additional questions|work authorization|phone country|email address|application/i.test(text)) score += 40;
+      if (findButton(/submit application|submit|next|review|continue/i, dialog)) score += 25;
+      if (dialog.querySelector("input, textarea, select")) score += 10;
+      if (/messaging|conversation|chat|msg-overlay|message thread|your messages|inmail/i.test(fingerprint)) score -= 120;
+      return { dialog, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score);
+  return scored[0]?.dialog || null;
 }
 
 function findEasyApplyButton() {
@@ -305,6 +330,7 @@ function requiredBlockers(root = activeEasyApplyDialog() || document) {
 }
 
 async function waitForLinkedInJobAction() {
+  closeMessagingOverlays();
   window.scrollTo({ top: 0, behavior: "instant" });
   return waitUntil(() => {
     if (hasClosedApplicationSignal()) return { kind: "closed" };
@@ -412,7 +438,7 @@ async function applyLinkedInJob(job) {
       }
       safeClick(submit);
       await waitUntil(() => hasSubmittedSignal() || !activeEasyApplyDialog() || hasSecurityBlock(), 10000, 350);
-      if (hasSubmittedSignal() || !document.querySelector(".jobs-easy-apply-modal, [role='dialog']")) {
+      if (hasSubmittedSignal() || !activeEasyApplyDialog()) {
         return {
           status: "submitted",
           confirmationNumber: `CP-LI-${Date.now()}`,

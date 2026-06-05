@@ -53,9 +53,10 @@ select {
 }
 
 .glass-panel {
-  border: 1px solid rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(213, 224, 219, 0.92);
   border-radius: 20px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.76), rgba(255, 255, 255, 0.54));
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(246, 250, 247, 0.9));
+  color: #121b1a;
   box-shadow: 0 24px 80px rgba(15, 31, 27, 0.12);
   backdrop-filter: blur(26px);
 }
@@ -69,9 +70,10 @@ select {
 }
 
 .glass-pill {
-  border: 1px solid rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(213, 224, 219, 0.92);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.94);
+  color: #17211f;
   box-shadow: 0 12px 36px rgba(15, 31, 27, 0.08);
   backdrop-filter: blur(22px);
 }
@@ -79,8 +81,8 @@ select {
 .glass-pill-active {
   border-color: rgba(19, 35, 31, 0.96);
   border-radius: 999px;
-  background: linear-gradient(135deg, #101716, #174b42);
-  color: #fff;
+  background: linear-gradient(135deg, #101716, #174b42) !important;
+  color: #fff !important;
   box-shadow: 0 16px 42px rgba(18, 112, 93, 0.22);
   backdrop-filter: blur(22px);
 }
@@ -88,25 +90,36 @@ select {
 .glass-field {
   border: 1px solid rgba(223, 231, 227, 0.86);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.98);
+  color: #121b1a;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(14px);
 }
 
 .glass-primary {
   border-radius: 999px;
-  background: linear-gradient(135deg, #101716, #12705d);
-  color: #fff;
+  background: linear-gradient(135deg, #101716, #12705d) !important;
+  color: #fff !important;
   box-shadow: 0 16px 44px rgba(18, 112, 93, 0.24);
 }
 
 .glass-secondary {
-  border: 1px solid rgba(255, 255, 255, 0.66);
+  border: 1px solid rgba(213, 224, 219, 0.92);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.66);
-  color: #121b1a;
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #121b1a !important;
   box-shadow: 0 12px 36px rgba(15, 31, 27, 0.08);
   backdrop-filter: blur(20px);
+}
+
+.glass-primary *,
+.glass-pill-active * {
+  color: #fff !important;
+}
+
+.glass-secondary *,
+.glass-pill:not(.glass-pill-active) * {
+  color: inherit;
 }
 
 .glass-switch-track {

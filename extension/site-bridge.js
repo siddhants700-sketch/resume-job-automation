@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.1.1";
+const EXTENSION_VERSION = "0.1.2";
 
 function sendToPage(type, payload = {}) {
   window.postMessage(
@@ -15,9 +15,34 @@ function sendToPage(type, payload = {}) {
 }
 
 function sendRuntimeMessage(message, responseType) {
-  chrome.runtime.sendMessage(message, (response) => {
-    sendToPage(responseType, response || {});
-  });
+  try {
+    if (!chrome?.runtime?.sendMessage) {
+      sendToPage(responseType, {
+        ok: false,
+        installed: true,
+        error: "CareerPilot extension runtime is not available on this page."
+      });
+      return;
+    }
+    chrome.runtime.sendMessage(message, (response) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        sendToPage(responseType, {
+          ok: false,
+          installed: true,
+          error: lastError.message || "CareerPilot extension runtime was not ready."
+        });
+        return;
+      }
+      sendToPage(responseType, { installed: true, ...(response || {}) });
+    });
+  } catch (error) {
+    sendToPage(responseType, {
+      ok: false,
+      installed: true,
+      error: error instanceof Error ? error.message : "CareerPilot extension bridge failed."
+    });
+  }
 }
 
 window.addEventListener("message", (event) => {
@@ -52,10 +77,18 @@ window.addEventListener("message", (event) => {
   }
 });
 
-sendToPage("CAREERPILOT_EXTENSION_READY");
+sendToPage("CAREERPILOT_EXTENSION_READY", { ok: true, installed: true });
 
-chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === "CAREERPILOT_BATCH_PROGRESS") {
-    sendToPage("CAREERPILOT_BATCH_PROGRESS", message.payload || {});
-  }
-});
+try {
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type === "CAREERPILOT_BATCH_PROGRESS") {
+      sendToPage("CAREERPILOT_BATCH_PROGRESS", message.payload || {});
+    }
+  });
+} catch (error) {
+  sendToPage("CAREERPILOT_EXTENSION_READY", {
+    ok: false,
+    installed: true,
+    error: error instanceof Error ? error.message : "CareerPilot progress bridge failed."
+  });
+}

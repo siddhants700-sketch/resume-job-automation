@@ -82,6 +82,7 @@ async function sendTabMessageWithRetry(tabId, message) {
 async function callback(callbackUrl, token, body) {
   const response = await fetch(callbackUrl, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`
@@ -161,8 +162,12 @@ async function startBatch(payload = {}) {
     message: "CareerPilot Chrome companion is checking the approved queue."
   }));
 
-  const response = await fetch(jobsUrl.toString(), { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(jobsUrl.toString(), { credentials: "include", headers: { Authorization: `Bearer ${token}` } });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    await setState({ token: "", active: false, lastRunId: runId });
+    throw new Error("CareerPilot companion token expired or was created for a different domain. Reload CareerPilot, then click Approve & Start again.");
+  }
   if (!response.ok) throw new Error(data.error || "CareerPilot rejected the companion request.");
 
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];

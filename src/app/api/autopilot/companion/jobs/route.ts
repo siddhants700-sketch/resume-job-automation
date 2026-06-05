@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 function callbackUrl(request: NextRequest) {
-  const appUrl = process.env.APP_URL?.replace(/\/+$/, "") || new URL(request.url).origin;
+  const appUrl = new URL(request.url).origin.replace(/\/+$/, "");
   return `${appUrl}/api/autopilot/runner-callback`;
 }
 

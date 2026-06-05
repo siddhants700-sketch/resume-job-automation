@@ -4,7 +4,7 @@ import { createCompanionToken } from "@/lib/autopilot-companion";
 import { logAudit } from "@/lib/audit";
 
 function appOrigin(request: NextRequest) {
-  return process.env.APP_URL?.replace(/\/+$/, "") || new URL(request.url).origin;
+  return new URL(request.url).origin.replace(/\/+$/, "");
 }
 
 export async function POST(request: NextRequest) {

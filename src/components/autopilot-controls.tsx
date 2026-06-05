@@ -19,7 +19,7 @@ async function startChromeCompanion(total?: number, runId?: string) {
   const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? "Could not connect CareerPilot Chrome companion.");
-  const appUrl = typeof data.appUrl === "string" ? data.appUrl : window.location.origin;
+  const appUrl = window.location.origin;
   const token = typeof data.token === "string" ? data.token : "";
   if (!token) throw new Error("CareerPilot did not return a companion token.");
   postToCompanion("CAREERPILOT_CONNECT_COMPANION", { appUrl, token });

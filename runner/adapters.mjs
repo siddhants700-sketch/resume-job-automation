@@ -119,6 +119,15 @@ function hasConnectedAccount(job, provider) {
   return job.connectedAccounts?.[provider]?.status === "connected";
 }
 
+function portalFromUrl(url, fallback = "company_portal") {
+  const text = String(url || "").toLowerCase();
+  if (text.includes("workday") || text.includes("myworkdayjobs")) return "workday";
+  if (text.includes("greenhouse")) return "greenhouse";
+  if (text.includes("lever")) return "lever";
+  if (text.includes("linkedin.com")) return "linkedin";
+  return fallback;
+}
+
 function generatedPortalPassword(job, portal) {
   const seed = randomUUID().replace(/-/g, "").slice(0, 16);
   const company = clean(job.company || portal).replace(/[^A-Za-z0-9]/g, "").slice(0, 10) || "Career";
@@ -491,10 +500,48 @@ async function runStructuredFormAdapter(page, job, portal) {
 async function clickLinkedInEasyApply(page) {
   return clickFirstVisible(page, [
     page.getByRole("button", { name: /easy apply/i }),
-    page.getByRole("button", { name: /^apply$/i }),
     page.locator("button[aria-label*='Easy Apply' i]").first(),
-    page.locator("button.jobs-apply-button, button[data-control-name*='apply' i]").first()
+    page.locator("button.jobs-apply-button, button[data-control-name*='apply' i]").filter({ hasText: /easy apply/i }).first()
   ]);
+}
+
+async function openLinkedInExternalApply(page) {
+  const beforeUrl = page.url();
+  const popupPromise = page.waitForEvent("popup", { timeout: 8000 }).catch(() => null);
+  const clicked = await clickFirstVisible(page, [
+    page.getByRole("link", { name: /apply|company website|external/i }),
+    page.getByRole("button", { name: /apply|company website|external/i }),
+    page.locator("a[href*='externalApply' i], a[href*='apply' i], a[href*='career' i], button[data-control-name*='apply' i]").first()
+  ]);
+  if (!clicked) return null;
+
+  const popup = await popupPromise;
+  const targetPage = popup || page;
+  await targetPage.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => null);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const reachedUrl = targetPage.url();
+    if (reachedUrl !== beforeUrl && portalFromUrl(reachedUrl, "company_portal") !== "linkedin") return targetPage;
+    await targetPage.waitForTimeout(1000);
+  }
+  return null;
+}
+
+async function runExternalApplyFallback(page, job, startedFromUrl) {
+  const portal = portalFromUrl(page.url(), "company_portal");
+  const result =
+    portal === "workday"
+      ? await runWorkdayAdapter(page, job)
+      : portal === "greenhouse" || portal === "lever"
+        ? await runStructuredFormAdapter(page, job, portal)
+        : await runStructuredFormAdapter(page, job, "company_portal");
+  return {
+    ...result,
+    message: result.status === "submitted" ? result.message : result.message || "CareerPilot opened the employer portal and filled what it could.",
+    evidence: {
+      startedFromLinkedIn: startedFromUrl,
+      ...(result.evidence || {})
+    }
+  };
 }
 
 async function fillLinkedInEasyApplyStep(page, job, resumePath) {
@@ -546,12 +593,27 @@ async function runLinkedInAdapter(page, job) {
       };
     }
 
+    const linkedInUrl = page.url();
     const opened = await clickLinkedInEasyApply(page);
     if (!opened) {
+      const externalPage = await openLinkedInExternalApply(page);
+      if (externalPage) return runExternalApplyFallback(externalPage, job, linkedInUrl);
       return {
         status: "needs_user_info",
-        message: "CareerPilot could not find a LinkedIn Easy Apply button on this job.",
-        evidence: { portal: "linkedin", reachedUrl: page.url(), textSnippet: clean(initialText).slice(0, 900) }
+        message: "CareerPilot could not find a LinkedIn Easy Apply or external Apply button on this job.",
+        evidence: {
+          portal: "linkedin",
+          reachedUrl: page.url(),
+          textSnippet: clean(initialText).slice(0, 900),
+          handoff: {
+            kind: "portal_login",
+            portal: "linkedin",
+            url: page.url(),
+            jobUrl: job.url || "",
+            reason: "No apply control was visible on the LinkedIn page.",
+            actionLabel: "Open LinkedIn job"
+          }
+        }
       };
     }
 

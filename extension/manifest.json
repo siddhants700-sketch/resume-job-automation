@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CareerPilot Browser Companion",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Connects CareerPilot to a user-approved browser session for job application assistance.",
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [
@@ -9,7 +9,8 @@
     "https://www.resumebuild.store/*",
     "http://localhost:3000/*",
     "http://127.0.0.1:3000/*",
-    "https://www.linkedin.com/*"
+    "https://www.linkedin.com/*",
+    "https://*/*"
   ],
   "icons": {
     "16": "icons/icon16.png",

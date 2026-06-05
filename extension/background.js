@@ -66,6 +66,60 @@ async function waitForTab(tabId) {
   });
 }
 
+function isExternalApplyUrl(url) {
+  if (!url) return false;
+  try {
+    const hostname = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    return !/(^|\.)linkedin\.com$|(^|\.)resumebuild\.store$|localhost$|^127\.0\.0\.1$/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
+function waitForExternalApplicationTab(openerTabId, timeoutMs = 9000) {
+  return new Promise((resolve) => {
+    const tracked = new Set();
+    const cleanup = () => {
+      clearTimeout(timeout);
+      chrome.tabs.onCreated.removeListener(onCreated);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+    };
+    const finish = (tab) => {
+      if (!tab?.id) return;
+      const url = tab.url || tab.pendingUrl || "";
+      if (!isExternalApplyUrl(url)) return;
+      cleanup();
+      resolve(tab);
+    };
+    const onCreated = (tab) => {
+      if (tab.openerTabId !== openerTabId) return;
+      tracked.add(tab.id);
+      finish(tab);
+    };
+    const onUpdated = (tabId, changeInfo, tab) => {
+      if (!tracked.has(tabId)) return;
+      if (changeInfo.url || tab.url) finish(tab);
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, timeoutMs);
+    chrome.tabs.onCreated.addListener(onCreated);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+}
+
+async function waitForExternalUrlInTab(tabId, timeoutMs = 12000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = await chrome.tabs.get(tabId).catch(() => null);
+  while (Date.now() < deadline) {
+    latest = await chrome.tabs.get(tabId).catch(() => latest);
+    if (isExternalApplyUrl(latest?.url || latest?.pendingUrl)) return latest;
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  }
+  return latest;
+}
+
 async function sendTabMessageWithRetry(tabId, message) {
   let lastError = null;
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -112,20 +166,321 @@ function progressPayload({ runId, total, completed, submitted, needsInfo, failed
   };
 }
 
-async function applyJob(job) {
-  if (!job.url || !job.url.includes("linkedin.com/jobs/")) {
-    await chrome.tabs.create({ url: job.url || APP_URL_DEFAULT, active: true });
+async function runGenericPortalApply(job) {
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const visible = (element) => {
+    if (!element) return false;
+    const rect = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const pageText = () => clean(document.body?.innerText || "");
+  const portal = window.location.hostname.replace(/^www\./, "");
+  const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|authenticator|single sign-on|sso/i.test(pageText());
+  const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
+  const hasValidationError = () => /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i.test(pageText());
+  const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
+
+  function controlText(control) {
+    return clean(control.innerText || control.value || control.getAttribute("aria-label") || control.getAttribute("title"));
+  }
+
+  function findControl(pattern) {
+    return Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
+      .filter(visible)
+      .find((control) => pattern.test(controlText(control)) && !control.disabled);
+  }
+
+  function fieldLabel(input) {
+    const id = input.id;
+    const labelledBy = input.getAttribute("aria-labelledby");
+    return clean(
+      [
+        input.getAttribute("aria-label"),
+        input.getAttribute("placeholder"),
+        input.name,
+        id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.innerText : "",
+        labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "",
+        input.closest("label")?.innerText,
+        input.closest("[data-automation-id]")?.innerText,
+        input.closest(".form-field, .field, .application-question, .jobs-easy-apply-form-section__grouping")?.innerText
+      ]
+        .filter(Boolean)
+        .join(" ")
+    ).toLowerCase();
+  }
+
+  function valueForLabel(label) {
+    const applicant = job.applicant || {};
+    if (/first name/.test(label)) return applicant.firstName || applicant.fullName?.split(/\s+/)[0] || "";
+    if (/last name/.test(label)) return applicant.lastName || applicant.fullName?.split(/\s+/).slice(1).join(" ") || "";
+    if (/full name|legal name|name/.test(label)) return applicant.fullName || "";
+    if (/email/.test(label)) return applicant.email || "";
+    if (/phone|mobile|telephone/.test(label)) return applicant.phone || "";
+    if (/city|location|address/.test(label)) return applicant.location || "";
+    if (/linkedin/.test(label)) return applicant.linkedinUrl || "";
+    if (/portfolio|website/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl || "";
+    if (/github/.test(label)) return applicant.githubUrl || "";
+    if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || job.unknownQuestionFallback || "*";
+    if (/notice/.test(label)) return applicant.noticePeriod || job.unknownQuestionFallback || "*";
+    if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || job.unknownQuestionFallback || "*";
+    if (/current title|job title|headline/.test(label)) return applicant.currentTitle || "";
+    if (/company/.test(label)) return job.company || "";
+    if (sensitive.test(label)) return "";
+    return job.unknownQuestionFallback || "*";
+  }
+
+  function setNativeValue(input, value) {
+    const prototype = Object.getPrototypeOf(input);
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+    if (descriptor?.set) descriptor.set.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  async function attachResume() {
+    if (!job.resume?.pdfBase64) return { uploaded: false, reason: "No generated resume was available." };
+    const inputs = Array.from(document.querySelectorAll("input[type='file']"));
+    for (const input of inputs) {
+      const meta = fieldLabel(input);
+      if (meta && !/resume|cv|file|upload|attach|pdf/.test(meta)) continue;
+      try {
+        const binary = atob(job.resume.pdfBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        const file = new File([bytes], job.resume.fileName || "careerpilot-resume.pdf", { type: job.resume.mimeType || "application/pdf" });
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        input.files = transfer.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        await delay(700);
+        if (input.files?.length) return { uploaded: true };
+      } catch {
+        continue;
+      }
+    }
+    return { uploaded: false, reason: "Could not find a resume upload field on the employer page." };
+  }
+
+  async function fillFields() {
+    const filled = [];
+    const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
+    for (const input of inputs) {
+      const type = (input.getAttribute("type") || "").toLowerCase();
+      if (type === "checkbox" || type === "radio" || input.disabled || input.readOnly || clean(input.value)) continue;
+      const label = fieldLabel(input);
+      const value = valueForLabel(label);
+      if (!value) continue;
+      setNativeValue(input, value);
+      filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
+    }
+
+    const selects = Array.from(document.querySelectorAll("select")).filter(visible);
+    for (const select of selects) {
+      if (select.value) continue;
+      const label = fieldLabel(select);
+      if (sensitive.test(label)) continue;
+      const option = Array.from(select.options).find((item) => item.value && !item.disabled && !/select|choose|prefer not|decline/i.test(item.textContent || ""));
+      if (!option) continue;
+      select.value = option.value;
+      select.dispatchEvent(new Event("input", { bubbles: true }));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      filled.push({ field: label.slice(0, 80), value: clean(option.textContent || option.value) });
+    }
+
+    return filled;
+  }
+
+  function requiredBlockers() {
+    return Array.from(document.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
+      .filter(visible)
+      .map((input) => {
+        const tag = input.tagName.toLowerCase();
+        const type = (input.getAttribute("type") || "").toLowerCase();
+        const label = fieldLabel(input) || "required field";
+        if ((type === "checkbox" || type === "radio") && !input.checked) return label;
+        if (type === "file" && !input.files?.length) return label;
+        if (tag === "select" && !input.value) return label;
+        if (type !== "checkbox" && type !== "radio" && type !== "file" && !clean(input.value)) return label;
+        return "";
+      })
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+
+  const filledFields = [];
+  let resumeUpload = { uploaded: false, reason: "Resume upload was not attempted." };
+
+  try {
+    await delay(1000);
+    const entry = findControl(/apply now|start application|apply manually|continue application|apply/i);
+    if (entry && !/submit/i.test(controlText(entry))) {
+      entry.click();
+      await delay(1800);
+    }
+
+    for (let step = 0; step < 9; step += 1) {
+      if (hasSubmittedSignal()) {
+        return {
+          status: "submitted",
+          confirmationNumber: `CP-PORTAL-${Date.now()}`,
+          message: "CareerPilot verified that the employer portal already shows this application as submitted.",
+          evidence: { portal, reachedUrl: window.location.href, confirmationText: pageText().slice(0, 500), filledFields, resumeUpload, companion: "chrome_extension" }
+        };
+      }
+      if (hasSecurityBlock()) {
+        return {
+          status: "needs_user_info",
+          message: "The employer portal asked for sign-in or verification, so CareerPilot paused on the opened page.",
+          evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Sign-in or verification is required.", actionLabel: "Open employer portal" } }
+        };
+      }
+
+      filledFields.push(...(await fillFields()));
+      const upload = await attachResume();
+      if (upload.uploaded) resumeUpload = upload;
+      await delay(700);
+
+      const submit = findControl(/submit application|submit|send application/i);
+      if (submit) {
+        const blockers = requiredBlockers();
+        if (blockers.length) {
+          return {
+            status: "needs_user_info",
+            message: `CareerPilot filled what it could, but ${blockers.length} required field${blockers.length === 1 ? "" : "s"} still need review.`,
+            evidence: { portal, reachedUrl: window.location.href, blockers, filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Required fields still need review.", actionLabel: "Open employer portal" } }
+          };
+        }
+        submit.click();
+        await delay(2500);
+        if (hasSubmittedSignal()) {
+          return {
+            status: "submitted",
+            confirmationNumber: `CP-PORTAL-${Date.now()}`,
+            message: "CareerPilot submitted the employer portal application and saw a confirmation.",
+            evidence: { portal, reachedUrl: window.location.href, confirmationText: pageText().slice(0, 500), filledFields, resumeUpload, companion: "chrome_extension" }
+          };
+        }
+        return {
+          status: "needs_user_info",
+          message: hasValidationError() ? "The employer portal showed validation errors after submit." : "CareerPilot clicked submit but could not verify a confirmation page.",
+          evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Submission confirmation was not visible.", actionLabel: "Open employer portal" } }
+        };
+      }
+
+      const next = findControl(/save and continue|next|continue|review|create account|register/i);
+      if (!next) break;
+      next.click();
+      await delay(1600);
+    }
+
     return {
       status: "needs_user_info",
-      message: "CareerPilot opened the job portal. This portal needs the user to finish sign-in or submission in the browser.",
-      evidence: { portal: "external", url: job.url, companion: "chrome_extension" }
+      message: "CareerPilot opened the employer portal and filled what it could, but could not reach a verified submit step.",
+      evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "CareerPilot needs review on this employer portal.", actionLabel: "Open employer portal" } }
     };
+  } catch (error) {
+    return {
+      status: "needs_user_info",
+      message: error instanceof Error ? error.message : "CareerPilot could not finish the employer portal form.",
+      evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension" }
+    };
+  }
+}
+
+async function applyExternalPortal(tab, job, fallbackUrl) {
+  let targetTab = tab;
+  if (!targetTab?.id && fallbackUrl) targetTab = await chrome.tabs.create({ url: fallbackUrl, active: true });
+  if (!targetTab?.id) {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot opened LinkedIn but could not find the employer application tab.",
+      evidence: { portal: "external", url: fallbackUrl, companion: "chrome_extension" }
+    };
+  }
+
+  await chrome.tabs.update(targetTab.id, { active: true }).catch(() => null);
+  await waitForTab(targetTab.id);
+  targetTab = await waitForExternalUrlInTab(targetTab.id);
+  if (!targetTab?.id) {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot opened the employer portal, but the browser tab closed before it could be checked.",
+      evidence: { portal: "external", url: fallbackUrl, companion: "chrome_extension" }
+    };
+  }
+  if (!isExternalApplyUrl(targetTab.url || fallbackUrl)) {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot clicked the LinkedIn apply button, but the employer portal did not finish opening.",
+      evidence: {
+        portal: "external",
+        url: targetTab.url || fallbackUrl,
+        companion: "chrome_extension",
+        handoff: {
+          kind: "portal_login",
+          portal: "external",
+          url: targetTab.url || fallbackUrl || "",
+          reason: "The external application page did not finish loading.",
+          actionLabel: "Open employer portal"
+        }
+      }
+    };
+  }
+  try {
+    const [execution] = await chrome.scripting.executeScript({
+      target: { tabId: targetTab.id },
+      func: runGenericPortalApply,
+      args: [job]
+    });
+    if (execution?.result?.status) return execution.result;
+  } catch (error) {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot opened the employer portal, but Chrome did not allow form assistance on this page.",
+      evidence: {
+        portal: "external",
+        url: targetTab.url || fallbackUrl,
+        companion: "chrome_extension",
+        error: error instanceof Error ? error.message : String(error),
+        handoff: {
+          kind: "portal_login",
+          portal: "external",
+          url: targetTab.url || fallbackUrl || "",
+          reason: "Chrome blocked extension form assistance on this employer page.",
+          actionLabel: "Open employer portal"
+        }
+      }
+    };
+  }
+
+  return {
+    status: "needs_user_info",
+    message: "CareerPilot opened the employer portal, but could not read the result from the page.",
+    evidence: { portal: "external", url: targetTab.url || fallbackUrl, companion: "chrome_extension" }
+  };
+}
+
+async function applyJob(job) {
+  if (!job.url || !job.url.includes("linkedin.com/jobs/")) {
+    const tab = await chrome.tabs.create({ url: job.url || APP_URL_DEFAULT, active: true });
+    return applyExternalPortal(tab, job, job.url);
   }
 
   const tab = await focusOrCreate(job.url);
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
   await waitForTab(tab.id);
+  const externalTabPromise = waitForExternalApplicationTab(tab.id);
   const result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  if (result?.status === "continue_external_apply") {
+    const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
+    const externalTab = await externalTabPromise;
+    const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
+    return applyExternalPortal(targetTab, job, result.externalUrl);
+  }
   if (!result?.status) {
     return {
       status: "needs_user_info",

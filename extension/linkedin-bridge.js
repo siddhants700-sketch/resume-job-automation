@@ -31,6 +31,49 @@ function findButton(pattern) {
     .find((button) => pattern.test(clean(button.innerText || button.getAttribute("aria-label"))));
 }
 
+function findExternalApplyControl() {
+  return Array.from(document.querySelectorAll("a[href], button, [role='button']"))
+    .filter(visible)
+    .find((control) => {
+      const label = clean(control.innerText || control.getAttribute("aria-label") || control.getAttribute("title"));
+      if (!/apply|company website|external/i.test(label)) return false;
+      return !/easy apply/i.test(label);
+    });
+}
+
+async function openExternalApply(job) {
+  const control = findExternalApplyControl();
+  if (!control) return null;
+  const beforeUrl = window.location.href;
+  const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
+  const externalUrl = anchor?.href || "";
+  control.click();
+  await delay(2500);
+  const reachedUrl = window.location.href;
+  return {
+    status: "continue_external_apply",
+    message: "CareerPilot opened the external application portal for this LinkedIn job.",
+    externalUrl: externalUrl || (reachedUrl !== beforeUrl ? reachedUrl : ""),
+    evidence: {
+      portal: "linkedin",
+      url: beforeUrl,
+      reachedUrl,
+      externalUrl,
+      companion: "chrome_extension",
+      externalApplyAttempted: true,
+      jobId: job.id,
+      handoff: {
+        kind: "portal_login",
+        portal: "external",
+        url: externalUrl || reachedUrl || beforeUrl,
+        jobUrl: beforeUrl,
+        reason: "CareerPilot opened the employer application page because this LinkedIn job does not have Easy Apply.",
+        actionLabel: "Open employer portal"
+      }
+    }
+  };
+}
+
 function fieldLabel(input) {
   const id = input.id;
   const labelledBy = input.getAttribute("aria-labelledby");
@@ -134,10 +177,23 @@ async function applyLinkedInJob(job) {
   await delay(1200);
   const easyApply = findButton(/easy apply/i);
   if (!easyApply) {
+    const externalApply = await openExternalApply(job);
+    if (externalApply) return externalApply;
     return {
       status: "needs_user_info",
-      message: "CareerPilot opened LinkedIn, but this job does not expose an Easy Apply button on the page.",
-      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+      message: "CareerPilot opened LinkedIn, but could not find Easy Apply or an external Apply button on the page.",
+      evidence: {
+        portal: "linkedin",
+        url: window.location.href,
+        companion: "chrome_extension",
+        handoff: {
+          kind: "portal_login",
+          portal: "linkedin",
+          url: window.location.href,
+          reason: "CareerPilot needs the user to review this LinkedIn page because no apply control was detected.",
+          actionLabel: "Open LinkedIn job"
+        }
+      }
     };
   }
   easyApply.click();

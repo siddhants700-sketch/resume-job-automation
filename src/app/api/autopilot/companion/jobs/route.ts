@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       user_id: user.id,
       application_status: "ready_for_review",
       job_listing: {
-        status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] }
+        status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] }
       }
     },
     orderBy: [{ updated_at: "asc" }],

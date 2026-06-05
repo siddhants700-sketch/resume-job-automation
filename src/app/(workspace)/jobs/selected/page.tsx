@@ -7,7 +7,7 @@ import { requirePageUser } from "@/lib/page-auth";
 export default async function SelectedJobsPage() {
   const user = await requirePageUser();
   const jobs = await prisma.jobListing.findMany({
-    where: { user_id: user.id, status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] } },
+    where: { user_id: user.id, status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] } },
     orderBy: { updated_at: "desc" },
     include: { generated_resumes: { orderBy: { created_at: "desc" }, take: 1 }, applications: { orderBy: { created_at: "desc" }, take: 1 } }
   });

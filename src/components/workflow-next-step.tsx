@@ -32,7 +32,7 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
     }),
     prisma.applicationDraft.count({ where: { user_id: userId, status: "pending_user_input" } }),
     prisma.application.count({ where: { user_id: userId, application_status: "ready_for_review" } }),
-    prisma.jobListing.count({ where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] } } }),
+    prisma.jobListing.count({ where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] } } }),
     prisma.jobListing.count({ where: { user_id: userId, status: "found" } }),
     prisma.application.count({ where: { user_id: userId, application_status: "submitted" } })
   ]);

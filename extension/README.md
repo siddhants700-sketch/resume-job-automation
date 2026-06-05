@@ -2,7 +2,7 @@
 
 CareerPilot Chrome Companion connects `resumebuild.store` to a user-approved Chrome session.
 
-Version: 0.1.3
+Version: 0.1.4
 
 Normal user flow:
 
@@ -10,7 +10,7 @@ Normal user flow:
 2. Open CareerPilot and sign in.
 3. Connect LinkedIn and Google.
 4. Approve a batch in CareerPilot.
-5. The extension opens approved LinkedIn Easy Apply jobs, fills obvious fields from the saved CareerPilot profile and generated resume, and reports progress back to CareerPilot.
+5. The extension opens approved LinkedIn Easy Apply jobs, and when Easy Apply is missing it follows the employer apply button and tries the opened portal form. It fills obvious fields from the saved CareerPilot profile and generated resume, then reports progress back to CareerPilot.
 
 The extension does not ask for the user's LinkedIn, Google, or job-portal password. If a site asks for OTP, CAPTCHA, or a security check, the extension reports that user action is needed.
 

@@ -129,7 +129,7 @@ export async function getAutopilotPlan(userId: string) {
   const [profile, jobs] = await Promise.all([
     getProfileBundle(userId),
     prisma.jobListing.findMany({
-      where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft"] } },
+      where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] } },
       orderBy: [{ estimated_match_score: "desc" }, { updated_at: "desc" }],
       include: {
         generated_resumes: { orderBy: { created_at: "desc" }, take: 1 },

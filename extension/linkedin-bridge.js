@@ -13,10 +13,49 @@ function clean(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
 }
 
+function controlText(control) {
+  return clean([
+    control.innerText,
+    control.value,
+    control.getAttribute("aria-label"),
+    control.getAttribute("title"),
+    control.getAttribute("data-control-name"),
+    control.className && typeof control.className === "string" ? control.className : ""
+  ].filter(Boolean).join(" "));
+}
+
+function disabled(control) {
+  return Boolean(control.disabled || control.getAttribute("aria-disabled") === "true" || control.closest("[disabled], [aria-disabled='true']"));
+}
+
+function controls(root = document) {
+  return Array.from(root.querySelectorAll("button, [role='button'], a[href], input[type='button'], input[type='submit']"))
+    .filter(visible)
+    .filter((control) => !disabled(control));
+}
+
+function safeClick(element) {
+  if (!element) return false;
+  element.scrollIntoView({ block: "center", inline: "center" });
+  if (typeof element.focus === "function") element.focus({ preventScroll: true });
+  element.click();
+  return true;
+}
+
+async function waitUntil(check, timeoutMs = 25000, intervalMs = 350) {
+  const deadline = Date.now() + timeoutMs;
+  let result = check();
+  while (!result && Date.now() < deadline) {
+    await delay(intervalMs);
+    result = check();
+  }
+  return result || null;
+}
+
 function linkedinStatus() {
   const text = document.body?.innerText || "";
   const signedOut = /sign in|join linkedin|email or phone|password/i.test(text) && /linkedin/i.test(document.title || text);
-  const easyApply = Boolean(findButton(/easy apply/i));
+  const easyApply = Boolean(findEasyApplyButton());
   return {
     signedIn: !signedOut,
     easyApplyVisible: easyApply,
@@ -25,29 +64,43 @@ function linkedinStatus() {
   };
 }
 
-function findButton(pattern) {
-  return Array.from(document.querySelectorAll("button, [role='button']"))
+function findButton(pattern, root = document) {
+  return controls(root).find((button) => pattern.test(controlText(button)));
+}
+
+function activeEasyApplyDialog() {
+  const dialogs = Array.from(document.querySelectorAll("[role='dialog'], .jobs-easy-apply-modal, .artdeco-modal"))
+    .filter(visible);
+  return dialogs.at(-1) || null;
+}
+
+function findEasyApplyButton() {
+  const candidates = [
+    ...Array.from(document.querySelectorAll("button.jobs-apply-button, button[aria-label*='Easy Apply' i], button[data-control-name*='easy_apply' i], button[data-control-name*='apply' i]")),
+    ...controls(document)
+  ];
+  return candidates
     .filter(visible)
-    .find((button) => pattern.test(clean(button.innerText || button.getAttribute("aria-label"))));
+    .filter((button) => !disabled(button))
+    .find((button) => /(^|\b)easy apply(\b|$)/i.test(controlText(button)));
 }
 
 function findExternalApplyControl() {
-  return Array.from(document.querySelectorAll("a[href], button, [role='button']"))
-    .filter(visible)
+  return controls(document)
     .find((control) => {
-      const label = clean(control.innerText || control.getAttribute("aria-label") || control.getAttribute("title"));
+      const label = controlText(control);
       if (!/apply|company website|external/i.test(label)) return false;
       return !/easy apply/i.test(label);
     });
 }
 
-async function openExternalApply(job) {
-  const control = findExternalApplyControl();
+async function openExternalApply(job, controlOverride = null) {
+  const control = controlOverride || findExternalApplyControl();
   if (!control) return null;
   const beforeUrl = window.location.href;
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
   const externalUrl = anchor?.href || "";
-  control.click();
+  safeClick(control);
   await delay(2500);
   const reachedUrl = window.location.href;
   return {
@@ -109,6 +162,25 @@ function valueForLabel(label, job) {
   return job.unknownQuestionFallback || "*";
 }
 
+function choiceForQuestion(question, options, job) {
+  const text = clean(question).toLowerCase();
+  const applicant = job.applicant || {};
+  const optionTexts = options.map((option) => clean(option.label || option.value || option.textContent || "").toLowerCase());
+  const findOption = (pattern) => options.find((option, index) => pattern.test(optionTexts[index]));
+  const yes = findOption(/^yes\b|^y$/i);
+  const no = findOption(/^no\b|^n$/i);
+  const positiveAuth = /citizen|permanent|green card|authorized|do not require|no sponsorship|without sponsorship|not require/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`);
+  const needsSponsor = /need|require|sponsor|h-?1b|visa/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`) && !positiveAuth;
+
+  if (/sponsor|visa sponsorship|require.*sponsorship/.test(text)) return needsSponsor ? yes || findOption(/sponsor/i) : no || findOption(/no/i);
+  if (/authorized|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth || !needsSponsor ? yes || findOption(/authorized|yes/i) : no || findOption(/no/i);
+  if (/current.*employee|previous.*employee|worked.*for/.test(text)) return no || findOption(/no/i);
+  if (/relocat|commute|travel/.test(text)) return applicant.openToRelocation === false ? no || findOption(/no/i) : yes || findOption(/yes/i);
+  if (/agree|acknowledge|certify|consent|terms|privacy/.test(text)) return yes || findOption(/agree|acknowledge|certify|consent|accept|yes/i) || options[0];
+  if (yes) return yes;
+  return options.find((option, index) => option.value && !/select|choose|prefer not|decline/i.test(optionTexts[index])) || options[0] || null;
+}
+
 function setNativeValue(input, value) {
   const prototype = Object.getPrototypeOf(input);
   const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
@@ -120,7 +192,8 @@ function setNativeValue(input, value) {
 
 async function attachResume(job) {
   if (!job.resume?.pdfBase64) return false;
-  const input = Array.from(document.querySelectorAll("input[type='file']")).find(visible) || document.querySelector("input[type='file']");
+  const root = activeEasyApplyDialog() || document;
+  const input = Array.from(root.querySelectorAll("input[type='file']")).find(visible) || root.querySelector("input[type='file']");
   if (!input) return false;
   try {
     const binary = atob(job.resume.pdfBase64);
@@ -140,7 +213,8 @@ async function attachResume(job) {
 
 async function fillVisibleFields(job) {
   const filled = [];
-  const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
+  const root = activeEasyApplyDialog() || document;
+  const inputs = Array.from(root.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
   for (const input of inputs) {
     const type = (input.getAttribute("type") || "").toLowerCase();
     if (type === "checkbox" || type === "radio" || input.disabled || input.readOnly) continue;
@@ -151,6 +225,49 @@ async function fillVisibleFields(job) {
     setNativeValue(input, value);
     filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
   }
+
+  const selects = Array.from(root.querySelectorAll("select")).filter(visible);
+  for (const select of selects) {
+    if (select.value) continue;
+    const label = fieldLabel(select);
+    const options = Array.from(select.options).filter((option) => option.value && !option.disabled);
+    const selected = choiceForQuestion(label, options, job);
+    if (!selected) continue;
+    select.value = selected.value;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    filled.push({ field: label.slice(0, 80), value: clean(selected.textContent || selected.value).slice(0, 120) });
+  }
+
+  const radioGroups = new Map();
+  Array.from(root.querySelectorAll("input[type='radio']")).filter(visible).forEach((radio) => {
+    const name = radio.name || radio.getAttribute("aria-label") || radio.id || Math.random().toString(36);
+    radioGroups.set(name, [...(radioGroups.get(name) || []), radio]);
+  });
+  for (const radios of radioGroups.values()) {
+    if (radios.some((radio) => radio.checked)) continue;
+    const questionRoot = radios[0].closest("fieldset, [data-test-form-element], .jobs-easy-apply-form-section__grouping, .fb-dash-form-element, .artdeco-card") || radios[0].parentElement || root;
+    const question = clean(questionRoot.innerText || radios.map(fieldLabel).join(" "));
+    const options = radios.map((radio) => ({
+      input: radio,
+      label: fieldLabel(radio) || clean(radio.closest("label")?.innerText || radio.value),
+      value: radio.value
+    }));
+    const selected = choiceForQuestion(question, options, job);
+    if (!selected?.input || disabled(selected.input)) continue;
+    safeClick(selected.input.closest("label") || selected.input);
+    filled.push({ field: question.slice(0, 80), value: clean(selected.label || selected.value).slice(0, 120) });
+  }
+
+  const requiredCheckboxes = Array.from(root.querySelectorAll("input[type='checkbox'][required], input[type='checkbox'][aria-required='true']")).filter(visible);
+  for (const checkbox of requiredCheckboxes) {
+    if (checkbox.checked || disabled(checkbox)) continue;
+    const label = fieldLabel(checkbox);
+    if (!/agree|acknowledge|certify|consent|terms|privacy|confirm|understand/.test(label)) continue;
+    safeClick(checkbox.closest("label") || checkbox);
+    filled.push({ field: label.slice(0, 80), value: "Checked" });
+  }
+
   const attachedResume = await attachResume(job);
   return { filled, attachedResume };
 }
@@ -170,6 +287,36 @@ function hasClosedApplicationSignal() {
   return /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(text);
 }
 
+function requiredBlockers(root = activeEasyApplyDialog() || document) {
+  return Array.from(root.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
+    .filter(visible)
+    .map((input) => {
+      const tag = input.tagName.toLowerCase();
+      const type = (input.getAttribute("type") || "").toLowerCase();
+      const label = fieldLabel(input) || "required field";
+      if ((type === "checkbox" || type === "radio") && !input.checked) return label;
+      if (type === "file" && !input.files?.length) return label;
+      if (tag === "select" && !input.value) return label;
+      if (type !== "checkbox" && type !== "radio" && type !== "file" && !clean(input.value)) return label;
+      return "";
+    })
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+async function waitForLinkedInJobAction() {
+  window.scrollTo({ top: 0, behavior: "instant" });
+  return waitUntil(() => {
+    if (hasClosedApplicationSignal()) return { kind: "closed" };
+    if (hasSubmittedSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
+    const easyApply = findEasyApplyButton();
+    if (easyApply) return { kind: "easy_apply", element: easyApply };
+    const externalApply = findExternalApplyControl();
+    if (externalApply) return { kind: "external_apply", element: externalApply };
+    return null;
+  }, 30000, 500);
+}
+
 async function applyLinkedInJob(job) {
   if (!linkedinStatus().signedIn) {
     return {
@@ -179,18 +326,28 @@ async function applyLinkedInJob(job) {
     };
   }
 
-  await delay(1200);
-  if (hasClosedApplicationSignal()) {
+  const action = await waitForLinkedInJobAction();
+  if (action?.kind === "closed") {
     return {
       status: "failed",
       message: "This employer is no longer accepting applications for this job.",
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
     };
   }
-  const easyApply = findButton(/easy apply/i);
-  if (!easyApply) {
-    const externalApply = await openExternalApply(job);
+  if (action?.kind === "submitted") {
+    return {
+      status: "submitted",
+      confirmationNumber: `CP-LI-ALREADY-${Date.now()}`,
+      message: "LinkedIn already shows this job as applied.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
+  if (action?.kind === "external_apply") {
+    const externalApply = await openExternalApply(job, action.element);
     if (externalApply) return externalApply;
+  }
+  const easyApply = action?.kind === "easy_apply" ? action.element : findEasyApplyButton();
+  if (!easyApply) {
     return {
       status: "needs_user_info",
       message: "CareerPilot opened LinkedIn, but could not find Easy Apply or an external Apply button on the page.",
@@ -208,12 +365,20 @@ async function applyLinkedInJob(job) {
       }
     };
   }
-  easyApply.click();
-  await delay(1400);
+  safeClick(easyApply);
+  const openedDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(), 15000, 350);
+  if (!openedDialog && !activeEasyApplyDialog()) {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot clicked Easy Apply, but LinkedIn did not open the application form.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", action: "easy_apply_clicked_no_modal" }
+    };
+  }
 
   const filledFields = [];
   let attachedResume = false;
   for (let step = 0; step < 10; step += 1) {
+    const dialog = activeEasyApplyDialog();
     if (hasSecurityBlock()) {
       return {
         status: "needs_user_info",
@@ -232,12 +397,21 @@ async function applyLinkedInJob(job) {
     const filled = await fillVisibleFields(job);
     filledFields.push(...filled.filled);
     attachedResume = attachedResume || filled.attachedResume;
-    await delay(500);
+    await delay(800);
 
-    const submit = findButton(/submit application|submit/i);
+    const root = activeEasyApplyDialog() || dialog || document;
+    const submit = findButton(/submit application|submit/i, root);
     if (submit && !submit.disabled) {
-      submit.click();
-      await delay(1800);
+      const blockers = requiredBlockers(root);
+      if (blockers.length) {
+        return {
+          status: "needs_user_info",
+          message: `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
+          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers }
+        };
+      }
+      safeClick(submit);
+      await waitUntil(() => hasSubmittedSignal() || !activeEasyApplyDialog() || hasSecurityBlock(), 10000, 350);
       if (hasSubmittedSignal() || !document.querySelector(".jobs-easy-apply-modal, [role='dialog']")) {
         return {
           status: "submitted",
@@ -254,10 +428,10 @@ async function applyLinkedInJob(job) {
       }
     }
 
-    const next = findButton(/next|review/i);
+    const next = findButton(/next|review|continue/i, root);
     if (next && !next.disabled) {
-      next.click();
-      await delay(1200);
+      safeClick(next);
+      await waitUntil(() => activeEasyApplyDialog() !== root || hasSecurityBlock() || hasSubmittedSignal() || findButton(/submit application|submit|next|review|continue/i, activeEasyApplyDialog() || document), 10000, 350);
       continue;
     }
 

@@ -67,12 +67,15 @@ async function postCallback(batch, payload) {
   if (!callbackUrl) {
     return { status: "skipped", reason: "No CareerPilot callback URL configured." };
   }
+  const batchCallbackToken = typeof batch.callbackToken === "string" && batch.callbackToken.trim()
+    ? batch.callbackToken.trim()
+    : callbackToken;
 
   const response = await fetch(callbackUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(callbackToken ? { Authorization: `Bearer ${callbackToken}` } : {})
+      ...(batchCallbackToken ? { Authorization: `Bearer ${batchCallbackToken}` } : {})
     },
     body: JSON.stringify(payload)
   });

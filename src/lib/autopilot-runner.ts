@@ -45,6 +45,10 @@ function runnerCallbackUrl() {
   return appUrl ? `${appUrl}/api/autopilot/runner-callback` : undefined;
 }
 
+function runnerCallbackToken() {
+  return process.env.CAREERPILOT_CALLBACK_TOKEN || process.env.AUTOPILOT_RUNNER_TOKEN || "";
+}
+
 function splitName(fullName: string) {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   return {
@@ -195,6 +199,7 @@ export async function sendAutopilotBatchToRunner(input: RunnerInput): Promise<Ru
         connectedWorkflows: input.connectedWorkflows,
         applicationIds: input.applicationIds,
         callbackUrl: runnerCallbackUrl(),
+        callbackToken: runnerCallbackToken(),
         unknownQuestionPolicy: "best_effort_then_email_user",
         portals: ["linkedin", "workday", "greenhouse", "lever", "company_portal"],
         jobs

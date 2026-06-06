@@ -50,9 +50,10 @@ function secureEqual(left: string, right: string) {
 }
 
 async function requireRunnerOrCompanionToken(request: NextRequest) {
-  const expected = process.env.AUTOPILOT_RUNNER_TOKEN;
   const actual = bearerToken(request.headers.get("authorization"));
-  if (expected && actual && secureEqual(actual, expected)) {
+  const expectedTokens = [process.env.AUTOPILOT_RUNNER_TOKEN, process.env.CAREERPILOT_CALLBACK_TOKEN]
+    .filter((token): token is string => Boolean(token));
+  if (actual && expectedTokens.some((expected) => secureEqual(actual, expected))) {
     return { ok: true, response: null, companionUserId: null };
   }
 
@@ -61,8 +62,8 @@ async function requireRunnerOrCompanionToken(request: NextRequest) {
     return { ok: true, response: null, companionUserId: companion.sub };
   }
 
-  if (!expected) return { ok: false, response: apiError("AUTOPILOT_RUNNER_TOKEN is not configured.", 503), companionUserId: null };
-  return { ok: false, response: apiError("Unauthorized runner callback.", 401), companionUserId: null };
+  if (!expectedTokens.length) return { ok: false, response: apiError("Runner callback secret is not configured.", 503), companionUserId: null };
+  return { ok: false, response: apiError("CareerPilot could not save the runner result because the callback secret did not match.", 401), companionUserId: null };
 }
 
 function appendNote(existing: string | null, message: string) {

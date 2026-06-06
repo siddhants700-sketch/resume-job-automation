@@ -178,7 +178,7 @@ export function BatchProgressTracker() {
   if (!progress) return null;
 
   return (
-    <aside className="fixed bottom-24 left-3 z-40 w-[calc(100vw-1.5rem)] max-w-[380px] rounded-2xl border border-white/70 bg-white/88 p-4 text-sm shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl sm:bottom-4 sm:left-4">
+    <aside className="fixed bottom-28 left-1/2 z-[70] max-h-[min(72vh,460px)] w-[calc(100vw-1.5rem)] max-w-[420px] -translate-x-1/2 overflow-y-auto rounded-2xl border border-white/70 bg-white/92 p-4 text-sm shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl sm:bottom-4 sm:left-4 sm:translate-x-0">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Batch tracker</p>
@@ -199,7 +199,7 @@ export function BatchProgressTracker() {
       <p className="mt-3 text-slate-600">
         {progress.completed}/{progress.total} checked · {progress.submitted} applied · {progress.needsInfo} need input · {progress.failed} unable
       </p>
-      <p className="mt-1 text-slate-600">{progress.message}</p>
+      <p className="mt-1 break-words text-slate-600">{progress.message}</p>
       {progress.runId ? <p className="mt-2 truncate text-xs text-slate-500">Run ID: {progress.runId}</p> : null}
     </aside>
   );

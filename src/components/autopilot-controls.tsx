@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BriefcaseBusiness, CheckCircle2, Link2, Mail, MonitorPlay, ShieldCheck, Unlink } from "lucide-react";
+import { BriefcaseBusiness, CheckCircle2, CircleStop, Link2, Mail, MonitorPlay, ShieldCheck, Unlink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { isActiveBatchProgress, publishBatchProgress, type BatchProgress, useBatchProgressState } from "@/components/batch-progress-tracker";
+import { isActiveBatchProgress, publishBatchProgress, stopBatchRun, type BatchProgress, useBatchProgressState } from "@/components/batch-progress-tracker";
 import type { AutopilotRules, ConnectedAccountProvider } from "@/lib/autopilot";
 
 const AUTOPILOT_SETTINGS_COLLAPSED_KEY = "careerpilot.autopilotSettingsCollapsed";
 type ExtensionStatus = "checking" | "installed" | "missing";
-const terminalProgressStatuses = new Set(["complete", "failed", "check_failed", "skipped"]);
+const terminalProgressStatuses = new Set(["complete", "failed", "check_failed", "skipped", "stopped", "cancelled", "canceled"]);
 
 function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
   window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
@@ -381,6 +381,7 @@ export function AutopilotAuthorizeForm({
   const [message, setMessage] = useState("");
   const [approved, setApproved] = useState(false);
   const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const [stopping, setStopping] = useState(false);
   const globalProgress = useBatchProgressState();
   const visibleProgress =
     progress?.runId && globalProgress?.runId === progress.runId && (terminalProgressStatuses.has(globalProgress.status) || new Date(globalProgress.updatedAt ?? 0).getTime() >= new Date(progress.updatedAt ?? 0).getTime())
@@ -446,7 +447,7 @@ export function AutopilotAuthorizeForm({
         runId
       });
 
-      if (data.status === "complete" || data.status === "failed") {
+      if (terminalProgressStatuses.has(data.status)) {
         router.refresh();
         return;
       }
@@ -520,6 +521,15 @@ export function AutopilotAuthorizeForm({
     router.refresh();
   }
 
+  async function stopCurrentBatch() {
+    if (!visibleProgress) return;
+    setStopping(true);
+    await stopBatchRun(visibleProgress);
+    setStopping(false);
+    setMessage("Batch stopped. CareerPilot will not start another job from this run.");
+    router.refresh();
+  }
+
   return (
     <form id="approve-batch" onSubmit={authorize} className="glass-panel scroll-mt-40 p-5">
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 3</p>
@@ -560,6 +570,17 @@ export function AutopilotAuthorizeForm({
             <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
           </div>
           <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
+          {batchRunning ? (
+            <button
+              type="button"
+              disabled={stopping}
+              onClick={stopCurrentBatch}
+              className="focus-ring mt-3 inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+            >
+              <CircleStop aria-hidden="true" className="h-4 w-4" />
+              {stopping ? "Stopping..." : "Stop batch"}
+            </button>
+          ) : null}
           {visibleProgress.runId ? <p className="mt-1 text-xs text-slate-500">Run ID: {visibleProgress.runId}</p> : null}
         </div>
       ) : null}

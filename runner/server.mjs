@@ -207,15 +207,29 @@ async function processJob(batch, runId, job, index) {
 async function processBatch(runId, batch) {
   const run = runs.get(runId);
   if (!run) return;
+  if (run.stopRequested) {
+    run.status = "stopped";
+    run.completedAt = new Date().toISOString();
+    run.message = "Batch stopped before the runner opened the first job.";
+    console.log("runner.batch.stopped", { runId, jobCount: batch.jobs.length, completed: run.results.length });
+    return;
+  }
   run.status = "running";
   run.startedAt = new Date().toISOString();
   console.log("runner.batch.started", { runId, jobCount: batch.jobs.length, mode: runnerMode });
 
   for (const [index, job] of batch.jobs.entries()) {
+    if (run.stopRequested) {
+      run.status = "stopped";
+      run.completedAt = new Date().toISOString();
+      run.message = "Batch stopped. The runner will not open another job from this run.";
+      console.log("runner.batch.stopped", { runId, jobCount: batch.jobs.length, completed: run.results.length });
+      return;
+    }
     run.results.push(await processJob(batch, runId, job, index));
   }
 
-  run.status = "complete";
+  run.status = run.stopRequested ? "stopped" : "complete";
   run.completedAt = new Date().toISOString();
   console.log("runner.batch.complete", {
     runId,
@@ -253,6 +267,24 @@ const server = createServer(async (request, response) => {
     return sendJson(response, runs.has(runId) ? 200 : 404, runs.get(runId) || { error: "Run not found." });
   }
 
+  if (request.method === "POST" && url.pathname.startsWith("/runs/") && url.pathname.endsWith("/stop")) {
+    const auth = authorize(request);
+    if (!auth.ok) return sendJson(response, auth.statusCode, { error: auth.message });
+    const parts = url.pathname.split("/").filter(Boolean);
+    const runId = parts[1];
+    const run = runs.get(runId);
+    if (!run) return sendJson(response, 404, { error: "Run not found." });
+    if (run.status === "complete" || run.status === "failed" || run.status === "stopped") {
+      return sendJson(response, 200, { ok: true, runId, status: run.status, message: "This run has already finished." });
+    }
+    run.stopRequested = true;
+    run.status = run.status === "running" ? "stopping" : "stopped";
+    run.stopRequestedAt = new Date().toISOString();
+    run.message = "Stop requested. CareerPilot will not start another job from this run.";
+    console.log("runner.batch.stop_requested", { runId, status: run.status, completed: run.results.length });
+    return sendJson(response, 200, { ok: true, runId, status: run.status, message: run.message });
+  }
+
   if (request.method === "POST" && url.pathname === "/run") {
     const auth = authorize(request);
     if (!auth.ok) return sendJson(response, auth.statusCode, { error: auth.message });
@@ -268,6 +300,7 @@ const server = createServer(async (request, response) => {
         status: "queued",
         queuedAt: new Date().toISOString(),
         jobCount: body.jobs.length,
+        stopRequested: false,
         results: []
       };
       runs.set(runId, run);

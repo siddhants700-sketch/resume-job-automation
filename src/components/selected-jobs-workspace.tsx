@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckSquare, Download, ExternalLink, FileText, Play, Square, WandSparkles } from "lucide-react";
+import { CheckSquare, CircleStop, Download, ExternalLink, FileText, Play, Square, WandSparkles } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
-import { isActiveBatchProgress, useBatchProgressState } from "@/components/batch-progress-tracker";
+import { isActiveBatchProgress, stopBatchRun, useBatchProgressState } from "@/components/batch-progress-tracker";
 import { hasResumeRequirementDetails, ResumeRequirementsModal, type ResumeRequirementDetails } from "@/components/resume-requirements-modal";
 import { StatusBadge } from "@/components/status-badge";
 
@@ -39,6 +39,7 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
   const [format, setFormat] = useState<"pdf" | "word">("pdf");
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [requirements, setRequirements] = useState<ResumeRequirementDetails | null>(null);
   const [pendingGeneration, setPendingGeneration] = useState<{ jobIds: string[]; successText: string } | null>(null);
   const globalProgress = useBatchProgressState();
@@ -121,6 +122,15 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
     });
   }
 
+  async function stopCurrentBatch() {
+    if (!visibleProgress) return;
+    setStopping(true);
+    await stopBatchRun(visibleProgress);
+    setStopping(false);
+    setMessage("Batch stopped. CareerPilot will not start another job from this run.");
+    router.refresh();
+  }
+
   return (
     <div className="space-y-4">
       <section id="batch-controls" className="glass-panel scroll-mt-40 p-4">
@@ -188,6 +198,17 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
               <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
             </div>
             <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
+            {batchRunning ? (
+              <button
+                type="button"
+                disabled={stopping}
+                onClick={stopCurrentBatch}
+                className="focus-ring mt-3 inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+              >
+                <CircleStop aria-hidden="true" className="h-4 w-4" />
+                {stopping ? "Stopping..." : "Stop batch"}
+              </button>
+            ) : null}
             {visibleProgress.runId ? <p className="mt-1 text-xs text-slate-500">Run ID: {visibleProgress.runId}</p> : null}
           </div>
         ) : null}

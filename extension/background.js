@@ -167,6 +167,71 @@ function progressPayload({ runId, total, completed, submitted, needsInfo, failed
   };
 }
 
+async function isStopRequested(runId) {
+  const state = await getState();
+  const requestedRunId = state.stopRequestedRunId || "";
+  return requestedRunId === "any" || (Boolean(runId) && requestedRunId === runId);
+}
+
+async function broadcastStopped(runId, counts = {}) {
+  const state = await getState();
+  const total = Number.isFinite(counts.total) ? counts.total : Number(state.currentTotal || 0);
+  const completed = Number.isFinite(counts.completed) ? counts.completed : Number(state.currentCompleted || 0);
+  const submitted = Number.isFinite(counts.submitted) ? counts.submitted : Number(state.currentSubmitted || 0);
+  const needsInfo = Number.isFinite(counts.needsInfo) ? counts.needsInfo : Number(state.currentNeedsInfo || 0);
+  const failed = Number.isFinite(counts.failed) ? counts.failed : Number(state.currentFailed || 0);
+  const targetRunId = runId || state.currentRunId || state.lastRunId || `chrome-${Date.now()}`;
+
+  await setState({
+    active: false,
+    currentRunId: "",
+    lastRunId: targetRunId,
+    stopRequestedRunId: "",
+    currentTotal: total,
+    currentCompleted: completed,
+    currentSubmitted: submitted,
+    currentNeedsInfo: needsInfo,
+    currentFailed: failed
+  });
+  await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+    runId: targetRunId,
+    total,
+    completed,
+    submitted,
+    needsInfo,
+    failed,
+    status: "stopped",
+    message: "Batch stopped. CareerPilot will not start another job from this run."
+  }));
+  return { ok: true, stopped: true, runId: targetRunId };
+}
+
+async function requestStopBatch(runId) {
+  const state = await getState();
+  const targetRunId = runId || state.currentRunId || state.lastRunId || "";
+  const nextState = await setState({
+    active: false,
+    stopRequestedRunId: targetRunId || "any",
+    stopRequestedAt: new Date().toISOString()
+  });
+  const total = Number(nextState.currentTotal || 0);
+  const completed = Number(nextState.currentCompleted || 0);
+  const submitted = Number(nextState.currentSubmitted || 0);
+  const needsInfo = Number(nextState.currentNeedsInfo || 0);
+  const failed = Number(nextState.currentFailed || 0);
+  await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+    runId: targetRunId || `chrome-${Date.now()}`,
+    total,
+    completed,
+    submitted,
+    needsInfo,
+    failed,
+    status: "stopped",
+    message: "Batch stopped. CareerPilot will not start another job from this run."
+  }));
+  return { ok: true, stopped: true, runId: targetRunId };
+}
+
 function batchMessageForResult(result, completed, total) {
   if (completed < total) return "CareerPilot is continuing the approved queue.";
   if (result?.status === "submitted") return result.message || "Chrome companion finished this approved queue.";
@@ -538,16 +603,23 @@ async function applyJob(job) {
 }
 
 async function startBatch(payload = {}) {
+  const runId = payload.runId || `chrome-${Date.now()}`;
   const state = await setState({
     appUrl: cleanAppUrl(payload.appUrl),
     token: payload.token || (await getState()).token,
-    active: true
+    active: true,
+    currentRunId: runId,
+    stopRequestedRunId: "",
+    currentTotal: Number(payload.total || 1),
+    currentCompleted: 0,
+    currentSubmitted: 0,
+    currentNeedsInfo: 0,
+    currentFailed: 0
   });
   const appUrl = cleanAppUrl(state.appUrl);
   const token = state.token;
   if (!token) throw new Error("CareerPilot token is missing. Press Start companion again.");
 
-  const runId = payload.runId || `chrome-${Date.now()}`;
   const jobsUrl = new URL(`${appUrl}/api/autopilot/companion/jobs`);
   jobsUrl.searchParams.set("runId", runId);
   jobsUrl.searchParams.set("limit", String(payload.limit || payload.total || 10));
@@ -594,6 +666,10 @@ async function startBatch(payload = {}) {
   let failed = 0;
 
   for (const job of jobs) {
+    if (await isStopRequested(runId)) {
+      return broadcastStopped(runId, { total, completed, submitted, needsInfo, failed });
+    }
+
     await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
       runId,
       total,
@@ -621,6 +697,14 @@ async function startBatch(payload = {}) {
     else if (result.status === "needs_user_info") needsInfo += 1;
     else failed += 1;
 
+    await setState({
+      currentTotal: total,
+      currentCompleted: completed,
+      currentSubmitted: submitted,
+      currentNeedsInfo: needsInfo,
+      currentFailed: failed
+    });
+
     await callback(data.callbackUrl, token, {
       runId,
       applicationId: job.applicationId,
@@ -632,6 +716,10 @@ async function startBatch(payload = {}) {
       failed += result.status === "failed" ? 0 : 1;
       console.warn("CareerPilot callback failed", error);
     });
+
+    if (await isStopRequested(runId)) {
+      return broadcastStopped(runId, { total, completed, submitted, needsInfo, failed });
+    }
 
     await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
       runId,
@@ -645,7 +733,7 @@ async function startBatch(payload = {}) {
     }));
   }
 
-  await setState({ active: false, lastRunId: runId });
+  await setState({ active: false, currentRunId: "", stopRequestedRunId: "", lastRunId: runId });
   return { ok: true, runId, jobCount: jobs.length };
 }
 
@@ -681,6 +769,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }));
       sendResponse({ ok: false, error: String(error) });
     });
+    return true;
+  }
+
+  if (message?.type === "STOP_BATCH") {
+    requestStopBatch(message.runId || message.payload?.runId || "")
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: String(error) }));
     return true;
   }
 });

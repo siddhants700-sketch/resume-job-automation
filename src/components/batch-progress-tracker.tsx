@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { CircleStop, X } from "lucide-react";
 
 export type BatchProgress = {
   total: number;
@@ -18,7 +18,7 @@ export type BatchProgress = {
 
 const STORAGE_KEY = "careerpilot.activeBatchRun";
 const EVENT_NAME = "careerpilot:batch-progress";
-const terminalStatuses = new Set(["complete", "failed", "check_failed", "skipped"]);
+const terminalStatuses = new Set(["complete", "failed", "check_failed", "skipped", "stopped", "cancelled", "canceled"]);
 
 function isBrowser() {
   return typeof window !== "undefined";
@@ -86,6 +86,26 @@ export function publishBatchProgress(progress: BatchProgress | null) {
   window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: normalized }));
 }
 
+function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
+  if (!isBrowser()) return;
+  window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
+}
+
+export async function stopBatchRun(progress: BatchProgress | null | undefined) {
+  if (!progress) return;
+  const runId = progress.runId;
+  publishBatchProgress({
+    ...progress,
+    status: "stopped",
+    message: "Batch stopped. CareerPilot will not start another job from this run."
+  });
+  postToCompanion("CAREERPILOT_STOP_BATCH", { runId });
+
+  if (runId) {
+    await fetch(`/api/autopilot/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }).catch(() => null);
+  }
+}
+
 function progressFromRun(data: { status?: unknown; results?: unknown; total?: unknown; message?: unknown }, runId: string, fallbackTotal: number): BatchProgress {
   const results = Array.isArray(data.results) ? data.results : [];
   const completed = results.length;
@@ -97,7 +117,9 @@ function progressFromRun(data: { status?: unknown; results?: unknown; total?: un
   const status = typeof data.status === "string" ? data.status : "running";
   const firstResult = results.find((item) => typeof item === "object" && item && typeof (item as { message?: unknown }).message === "string") as { message?: string; status?: string } | undefined;
   const finalMessage =
-    status === "complete" && firstResult?.message
+    status === "stopped"
+      ? "Batch stopped. CareerPilot will not start another job from this run."
+      : status === "complete" && firstResult?.message
       ? firstResult.message
       : status === "complete" && needsInfo
         ? `${needsInfo} job${needsInfo === 1 ? "" : "s"} need input. Open the dashboard to see what stopped.`
@@ -121,6 +143,7 @@ function progressFromRun(data: { status?: unknown; results?: unknown; total?: un
 
 export function BatchProgressTracker() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
     setProgress(readStoredBatchProgress());
@@ -177,6 +200,8 @@ export function BatchProgressTracker() {
 
   if (!progress) return null;
 
+  const active = isActiveBatchProgress(progress);
+
   return (
     <aside className="fixed bottom-28 left-1/2 z-[70] max-h-[min(72vh,460px)] w-[calc(100vw-1.5rem)] max-w-[420px] -translate-x-1/2 overflow-y-auto rounded-2xl border border-white/70 bg-white/92 p-4 text-sm shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl sm:bottom-4 sm:left-4 sm:translate-x-0">
       <div className="flex items-start justify-between gap-3">
@@ -200,6 +225,21 @@ export function BatchProgressTracker() {
         {progress.completed}/{progress.total} checked · {progress.submitted} applied · {progress.needsInfo} need input · {progress.failed} unable
       </p>
       <p className="mt-1 break-words text-slate-600">{progress.message}</p>
+      {active ? (
+        <button
+          type="button"
+          disabled={stopping}
+          onClick={async () => {
+            setStopping(true);
+            await stopBatchRun(progress);
+            setStopping(false);
+          }}
+          className="focus-ring mt-3 inline-flex items-center gap-2 rounded-full border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+        >
+          <CircleStop aria-hidden="true" className="h-4 w-4" />
+          {stopping ? "Stopping..." : "Stop batch"}
+        </button>
+      ) : null}
       {progress.runId ? <p className="mt-2 truncate text-xs text-slate-500">Run ID: {progress.runId}</p> : null}
     </aside>
   );

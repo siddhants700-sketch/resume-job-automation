@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.1.10";
+const EXTENSION_VERSION = "0.1.11";
 
 function sendToPage(type, payload = {}) {
   window.postMessage(
@@ -74,6 +74,11 @@ window.addEventListener("message", (event) => {
 
   if (data.type === "CAREERPILOT_START_BATCH") {
     sendRuntimeMessage({ type: "START_BATCH", payload: data.payload || {} }, "CAREERPILOT_BATCH_STARTING");
+    return;
+  }
+
+  if (data.type === "CAREERPILOT_STOP_BATCH") {
+    sendRuntimeMessage({ type: "STOP_BATCH", payload: data.payload || {} }, "CAREERPILOT_BATCH_STOPPED");
   }
 });
 

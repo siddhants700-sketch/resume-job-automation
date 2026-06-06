@@ -126,7 +126,34 @@ async function openExternalApply(job, controlOverride = null) {
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
   const externalUrl = anchor?.href || "";
   safeClick(control);
-  await delay(2500);
+  const modalOrBlock = await waitUntil(
+    () => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(),
+    8000,
+    350
+  );
+  if (activeEasyApplyDialog()) return { status: "linkedin_easy_apply_opened" };
+  if (modalOrBlock && hasSecurityBlock()) {
+    return {
+      status: "needs_user_info",
+      message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
+  if (modalOrBlock && hasClosedApplicationSignal()) {
+    return {
+      status: "failed",
+      message: "This employer is no longer accepting applications for this job.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
+    };
+  }
+  if (modalOrBlock && hasSubmittedSignal()) {
+    return {
+      status: "submitted",
+      confirmationNumber: `CP-LI-ALREADY-${Date.now()}`,
+      message: "LinkedIn already shows this job as applied.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
   const reachedUrl = window.location.href;
   return {
     status: "continue_external_apply",
@@ -368,37 +395,44 @@ async function applyLinkedInJob(job) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
     };
   }
+  let applyControlOpenedEasyApplyModal = false;
   if (action?.kind === "external_apply") {
     const externalApply = await openExternalApply(job, action.element);
-    if (externalApply) return externalApply;
+    if (externalApply?.status === "linkedin_easy_apply_opened") {
+      applyControlOpenedEasyApplyModal = true;
+    } else if (externalApply) {
+      return externalApply;
+    }
   }
-  const easyApply = action?.kind === "easy_apply" ? action.element : findEasyApplyButton();
-  if (!easyApply) {
-    return {
-      status: "needs_user_info",
-      message: "CareerPilot opened LinkedIn, but could not find Easy Apply or an external Apply button on the page.",
-      evidence: {
-        portal: "linkedin",
-        url: window.location.href,
-        companion: "chrome_extension",
-        handoff: {
-          kind: "portal_login",
+  if (!applyControlOpenedEasyApplyModal) {
+    const easyApply = action?.kind === "easy_apply" ? action.element : findEasyApplyButton();
+    if (!easyApply) {
+      return {
+        status: "needs_user_info",
+        message: "CareerPilot opened LinkedIn, but could not find Easy Apply or an external Apply button on the page.",
+        evidence: {
           portal: "linkedin",
           url: window.location.href,
-          reason: "CareerPilot needs the user to review this LinkedIn page because no apply control was detected.",
-          actionLabel: "Open LinkedIn job"
+          companion: "chrome_extension",
+          handoff: {
+            kind: "portal_login",
+            portal: "linkedin",
+            url: window.location.href,
+            reason: "CareerPilot needs the user to review this LinkedIn page because no apply control was detected.",
+            actionLabel: "Open LinkedIn job"
+          }
         }
-      }
-    };
-  }
-  safeClick(easyApply);
-  const openedDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(), 15000, 350);
-  if (!openedDialog && !activeEasyApplyDialog()) {
-    return {
-      status: "needs_user_info",
-      message: "CareerPilot clicked Easy Apply, but LinkedIn did not open the application form.",
-      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", action: "easy_apply_clicked_no_modal" }
-    };
+      };
+    }
+    safeClick(easyApply);
+    const openedDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(), 15000, 350);
+    if (!openedDialog && !activeEasyApplyDialog()) {
+      return {
+        status: "needs_user_info",
+        message: "CareerPilot clicked Easy Apply, but LinkedIn did not open the application form.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", action: "easy_apply_clicked_no_modal" }
+      };
+    }
   }
 
   const filledFields = [];
@@ -456,8 +490,15 @@ async function applyLinkedInJob(job) {
 
     const next = findButton(/next|review|continue/i, root);
     if (next && !next.disabled) {
+      const beforeText = clean(root.innerText || "").slice(0, 1200);
       safeClick(next);
-      await waitUntil(() => activeEasyApplyDialog() !== root || hasSecurityBlock() || hasSubmittedSignal() || findButton(/submit application|submit|next|review|continue/i, activeEasyApplyDialog() || document), 10000, 350);
+      await waitUntil(() => {
+        const nextRoot = activeEasyApplyDialog();
+        if (!nextRoot || nextRoot !== root || hasSecurityBlock() || hasSubmittedSignal()) return true;
+        const afterText = clean(nextRoot.innerText || "").slice(0, 1200);
+        return Boolean(afterText && afterText !== beforeText) || Boolean(findButton(/submit application|submit/i, nextRoot));
+      }, 10000, 350);
+      await delay(500);
       continue;
     }
 

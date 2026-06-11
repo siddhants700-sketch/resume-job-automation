@@ -1,0 +1,248 @@
+import { callOpenAIJson } from "@/lib/openai";
+import { getProfileBundle } from "@/lib/profile";
+
+export type ApplicationQuestion = {
+  id: string;
+  label: string;
+  type: "text" | "textarea" | "select" | "radio" | "number";
+  options?: string[];
+};
+
+export type ResolvedAnswers = {
+  answers: Record<string, string>;
+  source: "openai" | "deterministic" | "none";
+};
+
+type ProfileBundle = NonNullable<Awaited<ReturnType<typeof getProfileBundle>>>;
+
+type Applicant = {
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  location: string;
+  currentTitle: string;
+  yearsOfExperience: number | null;
+  workAuthorization: string;
+  visaStatus: string;
+  expectedSalary: string;
+  noticePeriod: string;
+  linkedinUrl: string;
+  portfolioUrl: string;
+  githubUrl: string;
+  openToRelocation: boolean;
+  skills: string[];
+};
+
+function buildApplicant(profile: ProfileBundle): Applicant {
+  const parts = profile.user.full_name.trim().split(/\s+/).filter(Boolean);
+  const p = profile.profile;
+  return {
+    fullName: profile.user.full_name,
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" "),
+    email: profile.user.email,
+    phone: p?.phone ?? "",
+    location: p?.location ?? "",
+    currentTitle: p?.current_title ?? p?.desired_title ?? p?.profession ?? "",
+    yearsOfExperience: p?.years_of_experience ?? null,
+    workAuthorization: p?.work_authorization ?? "",
+    visaStatus: p?.visa_status ?? "",
+    expectedSalary: p?.expected_salary ?? "",
+    noticePeriod: p?.notice_period ?? "",
+    linkedinUrl: p?.linkedin_url ?? "",
+    portfolioUrl: p?.portfolio_url ?? "",
+    githubUrl: p?.github_url ?? "",
+    openToRelocation: Boolean(p?.open_to_relocation),
+    skills: profile.skills.map((skill) => skill.name)
+  };
+}
+
+function norm(value: string) {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isPlaceholderOption(value: string) {
+  return /^(select|choose|please select|pick one|prefer not|--|none)/i.test(value.trim()) || !value.trim();
+}
+
+function realOptions(options: string[]) {
+  return options.filter((option) => !isPlaceholderOption(option));
+}
+
+function matchOption(options: string[], wanted: string) {
+  const target = norm(wanted);
+  if (!target) return "";
+  return (
+    options.find((option) => norm(option) === target) ||
+    options.find((option) => norm(option).startsWith(target) || target.startsWith(norm(option))) ||
+    options.find((option) => norm(option).includes(target) || target.includes(norm(option))) ||
+    ""
+  );
+}
+
+function yesNo(options: string[], wantYes: boolean) {
+  const yes = options.find((option) => /^y(es)?\b/i.test(option.trim()));
+  const no = options.find((option) => /^no?\b/i.test(option.trim()));
+  return wantYes ? yes ?? "" : no ?? "";
+}
+
+function optionNumber(option: string) {
+  const match = option.match(/\d+(\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+
+// For "years of experience" dropdowns: pick the highest option the candidate
+// truthfully clears, or the lowest available when they have less than all.
+function numericOption(options: string[], years: number | null) {
+  const numeric = options
+    .map((option) => ({ option, value: optionNumber(option) }))
+    .filter((entry): entry is { option: string; value: number } => entry.value !== null)
+    .sort((a, b) => a.value - b.value);
+  if (!numeric.length) return "";
+  if (years === null) return numeric[Math.min(1, numeric.length - 1)].option;
+  const clears = numeric.filter((entry) => entry.value <= years);
+  return (clears.at(-1) ?? numeric[0]).option;
+}
+
+function authoritativeAuth(applicant: Applicant) {
+  const text = `${applicant.workAuthorization} ${applicant.visaStatus}`;
+  const positive = /citizen|permanent|green card|authorized|do not require|no sponsorship|without sponsorship|not require|pr\b/i.test(text);
+  const needsSponsor = /need|require|sponsor|h-?1b|visa|work permit/i.test(text) && !positive;
+  return { positive, needsSponsor };
+}
+
+function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant): string {
+  const label = norm(question.label);
+  const options = question.options ?? [];
+  const choices = realOptions(options);
+  const isChoice = question.type === "select" || question.type === "radio";
+
+  if (isChoice) {
+    const { positive, needsSponsor } = authoritativeAuth(applicant);
+    if (/sponsor|sponsorship/.test(label)) return yesNo(options, needsSponsor) || matchOption(options, needsSponsor ? "yes" : "no");
+    if (/authori|legally.*work|eligible.*work|right to work/.test(label)) return yesNo(options, positive || !needsSponsor) || choices[0] || "";
+    if (/current.*employee|previously.*employ|worked.*for|related to/.test(label)) return yesNo(options, false) || choices[0] || "";
+    if (/relocat/.test(label)) return yesNo(options, applicant.openToRelocation);
+    if (/agree|acknowledge|certify|consent|terms|privacy|confirm|understand/.test(label)) return yesNo(options, true) || matchOption(options, "accept") || choices[0] || "";
+    if (/year|experience/.test(label)) {
+      const numeric = numericOption(options, applicant.yearsOfExperience);
+      if (numeric) return numeric;
+    }
+    if (/gender|race|ethnic|veteran|disability|hispanic/.test(label)) {
+      return matchOption(options, "prefer not") || matchOption(options, "decline") || choices.at(-1) || options[0] || "";
+    }
+    return yesNo(options, true) || choices[0] || options[0] || "";
+  }
+
+  if (/first name/.test(label)) return applicant.firstName;
+  if (/last name|surname|family name/.test(label)) return applicant.lastName;
+  if (/full name|legal name|^name$|your name/.test(label)) return applicant.fullName;
+  if (/e-?mail/.test(label)) return applicant.email;
+  if (/phone|mobile|telephone|contact number/.test(label)) return applicant.phone;
+  if (/city|town|address|postal|zip|location/.test(label)) return applicant.location;
+  if (/linkedin/.test(label)) return applicant.linkedinUrl;
+  if (/github/.test(label)) return applicant.githubUrl;
+  if (/portfolio|website|personal site/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl;
+  if (/salary|compensation|expected pay|desired pay|ctc/.test(label)) return applicant.expectedSalary || "Negotiable";
+  if (/notice period|when.*start|availab/.test(label)) return applicant.noticePeriod || "Available immediately";
+  if (/years? of experience|total experience|how many years/.test(label)) {
+    return applicant.yearsOfExperience !== null ? String(applicant.yearsOfExperience) : "";
+  }
+  if (/current.*title|current.*role|job title|headline|position/.test(label)) return applicant.currentTitle;
+  if (/company|employer/.test(label)) return "";
+  return "";
+}
+
+function validateChoice(question: ApplicationQuestion, value: string) {
+  if (question.type !== "select" && question.type !== "radio") return value;
+  const options = question.options ?? [];
+  return matchOption(options, value);
+}
+
+async function aiAnswers(
+  applicant: Applicant,
+  profile: ProfileBundle,
+  job: { title?: string; company?: string; description?: string },
+  questions: ApplicationQuestion[]
+): Promise<Record<string, string>> {
+  const text = await callOpenAIJson(
+    [
+      {
+        role: "system",
+        content:
+          "You fill job-application form fields for a candidate using ONLY the provided profile facts. For each question, return the single best answer. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Keep free-text answers short and professional. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          job,
+          candidate: {
+            fullName: applicant.fullName,
+            currentTitle: applicant.currentTitle,
+            yearsOfExperience: applicant.yearsOfExperience,
+            workAuthorization: applicant.workAuthorization,
+            visaStatus: applicant.visaStatus,
+            location: applicant.location,
+            expectedSalary: applicant.expectedSalary,
+            noticePeriod: applicant.noticePeriod,
+            openToRelocation: applicant.openToRelocation,
+            skills: applicant.skills.slice(0, 40),
+            education: profile.education.map((entry) => ({ degree: entry.degree, school: entry.school_name, field: entry.field_of_study }))
+          },
+          questions
+        })
+      }
+    ],
+    { temperature: 0.1, timeoutMs: Number(process.env.OPENAI_ANSWER_TIMEOUT_MS ?? 9000) }
+  );
+
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text) as { answers?: Record<string, unknown> };
+    const raw = parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {};
+    const result: Record<string, string> = {};
+    for (const [id, value] of Object.entries(raw)) {
+      if (typeof value === "string" && value.trim()) result[id] = value.trim();
+      else if (typeof value === "number") result[id] = String(value);
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export async function resolveApplicationAnswers(input: {
+  userId: string;
+  job?: { title?: string; company?: string; description?: string };
+  questions: ApplicationQuestion[];
+}): Promise<ResolvedAnswers> {
+  const profile = await getProfileBundle(input.userId);
+  if (!profile) return { answers: {}, source: "none" };
+  const applicant = buildApplicant(profile);
+  const job = input.job ?? {};
+  const questions = input.questions.slice(0, 25);
+
+  const deterministic: Record<string, string> = {};
+  for (const question of questions) {
+    const value = deterministicAnswer(question, applicant);
+    if (value) deterministic[question.id] = value;
+  }
+
+  let source: ResolvedAnswers["source"] = "deterministic";
+  const merged: Record<string, string> = { ...deterministic };
+
+  const ai = await aiAnswers(applicant, profile, job, questions).catch((): Record<string, string> => ({}));
+  if (Object.keys(ai).length) {
+    source = "openai";
+    for (const question of questions) {
+      const candidate = ai[question.id];
+      if (!candidate) continue;
+      const valid = validateChoice(question, candidate);
+      if (valid) merged[question.id] = valid;
+    }
+  }
+
+  return { answers: merged, source };
+}

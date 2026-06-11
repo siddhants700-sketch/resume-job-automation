@@ -28,10 +28,13 @@ function disabled(control) {
   return Boolean(control.disabled || control.getAttribute("aria-disabled") === "true" || control.closest("[disabled], [aria-disabled='true']"));
 }
 
-function controls(root = document) {
+function allControls(root = document) {
   return Array.from(root.querySelectorAll("button, [role='button'], a[href], input[type='button'], input[type='submit']"))
-    .filter(visible)
-    .filter((control) => !disabled(control));
+    .filter(visible);
+}
+
+function controls(root = document) {
+  return allControls(root).filter((control) => !disabled(control));
 }
 
 function safeClick(element) {
@@ -78,25 +81,77 @@ function findButton(pattern, root = document) {
   return controls(root).find((button) => pattern.test(controlText(button)));
 }
 
+function actionText(control) {
+  return clean([
+    control.innerText,
+    control.value,
+    control.getAttribute("aria-label"),
+    control.getAttribute("title")
+  ].filter(Boolean).join(" "));
+}
+
+function stepActionKind(control) {
+  const label = actionText(control);
+  if (/submit application|^submit$/i.test(label)) return "submit";
+  if (/review your application|^review$/i.test(label)) return "review";
+  if (/continue to next step|^next$|^continue$/i.test(label)) return "next";
+  return "";
+}
+
+function findStepAction(root, includeDisabled = false) {
+  const candidates = (includeDisabled ? allControls(root) : controls(root))
+    .map((control) => ({ control, kind: stepActionKind(control) }))
+    .filter((item) => item.kind);
+  return candidates.find((item) => item.kind === "submit")
+    || candidates.find((item) => item.kind === "review")
+    || candidates.find((item) => item.kind === "next")
+    || null;
+}
+
 function activeEasyApplyDialog() {
-  const dialogs = Array.from(document.querySelectorAll("[role='dialog'], .jobs-easy-apply-modal, .artdeco-modal"))
-    .filter(visible);
-  const scored = dialogs
+  const modalSelector = "[role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .artdeco-modal, [data-test-modal], [data-test-easy-apply-modal]";
+  const candidates = new Set(Array.from(document.querySelectorAll(modalSelector)).filter(visible));
+
+  for (const control of allControls(document)) {
+    if (!stepActionKind(control)) continue;
+    const container = control.closest(modalSelector) || control.closest("form");
+    if (container && visible(container)) candidates.add(container);
+  }
+
+  const scored = Array.from(candidates)
     .map((dialog) => {
       const text = clean(dialog.innerText || "");
       const classes = typeof dialog.className === "string" ? dialog.className : "";
-      const fingerprint = `${classes} ${text}`.toLowerCase();
+      const fingerprint = `${classes} ${dialog.getAttribute("data-test-modal") || ""} ${dialog.getAttribute("aria-label") || ""} ${text}`.toLowerCase();
       let score = 0;
       if (/jobs-easy-apply|easy-apply/.test(fingerprint)) score += 100;
+      if (dialog.getAttribute("aria-modal") === "true" || dialog.getAttribute("role") === "dialog") score += 20;
       if (/easy apply|submit application|review your application|contact info|resume|additional questions|work authorization|phone country|email address|application/i.test(text)) score += 40;
-      if (findButton(/submit application|submit|next|review|continue/i, dialog)) score += 25;
+      if (findStepAction(dialog, true)) score += 60;
       if (dialog.querySelector("input, textarea, select")) score += 10;
       if (/messaging|conversation|chat|msg-overlay|message thread|your messages|inmail/i.test(fingerprint)) score -= 120;
       return { dialog, score };
     })
-    .filter((item) => item.score > 0)
+    .filter((item) => item.score >= 40)
     .sort((left, right) => right.score - left.score);
   return scored[0]?.dialog || null;
+}
+
+function easyApplySignature(root) {
+  if (!root) return "";
+  const headings = Array.from(root.querySelectorAll("h1, h2, h3, legend, [role='heading']"))
+    .filter(visible)
+    .map((element) => clean(element.innerText || element.textContent || ""))
+    .filter(Boolean)
+    .join(" | ");
+  const actions = allControls(root)
+    .map(actionText)
+    .filter((label) => /submit application|review your application|continue to next step|^submit$|^review$|^next$|^continue$/i.test(label))
+    .join(" | ");
+  const progress = Array.from(root.querySelectorAll("[role='progressbar'], progress"))
+    .map((element) => `${element.getAttribute("aria-valuenow") || ""}:${element.getAttribute("value") || ""}`)
+    .join(" | ");
+  return clean(`${headings} ${actions} ${progress} ${root.innerText || ""}`).slice(0, 2400);
 }
 
 function findEasyApplyButton() {
@@ -128,7 +183,7 @@ async function openExternalApply(job, controlOverride = null) {
   safeClick(control);
   const modalOrBlock = await waitUntil(
     () => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(),
-    8000,
+    20000,
     350
   );
   if (activeEasyApplyDialog()) return { status: "linkedin_easy_apply_opened" };
@@ -331,7 +386,16 @@ function hasSecurityBlock() {
 
 function hasSubmittedSignal() {
   const text = clean(document.body?.innerText || "");
-  return /application submitted|your application was sent|application sent|applied successfully|you've applied/i.test(text);
+  return /application submitted|application has been submitted|your application was sent|application sent|applied successfully|you've applied/i.test(text);
+}
+
+function hasAppliedJobSignal() {
+  if (hasSubmittedSignal()) return true;
+  const jobDetails = document.querySelector(".jobs-unified-top-card, .jobs-details__main-content, .job-view-layout, main");
+  if (!jobDetails) return false;
+  return Array.from(jobDetails.querySelectorAll("button, [role='button'], span, div"))
+    .filter(visible)
+    .some((element) => /^(applied|application submitted)$/i.test(clean(element.innerText || element.textContent || element.getAttribute("aria-label") || "")));
 }
 
 function hasClosedApplicationSignal() {
@@ -340,20 +404,27 @@ function hasClosedApplicationSignal() {
 }
 
 function requiredBlockers(root = activeEasyApplyDialog() || document) {
-  return Array.from(root.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
+  const blockers = Array.from(root.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
     .filter(visible)
     .map((input) => {
       const tag = input.tagName.toLowerCase();
       const type = (input.getAttribute("type") || "").toLowerCase();
       const label = fieldLabel(input) || "required field";
-      if ((type === "checkbox" || type === "radio") && !input.checked) return label;
+      if (type === "radio") {
+        const name = input.getAttribute("name");
+        const group = name
+          ? Array.from(root.querySelectorAll(`input[type='radio'][name="${CSS.escape(name)}"]`))
+          : [input];
+        return group.some((radio) => radio.checked) ? "" : label;
+      }
+      if (type === "checkbox" && !input.checked) return label;
       if (type === "file" && !input.files?.length) return label;
       if (tag === "select" && !input.value) return label;
       if (type !== "checkbox" && type !== "radio" && type !== "file" && !clean(input.value)) return label;
       return "";
     })
-    .filter(Boolean)
-    .slice(0, 10);
+    .filter(Boolean);
+  return Array.from(new Set(blockers)).slice(0, 10);
 }
 
 async function waitForLinkedInJobAction() {
@@ -368,6 +439,167 @@ async function waitForLinkedInJobAction() {
     if (externalApply) return { kind: "external_apply", element: externalApply };
     return null;
   }, 30000, 500);
+}
+
+async function clickStepAndVerify(action, root) {
+  const beforeSignature = easyApplySignature(root);
+  const maxAttempts = action.kind === "submit" ? 1 : 2;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const currentRoot = activeEasyApplyDialog() || root;
+    const currentAction = findStepAction(currentRoot);
+    if (!currentAction || currentAction.kind !== action.kind || disabled(currentAction.control)) {
+      return { changed: false, reason: "action_not_available" };
+    }
+
+    safeClick(currentAction.control);
+    const transition = await waitUntil(() => {
+      if (hasSecurityBlock()) return { kind: "security" };
+      if (hasClosedApplicationSignal()) return { kind: "closed" };
+      if (hasAppliedJobSignal()) return { kind: "submitted" };
+      const nextRoot = activeEasyApplyDialog();
+      if (!nextRoot) return null;
+      const nextSignature = easyApplySignature(nextRoot);
+      if (nextRoot !== currentRoot || (nextSignature && nextSignature !== beforeSignature)) {
+        return { kind: "step_changed", root: nextRoot };
+      }
+      return null;
+    }, 12000, 350);
+
+    if (transition) return { changed: true, transition };
+    await delay(700);
+  }
+
+  return { changed: false, reason: "page_did_not_change" };
+}
+
+async function completeLinkedInEasyApply(job) {
+  const initialDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
+  if (hasSecurityBlock()) {
+    return {
+      status: "needs_user_info",
+      message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
+  if (hasClosedApplicationSignal()) {
+    return {
+      status: "failed",
+      message: "This employer is no longer accepting applications for this job.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
+    };
+  }
+  if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+    return {
+      status: "submitted",
+      confirmationNumber: `CP-LI-${Date.now()}`,
+      message: "LinkedIn shows this application as submitted.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
+  if (!initialDialog || !activeEasyApplyDialog()) {
+    return {
+      status: "linkedin_easy_apply_not_found",
+      message: "CareerPilot could not find the open LinkedIn Easy Apply form.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+    };
+  }
+
+  const filledFields = [];
+  const actionTrace = [];
+  let attachedResume = false;
+
+  for (let step = 0; step < 12; step += 1) {
+    const dialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
+    if (hasSecurityBlock()) {
+      return {
+        status: "needs_user_info",
+        message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", filledFields, actionTrace }
+      };
+    }
+    if (hasClosedApplicationSignal()) {
+      return {
+        status: "failed",
+        message: "This employer is no longer accepting applications for this job.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed", filledFields, attachedResume, actionTrace }
+      };
+    }
+    if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+      return {
+        status: "submitted",
+        confirmationNumber: `CP-LI-${Date.now()}`,
+        message: "CareerPilot submitted the LinkedIn Easy Apply form through the Chrome companion.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
+      };
+    }
+    if (!dialog || !activeEasyApplyDialog()) {
+      return {
+        status: "needs_user_info",
+        message: "LinkedIn closed or replaced the Easy Apply form before CareerPilot could verify submission.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
+      };
+    }
+
+    const root = activeEasyApplyDialog();
+    const filled = await fillVisibleFields(job);
+    filledFields.push(...filled.filled);
+    attachedResume = attachedResume || filled.attachedResume;
+    await delay(1000);
+
+    const currentRoot = activeEasyApplyDialog() || root;
+    const action = findStepAction(currentRoot);
+    if (!action) {
+      const disabledAction = findStepAction(currentRoot, true);
+      const blockers = requiredBlockers(currentRoot);
+      return {
+        status: "needs_user_info",
+        message: blockers.length
+          ? `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`
+          : disabledAction
+            ? `LinkedIn kept the ${disabledAction.kind === "next" ? "Next" : disabledAction.kind === "review" ? "Review" : "Submit"} button disabled after CareerPilot filled the visible fields.`
+            : "LinkedIn asked for a field CareerPilot could not confidently finish.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers, actionTrace }
+      };
+    }
+
+    if (action.kind === "submit") {
+      const blockers = requiredBlockers(currentRoot);
+      if (blockers.length) {
+        return {
+          status: "needs_user_info",
+          message: `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
+          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers, actionTrace }
+        };
+      }
+    }
+
+    actionTrace.push({ step: step + 1, action: action.kind, label: actionText(action.control).slice(0, 120) });
+    const result = await clickStepAndVerify(action, currentRoot);
+    if (result.transition?.kind === "security") continue;
+    if (result.transition?.kind === "closed") continue;
+    if (result.transition?.kind === "submitted" || (action.kind === "submit" && hasAppliedJobSignal())) {
+      return {
+        status: "submitted",
+        confirmationNumber: `CP-LI-${Date.now()}`,
+        message: "CareerPilot submitted the LinkedIn Easy Apply form through the Chrome companion.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
+      };
+    }
+    if (!result.changed) {
+      return {
+        status: "needs_user_info",
+        message: `CareerPilot clicked ${action.kind === "next" ? "Next" : action.kind === "review" ? "Review" : "Submit"}, but LinkedIn did not advance the form.`,
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace, reason: result.reason }
+      };
+    }
+  }
+
+  return {
+    status: "needs_user_info",
+    message: "LinkedIn Easy Apply had more steps than CareerPilot could complete in one pass.",
+    evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
+  };
 }
 
 async function applyLinkedInJob(job) {
@@ -434,86 +666,7 @@ async function applyLinkedInJob(job) {
       };
     }
   }
-
-  const filledFields = [];
-  let attachedResume = false;
-  for (let step = 0; step < 10; step += 1) {
-    const dialog = activeEasyApplyDialog();
-    if (hasSecurityBlock()) {
-      return {
-        status: "needs_user_info",
-        message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", filledFields }
-      };
-    }
-    if (hasClosedApplicationSignal()) {
-      return {
-        status: "failed",
-        message: "This employer is no longer accepting applications for this job.",
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed", filledFields, attachedResume }
-      };
-    }
-
-    const filled = await fillVisibleFields(job);
-    filledFields.push(...filled.filled);
-    attachedResume = attachedResume || filled.attachedResume;
-    await delay(800);
-
-    const root = activeEasyApplyDialog() || dialog || document;
-    const submit = findButton(/submit application|submit/i, root);
-    if (submit && !submit.disabled) {
-      const blockers = requiredBlockers(root);
-      if (blockers.length) {
-        return {
-          status: "needs_user_info",
-          message: `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
-          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers }
-        };
-      }
-      safeClick(submit);
-      await waitUntil(() => hasSubmittedSignal() || !activeEasyApplyDialog() || hasSecurityBlock(), 10000, 350);
-      if (hasSubmittedSignal() || !activeEasyApplyDialog()) {
-        return {
-          status: "submitted",
-          confirmationNumber: `CP-LI-${Date.now()}`,
-          message: "CareerPilot submitted the LinkedIn Easy Apply form through the Chrome companion.",
-          evidence: {
-            portal: "linkedin",
-            url: window.location.href,
-            companion: "chrome_extension",
-            attachedResume,
-            filledFields
-          }
-        };
-      }
-    }
-
-    const next = findButton(/next|review|continue/i, root);
-    if (next && !next.disabled) {
-      const beforeText = clean(root.innerText || "").slice(0, 1200);
-      safeClick(next);
-      await waitUntil(() => {
-        const nextRoot = activeEasyApplyDialog();
-        if (!nextRoot || nextRoot !== root || hasSecurityBlock() || hasSubmittedSignal()) return true;
-        const afterText = clean(nextRoot.innerText || "").slice(0, 1200);
-        return Boolean(afterText && afterText !== beforeText) || Boolean(findButton(/submit application|submit/i, nextRoot));
-      }, 10000, 350);
-      await delay(500);
-      continue;
-    }
-
-    return {
-      status: "needs_user_info",
-      message: "LinkedIn asked for a field CareerPilot could not confidently finish.",
-      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields }
-    };
-  }
-
-  return {
-    status: "needs_user_info",
-    message: "LinkedIn Easy Apply had more steps than CareerPilot could safely complete in one pass.",
-    evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields }
-  };
+  return completeLinkedInEasyApply(job);
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -529,6 +682,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({
           status: "failed",
           message: error instanceof Error ? error.message : "CareerPilot could not complete LinkedIn Easy Apply.",
+          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+        })
+      );
+    return true;
+  }
+
+  if (message?.type === "CONTINUE_LINKEDIN_EASY_APPLY") {
+    completeLinkedInEasyApply(message.job || {})
+      .then(sendResponse)
+      .catch((error) =>
+        sendResponse({
+          status: "failed",
+          message: error instanceof Error ? error.message : "CareerPilot could not continue LinkedIn Easy Apply.",
           evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
         })
       );

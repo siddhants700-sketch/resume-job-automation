@@ -135,11 +135,9 @@ export function CareerOrbitScene() {
     const canvas = canvasRef.current;
     const host = hostRef.current;
     if (!canvas || !host) return;
-    const desktopQuery = window.matchMedia("(min-width: 1024px)");
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (!desktopQuery.matches) return;
 
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -226,13 +224,15 @@ export function CareerOrbitScene() {
     let frame = 0;
     let scrollProgress = 0;
     let active = true;
+    let compact = false;
 
     const resize = () => {
       const rect = host.getBoundingClientRect();
+      compact = rect.width < 900;
       renderer.setSize(rect.width, rect.height, false);
       camera.aspect = rect.width / Math.max(rect.height, 1);
-      camera.position.z = rect.width < 720 ? 8.8 : 6.9;
-      root.scale.setScalar(rect.width < 720 ? 0.62 : 1.08);
+      camera.position.z = compact ? 8.6 : 6.9;
+      root.scale.setScalar(compact ? 0.68 : 1.08);
       camera.updateProjectionMatrix();
     };
 
@@ -245,8 +245,8 @@ export function CareerOrbitScene() {
       root.rotation.y = -0.62 + scrollProgress * 1.72 + Math.sin(time * 0.32) * 0.04;
       root.rotation.x = -0.2 + scrollProgress * 0.42;
       root.rotation.z = -0.08 + scrollProgress * 0.18;
-      root.position.x = 0.95 - scrollProgress * 0.72;
-      root.position.y = -0.18 + scrollProgress * 0.22;
+      root.position.x = compact ? 0.08 - scrollProgress * 0.28 : 0.95 - scrollProgress * 0.72;
+      root.position.y = compact ? -0.04 + scrollProgress * 0.12 : -0.18 + scrollProgress * 0.22;
       panels[0].position.z = 0.15 + scrollProgress * 0.48;
       panels[1].position.z = 0.72 - scrollProgress * 0.28;
       panels[2].position.z = -0.08 + scrollProgress * 0.72;
@@ -255,8 +255,8 @@ export function CareerOrbitScene() {
       panels.forEach((panel, index) => {
         panel.position.y += Math.sin(time * 0.9 + index * 1.3) * 0.0018;
       });
-      camera.position.x = (scrollProgress - 0.5) * 1.05;
-      camera.position.y = 0.18 + scrollProgress * 0.22;
+      camera.position.x = (scrollProgress - 0.5) * (compact ? 0.36 : 1.05);
+      camera.position.y = compact ? 0.08 + scrollProgress * 0.12 : 0.18 + scrollProgress * 0.22;
       camera.lookAt(0, 0.05, 0);
       renderer.render(scene, camera);
     };
@@ -298,14 +298,8 @@ export function CareerOrbitScene() {
   }, []);
 
   return (
-    <>
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-20 top-80 z-[4] overflow-hidden lg:hidden">
-        <img src="/hero-career-dashboard.png" alt="" className="absolute right-[-46%] top-0 w-[118%] max-w-none rotate-[-4deg] opacity-20 saturate-150" />
-        <div className="absolute inset-x-0 bottom-0 h-28 bg-[linear-gradient(180deg,rgba(248,250,247,0)_0%,rgba(248,250,247,0.9)_100%)]" />
-      </div>
-      <div ref={hostRef} className="pointer-events-none absolute inset-y-0 right-[-3%] z-[5] hidden w-[68%] opacity-90 lg:block">
-        <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
-      </div>
-    </>
+    <div ref={hostRef} className="pointer-events-none absolute inset-x-[-42%] bottom-24 top-[330px] z-[5] opacity-[0.72] sm:inset-x-[-26%] sm:top-[320px] lg:inset-y-0 lg:left-auto lg:right-[-3%] lg:w-[68%] lg:opacity-90">
+      <canvas ref={canvasRef} className="h-full w-full" aria-hidden="true" />
+    </div>
   );
 }

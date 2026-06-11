@@ -268,6 +268,9 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
                   </button>
                   {job.resumeId ? (
                     <>
+                      <Link href={`/resumes/${job.resumeId}`} className="focus-ring glass-primary px-3 py-2 text-xs font-semibold hover:brightness-105">
+                        View resume
+                      </Link>
                       <button type="button" onClick={() => job.resumeId && downloadResume(job.resumeId, "pdf")} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
                         PDF
                       </button>

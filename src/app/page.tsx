@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, Bot, CheckCircle2, Database, FileCheck2, FileText, Lock, Radar, SearchCheck, ShieldCheck, Sparkles, Workflow, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, FileCheck2, FileText, Lock, Radar, RefreshCw, Search, ShieldCheck, Sparkles, WandSparkles, XCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { CareerOrbitScene } from "@/components/career-orbit-scene";
+import { DemoAccessButton } from "@/components/demo-access-button";
 import { Hero3DScrollStack } from "@/components/hero-3d-scroll-stack";
 
 const productMoments = [
@@ -26,19 +27,19 @@ const productMoments = [
 ];
 
 const metrics = [
-  ["90%+", "target match when truthfully possible"],
-  ["0", "unapproved submissions"],
-  ["2", "strict user roles"],
-  ["100%", "user-scoped records"]
+  ["1 profile", "reused across tailored resumes"],
+  ["92%", "sample ATS match in the live demo"],
+  ["PDF + DOCX", "download-ready resume formats"],
+  ["You", "approve before any submission"]
 ];
 
-const agentPipeline = [
-  { icon: Database, title: "Profile agent", text: "Parses the resume, asks knockout questions once, and stores reusable answers." },
-  { icon: SearchCheck, title: "Scout agent", text: "Filters titles, locations, portals, seniority, and run limits before a job enters the queue." },
-  { icon: Sparkles, title: "Tailor agent", text: "Creates the strict resume format and optional cover letter from the resume plus job description." },
-  { icon: Bot, title: "Apply agent", text: "Prefills known fields, uses allowed non-sensitive fallbacks, and pauses on exceptions." },
-  { icon: FileCheck2, title: "Receipt agent", text: "Moves jobs into Applied only when the runner reports a successful submission." },
-  { icon: Workflow, title: "Learning loop", text: "Drafts and missing fields feed back into the profile so each run needs less input." }
+const workflowSteps = [
+  { icon: Search, title: "Search jobs", text: "Choose a role, location, work style, and keywords. Results are ranked against your saved profile." },
+  { icon: Radar, title: "Compare matches", text: "See the estimated ATS fit, source, requirements, and role details before selecting anything." },
+  { icon: WandSparkles, title: "Tailor the resume", text: "Generate a role-specific resume and optional cover letter using only facts already in your profile." },
+  { icon: ClipboardCheck, title: "Review the application", text: "Check the resume, saved answers, missing fields, and portal method before approving the next step." },
+  { icon: FileCheck2, title: "Track the outcome", text: "Keep submitted, paused, and unsuccessful attempts together with the relevant job and resume." },
+  { icon: RefreshCw, title: "Reuse what works", text: "Your profile and reusable answers make the next search and resume faster without losing your review step." }
 ];
 
 const guardrails = [
@@ -64,6 +65,8 @@ const structuredData = {
 };
 
 export default function LandingPage() {
+  const demoEnabled = process.env.DEMO_MODE === "true";
+
   return (
     <main className="min-h-screen overflow-hidden bg-[#fffaf2] text-ink">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
@@ -71,7 +74,7 @@ export default function LandingPage() {
         <div className="absolute inset-0 opacity-[0.16] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
         <div className="absolute inset-x-0 top-0 h-2 bg-[linear-gradient(90deg,#70f0c7_0%,#7bd3ff_38%,#e5a23b_74%,#d96a5b_100%)]" />
         <div className="absolute inset-y-0 right-0 hidden w-[58%] bg-[linear-gradient(90deg,rgba(255,250,242,0)_0%,rgba(112,240,199,0.22)_42%,rgba(123,211,255,0.2)_70%,rgba(229,162,59,0.14)_100%)] md:block" />
-        <div className="relative min-h-[760px] overflow-hidden sm:min-h-[calc(100vh-56px)]">
+        <div className="relative min-h-[920px] overflow-hidden sm:min-h-[900px] lg:min-h-[calc(100vh-56px)]">
           <CareerOrbitScene />
           <Hero3DScrollStack />
 
@@ -84,13 +87,11 @@ export default function LandingPage() {
               <Link href="/login" className="rounded-full px-4 py-2 text-sm font-semibold text-ink hover:bg-white">
                 Login
               </Link>
-              <Link href="/signup" className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black">
-                Signup
-              </Link>
+              {demoEnabled ? <DemoAccessButton label="Live demo" className="focus-ring inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-black" /> : null}
             </div>
           </nav>
 
-          <div className="relative z-10 mx-auto flex min-h-[760px] max-w-7xl flex-col px-5 pb-8 pt-28 sm:min-h-[calc(100vh-56px)] sm:px-8 sm:pb-10 lg:px-10">
+          <div className="relative z-10 mx-auto flex min-h-[920px] max-w-7xl flex-col px-5 pb-8 pt-28 sm:min-h-[900px] sm:px-8 sm:pb-10 lg:min-h-[calc(100vh-56px)] lg:px-10">
             <div className="grid flex-1 gap-10 lg:grid-cols-[0.88fr_0.82fr] lg:items-center">
               <div className="max-w-3xl">
                 <p className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/72 px-4 py-2 text-sm font-semibold text-ink shadow-[0_16px_46px_rgba(18,27,26,0.12)] backdrop-blur-xl">
@@ -104,11 +105,9 @@ export default function LandingPage() {
                   A private career command center that turns your profile into tailored resumes, ranked jobs, draft-safe applications, and review-ready submissions.
                 </p>
                 <div className="mt-9 flex flex-wrap gap-3">
-                  <Link href="/signup" className="inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#101716_0%,#12705d_100%)] px-6 py-3 text-sm font-semibold text-white shadow-[0_18px_48px_rgba(18,112,93,0.28)] hover:brightness-105">
-                    Start building <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                  </Link>
-                  <Link href="/login" className="rounded-full border border-white/80 bg-white/76 px-6 py-3 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl hover:bg-white">
-                    Sign in
+                  {demoEnabled ? <DemoAccessButton className="focus-ring inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#101716_0%,#12705d_100%)] px-6 py-3 text-sm font-semibold text-white shadow-[0_18px_48px_rgba(18,112,93,0.28)] hover:brightness-105" /> : null}
+                  <Link href="/signup" className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/82 px-6 py-3 text-sm font-semibold text-ink shadow-sm backdrop-blur-xl hover:bg-white">
+                    Create account <ArrowRight aria-hidden="true" className="h-4 w-4" />
                   </Link>
                 </div>
               </div>
@@ -156,10 +155,10 @@ export default function LandingPage() {
           </div>
           <div className="grid gap-3">
             {[
-              ["Private profile", "Every user-specific query is scoped by user_id. Regular users never see another user record."],
-              ["Resume engine", "Keyword matching, ATS score reasoning, missing gaps, and PDF export without inventing experience."],
-              ["Application drafts", "Missing fields, unknown questions, login needs, and unsupported portals are saved instead of forced."],
-              ["Master admin", "User management, applications, resumes, drafts, logs, and analytics stay behind master_admin access."]
+              ["Search with context", "CareerPilot uses your role targets, location, skills, and preferences to rank the jobs worth reviewing first."],
+              ["Understand the match", "Every result shows its source, requirements, estimated fit, and the details you should inspect before selecting it."],
+              ["Generate with evidence", "The tailored resume draws only from your saved experience, skills, education, and measurable achievements."],
+              ["Stay in control", "Application preparation stops for missing information, login steps, legal questions, or anything that needs your decision."]
             ].map(([title, body]) => (
               <div key={title} className="grid gap-4 border-t border-white/12 py-6 sm:grid-cols-[0.36fr_1fr]">
                 <h3 className="text-lg font-semibold">{title}</h3>
@@ -175,13 +174,13 @@ export default function LandingPage() {
         <div className="relative mx-auto max-w-7xl">
           <div className="grid gap-6 lg:grid-cols-[0.82fr_1.18fr] lg:items-end">
             <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand">How Autopilot Works</p>
+              <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand">See the complete flow</p>
               <h2 className="mt-4 text-4xl font-semibold leading-none tracking-normal text-ink sm:text-5xl">
-                A job-search agent team with checkpoints.
+                Search, tailor, review, and track in one place.
               </h2>
             </div>
             <p className="max-w-3xl text-base leading-7 text-slate-600 lg:justify-self-end">
-              CareerPilot uses a guided agent flow: profile, scout, tailor, apply, receipt, and learning loop. The goal is fewer repeated clicks without pretending to be the user.
+              The live demo starts with a completed sample profile, runs a fast job search, and lets you generate a real resume preview before preparing an application review.
             </p>
           </div>
           <div className="mt-8 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -201,17 +200,17 @@ export default function LandingPage() {
                 ))}
               </ul>
             </article>
-            {agentPipeline.map((agent) => {
-              const Icon = agent.icon;
+            {workflowSteps.map((step) => {
+              const Icon = step.icon;
               return (
-                <article key={agent.title} className="min-h-[196px] rounded-2xl border border-white/70 bg-white/68 p-5 shadow-[0_22px_70px_rgba(18,27,26,0.10)] backdrop-blur-2xl">
+                <article key={step.title} className="min-h-[196px] rounded-2xl border border-white bg-white/92 p-5 text-ink shadow-[0_22px_70px_rgba(18,27,26,0.10)] backdrop-blur-2xl">
                   <div className="flex items-center gap-3">
                     <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white shadow-sm">
                       <Icon aria-hidden="true" className="h-4 w-4" />
                     </span>
-                    <h3 className="font-semibold text-ink">{agent.title}</h3>
+                    <h3 className="font-semibold text-ink">{step.title}</h3>
                   </div>
-                  <p className="mt-3 text-sm leading-6 text-slate-600">{agent.text}</p>
+                  <p className="mt-3 text-sm leading-6 text-slate-700">{step.text}</p>
                 </article>
               );
             })}
@@ -228,9 +227,7 @@ export default function LandingPage() {
                 It assists. It does not pretend to be you.
               </h2>
             </div>
-            <Link href="/signup" className="inline-flex w-fit items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white hover:bg-black">
-              Create your profile <ArrowRight aria-hidden="true" className="h-4 w-4" />
-            </Link>
+            {demoEnabled ? <DemoAccessButton className="focus-ring inline-flex w-fit items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white hover:bg-black" /> : <Link href="/signup" className="inline-flex w-fit items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white hover:bg-black">Create your profile <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>}
           </div>
           <div className="mt-12 grid gap-4 md:grid-cols-3">
             {[

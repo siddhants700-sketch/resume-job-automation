@@ -18,7 +18,9 @@ type SetupStatus = {
 };
 
 export function AppShell({ user, setup, children }: { user: ShellUser; setup: SetupStatus; children: React.ReactNode }) {
-  const serverLocked = !setup.linkedInConnected || !setup.googleConnected;
+  const demoEmail = (process.env.DEMO_USER_EMAIL || "user@example.com").toLowerCase();
+  const isDemoUser = process.env.DEMO_MODE === "true" && user.email.toLowerCase() === demoEmail;
+  const serverLocked = !isDemoUser && (!setup.linkedInConnected || !setup.googleConnected);
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e8fff6_0,#f6f7f2_32%,#eef7ff_70%,#fff6e8_100%)]">
@@ -38,7 +40,6 @@ export function AppShell({ user, setup, children }: { user: ShellUser; setup: Se
                   <p className="text-xs text-slate-500">Signed in as</p>
                   <p className="text-sm font-semibold text-ink">{user.full_name}</p>
                 </div>
-                <span className="glass-pill px-3 py-1 text-xs font-semibold capitalize text-slate-600">{user.role.replace(/_/g, " ")}</span>
                 <LogoutButton />
               </div>
             </div>
@@ -49,7 +50,7 @@ export function AppShell({ user, setup, children }: { user: ShellUser; setup: Se
         </div>
       </header>
       <main className={`mx-auto max-w-[1500px] px-4 py-6 pb-32 transition sm:px-6 lg:px-8 ${serverLocked ? "pointer-events-none select-none opacity-35 grayscale" : ""}`}>{children}</main>
-      <SetupGate userName={user.full_name} linkedInConnected={setup.linkedInConnected} googleConnected={setup.googleConnected} />
+      {isDemoUser ? null : <SetupGate userName={user.full_name} linkedInConnected={setup.linkedInConnected} googleConnected={setup.googleConnected} />}
       <FloatingAssistant />
     </div>
   );

@@ -34,7 +34,7 @@ export function AuthPageShell({ children }: { children: React.ReactNode }) {
           </div>
           <p className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
             <Lock aria-hidden="true" className="h-4 w-4" />
-            User-scoped records, OTP signup, and password reset are built in.
+            Your profile and application history stay inside your private workspace.
           </p>
         </section>
 

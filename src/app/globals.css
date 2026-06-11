@@ -144,18 +144,36 @@ input:checked + .glass-switch-track .glass-switch-knob {
   transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px);
   transform-style: preserve-3d;
   will-change: transform;
+  animation: hero-card-one-float 6.2s ease-in-out infinite;
 }
 
 .hero-scroll-card-two {
   transform: rotateX(5deg) rotateY(-14deg) translate3d(0, 0, 120px);
   transform-style: preserve-3d;
   will-change: transform;
+  animation: hero-card-two-float 5.6s ease-in-out infinite;
 }
 
 .hero-scroll-card-three {
   transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px);
   transform-style: preserve-3d;
   will-change: transform;
+  animation: hero-card-three-float 6.8s ease-in-out infinite;
+}
+
+@keyframes hero-card-one-float {
+  0%, 100% { transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px); }
+  50% { transform: rotateX(12deg) rotateY(-16deg) translate3d(-8px, -10px, 96px); }
+}
+
+@keyframes hero-card-two-float {
+  0%, 100% { transform: rotateX(5deg) rotateY(-14deg) translate3d(0, 0, 120px); }
+  50% { transform: rotateX(9deg) rotateY(-24deg) translate3d(10px, 8px, 144px); }
+}
+
+@keyframes hero-card-three-float {
+  0%, 100% { transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px); }
+  50% { transform: rotateX(4deg) rotateY(28deg) translate3d(-8px, 10px, 64px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

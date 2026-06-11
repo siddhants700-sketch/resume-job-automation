@@ -1,6 +1,6 @@
 # CareerPilot Resume and Application Automation
 
-CareerPilot is a full-stack Next.js MVP for private career profiles, tailored ATS-friendly resume generation, compliant job discovery, user-approved application preparation, draft handling, and master-admin oversight.
+CareerPilot is a full-stack Next.js MVP for private career profiles, tailored ATS-friendly resume generation, compliant job discovery, user-approved application preparation, and application tracking.
 
 The app is intentionally conservative about job application automation. It does not bypass CAPTCHA, login security, two-factor authentication, anti-bot controls, website restrictions, or platform terms. Where official APIs are unavailable, it prepares a manual/browser-assist workflow and always requires user approval before a submission is marked submitted.
 
@@ -54,12 +54,11 @@ PATH=/Users/sidsmac/.cache/codex-runtimes/codex-primary-runtime/dependencies/nod
 
 This workspace includes `@next/swc-wasm-nodejs` so Next can use the wasm compiler fallback when native SWC loading is blocked.
 
-## Seeded Accounts
+## Interactive Demo
 
-- Master Admin: `master@example.com` / `MasterAdmin123!`
-- Example User: `user@example.com` / `ExampleUser123!`
+Set `DEMO_MODE=true`, configure `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD`, then run `pnpm seed`. The landing page and login page will show a one-click live demo button using that regular sample user. The demo opens a prefilled job search, returns safe sample jobs immediately, and supports the real select, resume generation, ATS preview, download, and application-review flow.
 
-Change these credentials before using the app outside local development.
+No administrator account is created by default. To seed one privately, set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` before running `pnpm seed`. Never commit those values.
 
 ## Important Integration Notes
 
@@ -77,7 +76,7 @@ Change these credentials before using the app outside local development.
 - Per-job tailored resume generation with ATS scoring and keyword gaps
 - Application preparation, missing-field drafts, and final review
 - Applied jobs dashboard with filters and status actions
-- Master admin dashboards for users, applications, resumes, logs, and analytics
+- Optional private operations dashboards when an administrator is explicitly configured
 
 ## Tests
 
@@ -89,7 +88,7 @@ The included test focuses on the most important safety boundary: regular users c
 
 ## GitHub And Vercel Deployment
 
-Before publishing, change the seeded credentials in `prisma/seed.ts`, generate a strong `SESSION_SECRET`, and make sure `.env` is not committed. The `.gitignore` already excludes local environment files.
+Before publishing, generate a strong `SESSION_SECRET` and make sure `.env` is not committed. The `.gitignore` already excludes local environment files. Keep administrator seed values private.
 
 ### Put The Project On GitHub
 
@@ -112,10 +111,11 @@ Use a private repository until real user data handling, production credentials, 
 2. Add a production PostgreSQL database and set `DATABASE_URL` in Vercel environment variables.
 3. Add `SESSION_SECRET` with at least 32 characters.
 4. Set `APP_URL` to the production URL, for example `https://your-domain.com`.
-5. Add email verification variables: `RESEND_API_KEY` and `EMAIL_FROM`.
-6. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_CX`, `LINKEDIN_JOBS_API_URL`, `LINKEDIN_JOBS_API_KEY`, `INDEED_JOBS_API_URL`, `INDEED_JOBS_API_KEY`, and `JOB_DIRECT_CRAWLERS_ENABLED`.
-7. Deploy with the default build command, `pnpm build`. The build script runs production-safe Prisma migrations before compiling Next.js.
-8. If you need to run migrations manually, use:
+5. For the portfolio demo, set `DEMO_MODE=true`, `DEMO_USER_EMAIL`, and `DEMO_USER_PASSWORD`, then run `pnpm seed` once against the production database.
+6. Add email verification variables: `RESEND_API_KEY` and `EMAIL_FROM`.
+7. Add AI/search integration keys only if you are using them: `OPENAI_API_KEY`, `OPENAI_MODEL`, `SERPAPI_API_KEY`, `BING_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_API_KEY`, `GOOGLE_CUSTOM_SEARCH_CX`, `LINKEDIN_JOBS_API_URL`, `LINKEDIN_JOBS_API_KEY`, `INDEED_JOBS_API_URL`, `INDEED_JOBS_API_KEY`, and `JOB_DIRECT_CRAWLERS_ENABLED`.
+8. Deploy with the default build command, `pnpm build`. The build script runs production-safe Prisma migrations before compiling Next.js.
+9. If you need to run migrations manually, use:
 
    ```bash
    pnpm prisma:migrate:deploy

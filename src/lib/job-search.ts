@@ -12,6 +12,7 @@ export type JobSearchInput = {
   keywords: string[];
   excluded_keywords: string[];
   requested_count: number;
+  demo?: boolean;
 };
 
 export type SearchJobResult = {
@@ -958,6 +959,12 @@ function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
 
 export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Promise<SearchJobResult[]> {
   const searchInput = normalizeSearchInput(input);
+  if (searchInput.demo) {
+    return sampleJobs(searchInput).map((job) => ({
+      ...job,
+      estimated_match_score: scoreAtsMatch(profile, job).score
+    }));
+  }
   const target = discoveryTargetCount(searchInput);
   const discoveredJobs = await progressiveProviderJobs(searchInput);
   const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs).filter(hasRealEmployer);

@@ -46,16 +46,20 @@ async function upsertUser({
 }
 
 async function main() {
-  const master = await upsertUser({
-    email: "master@example.com",
-    password: "MasterAdmin123!",
-    fullName: "Master Admin",
-    role: "master_admin"
-  });
+  const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  const master = adminEmail && adminPassword
+    ? await upsertUser({
+        email: adminEmail,
+        password: adminPassword,
+        fullName: "CareerPilot Admin",
+        role: "master_admin"
+      })
+    : null;
 
   const user = await upsertUser({
-    email: "user@example.com",
-    password: "ExampleUser123!",
+    email: (process.env.DEMO_USER_EMAIL || "user@example.com").trim().toLowerCase(),
+    password: process.env.DEMO_USER_PASSWORD || "ExampleUser123!",
     fullName: "Jordan Rivera",
     role: "user"
   });
@@ -217,10 +221,10 @@ async function main() {
 
   await prisma.auditLog.create({
     data: {
-      user_id: master.id,
+      user_id: master?.id ?? user.id,
       action: "seed.completed",
       entity_type: "system",
-      metadata: { createdUsers: ["master@example.com", "user@example.com"] }
+      metadata: { demoUser: user.email, adminCreated: Boolean(master) }
     }
   });
 }

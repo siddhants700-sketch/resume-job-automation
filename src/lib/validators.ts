@@ -138,7 +138,8 @@ export const jobSearchSchema = z.object({
   industry: z.string().optional().nullable(),
   keywords: z.array(z.string()).default([]),
   excluded_keywords: z.array(z.string()).default([]),
-  requested_count: z.coerce.number().int().min(1).max(100).default(10)
+  requested_count: z.coerce.number().int().min(1).max(100).default(10),
+  demo: z.boolean().optional().default(false)
 });
 
 export const selectJobsSchema = z.object({

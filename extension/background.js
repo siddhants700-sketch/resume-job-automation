@@ -168,6 +168,34 @@ async function callback(callbackUrl, token, body) {
   throw lastError || new Error("CareerPilot callback failed.");
 }
 
+// Asks the CareerPilot server to pick the best answers for form fields the
+// page-side heuristics could not confidently fill (dropdowns, screening
+// questions). The server uses the user's profile and AI when configured, with
+// a deterministic fallback, so this always returns quickly.
+async function resolveAnswers(payload = {}) {
+  try {
+    const state = await getState();
+    const appUrl = cleanAppUrl(state.appUrl);
+    const token = state.token;
+    if (!token) return { answers: {} };
+    const questions = Array.isArray(payload.questions) ? payload.questions.slice(0, 25) : [];
+    if (!questions.length) return { answers: {} };
+
+    const response = await fetch(`${appUrl}/api/autopilot/companion/answer`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ job: payload.job || {}, questions })
+    });
+    if (!response.ok) return { answers: {} };
+    const data = await response.json().catch(() => ({}));
+    return { answers: data.answers && typeof data.answers === "object" ? data.answers : {}, source: data.source };
+  } catch (error) {
+    console.warn("CareerPilot answer resolution failed", error);
+    return { answers: {} };
+  }
+}
+
 const reportableStatuses = new Set(["submitted", "failed", "needs_user_info"]);
 
 function arrayBufferToBase64(buffer) {
@@ -430,30 +458,161 @@ async function runGenericPortalApply(job) {
     return { uploaded: false, reason: "Could not find a resume upload field on the employer page." };
   }
 
+  const normOpt = (text) => clean(text).toLowerCase();
+
+  function matchSelectOption(optionEls, answer) {
+    if (!answer) return null;
+    const target = normOpt(answer);
+    if (!target) return null;
+    const text = (option) => normOpt(option.textContent || option.value);
+    return (
+      optionEls.find((option) => text(option) === target) ||
+      optionEls.find((option) => text(option).startsWith(target) || target.startsWith(text(option))) ||
+      optionEls.find((option) => text(option).includes(target) || target.includes(text(option))) ||
+      null
+    );
+  }
+
+  function matchRadioOption(opts, answer) {
+    if (!answer) return null;
+    const target = normOpt(answer);
+    if (!target) return null;
+    const text = (option) => normOpt(option.label || option.value);
+    return (
+      opts.find((option) => text(option) === target) ||
+      opts.find((option) => text(option).startsWith(target) || target.startsWith(text(option))) ||
+      opts.find((option) => text(option).includes(target) || target.includes(text(option))) ||
+      null
+    );
+  }
+
+  // Round-trips the uncertain questions through the background worker to the
+  // CareerPilot answer endpoint (AI when configured, deterministic otherwise).
+  function askAI(questions) {
+    if (!questions.length) return Promise.resolve({});
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: "RESOLVE_ANSWERS",
+            payload: {
+              job: { title: job.title, company: job.company, description: job.description },
+              questions
+            }
+          },
+          (response) => {
+            if (chrome.runtime.lastError || !response) {
+              resolve({});
+              return;
+            }
+            resolve(response.answers && typeof response.answers === "object" ? response.answers : {});
+          }
+        );
+      } catch {
+        resolve({});
+      }
+    });
+  }
+
+  function isConfidentValue(value) {
+    const fallback = job.unknownQuestionFallback || "*";
+    return Boolean(value) && value !== fallback && value !== "*";
+  }
+
   async function fillFields() {
     const filled = [];
+    const pending = [];
+
     const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
     for (const input of inputs) {
       const type = (input.getAttribute("type") || "").toLowerCase();
       if (type === "checkbox" || type === "radio" || input.disabled || input.readOnly || clean(input.value)) continue;
       const label = fieldLabel(input);
+      if (type === "password" || /password/.test(label)) {
+        const value = valueForInput(input, label);
+        if (value) {
+          setNativeValue(input, value);
+          filled.push({ field: label.slice(0, 80), value: passwordNote });
+        }
+        continue;
+      }
       const value = valueForInput(input, label);
-      if (!value) continue;
-      setNativeValue(input, value);
-      filled.push({ field: label.slice(0, 80), value: type === "password" || /password/.test(label) ? passwordNote : value.slice(0, 120) });
+      if (isConfidentValue(value)) {
+        setNativeValue(input, value);
+        filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
+        continue;
+      }
+      pending.push({
+        id: `q${pending.length}`,
+        label,
+        type: input.tagName.toLowerCase() === "textarea" ? "textarea" : "text",
+        options: undefined,
+        apply: (answer) => {
+          const next = answer || value;
+          if (!next) return null;
+          setNativeValue(input, next);
+          return String(next).slice(0, 120);
+        }
+      });
     }
 
     const selects = Array.from(document.querySelectorAll("select")).filter(visible);
     for (const select of selects) {
       if (select.value) continue;
       const label = fieldLabel(select);
-      if (sensitive.test(label)) continue;
-      const option = Array.from(select.options).find((item) => item.value && !item.disabled && !/select|choose|prefer not|decline/i.test(item.textContent || ""));
-      if (!option) continue;
-      select.value = option.value;
-      select.dispatchEvent(new Event("input", { bubbles: true }));
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-      filled.push({ field: label.slice(0, 80), value: clean(option.textContent || option.value) });
+      const optionEls = Array.from(select.options).filter((item) => item.value && !item.disabled);
+      if (!optionEls.length) continue;
+      pending.push({
+        id: `q${pending.length}`,
+        label,
+        type: "select",
+        options: optionEls.map((item) => clean(item.textContent || item.value)),
+        apply: (answer) => {
+          const match = matchSelectOption(optionEls, answer)
+            || optionEls.find((item) => !/select|choose|prefer not|decline/i.test(item.textContent || ""));
+          if (!match) return null;
+          select.value = match.value;
+          select.dispatchEvent(new Event("input", { bubbles: true }));
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          return clean(match.textContent || match.value).slice(0, 120);
+        }
+      });
+    }
+
+    const radioGroups = new Map();
+    Array.from(document.querySelectorAll("input[type='radio']")).filter(visible).forEach((radio) => {
+      const name = radio.name || radio.getAttribute("aria-label") || radio.id || Math.random().toString(36);
+      radioGroups.set(name, [...(radioGroups.get(name) || []), radio]);
+    });
+    for (const radios of radioGroups.values()) {
+      if (radios.some((radio) => radio.checked)) continue;
+      const groupRoot = radios[0].closest("fieldset, .form-field, .field, .application-question") || radios[0].parentElement || document.body;
+      const question = clean(groupRoot.innerText || radios.map(fieldLabel).join(" "));
+      const opts = radios.map((radio) => ({
+        input: radio,
+        label: fieldLabel(radio) || clean(radio.closest("label")?.innerText || radio.value),
+        value: radio.value
+      }));
+      pending.push({
+        id: `q${pending.length}`,
+        label: question,
+        type: "radio",
+        options: opts.map((option) => option.label || option.value),
+        apply: (answer) => {
+          const match = matchRadioOption(opts, answer);
+          if (!match?.input || match.input.disabled) return null;
+          (match.input.closest("label") || match.input).click();
+          return clean(match.label || match.value).slice(0, 120);
+        }
+      });
+    }
+
+    if (pending.length) {
+      const answers = await askAI(pending.map(({ id, label, type, options }) => ({ id, label, type, options })));
+      for (const item of pending) {
+        const applied = item.apply(answers[item.id]);
+        if (applied) filled.push({ field: item.label.slice(0, 80), value: applied });
+      }
     }
 
     return filled;
@@ -854,6 +1013,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "OPEN_LINKEDIN") {
     focusOrCreate(message.url || LINKEDIN_HOME).then((tab) => sendResponse({ ok: true, tabId: tab.id })).catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+
+  if (message?.type === "RESOLVE_ANSWERS") {
+    resolveAnswers(message.payload || {})
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ answers: {} }));
     return true;
   }
 

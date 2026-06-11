@@ -13,6 +13,42 @@ function clean(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
 }
 
+function normText(text) {
+  return clean(text).toLowerCase();
+}
+
+// Asks the background service worker (which holds the CareerPilot token) to
+// resolve the best answers for fields the local heuristics are unsure about.
+// Resolves to {} on any failure so form filling always continues.
+function requestAiAnswers(job, questions) {
+  return new Promise((resolve) => {
+    if (!questions.length) {
+      resolve({});
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "RESOLVE_ANSWERS",
+          payload: {
+            job: { title: job.title, company: job.company, description: job.description },
+            questions
+          }
+        },
+        (response) => {
+          if (chrome.runtime.lastError || !response) {
+            resolve({});
+            return;
+          }
+          resolve(response.answers && typeof response.answers === "object" ? response.answers : {});
+        }
+      );
+    } catch {
+      resolve({});
+    }
+  });
+}
+
 function controlText(control) {
   return clean([
     control.innerText,
@@ -338,6 +374,32 @@ function valueForLabel(label, job) {
   return job.unknownQuestionFallback || "*";
 }
 
+function matchOptionElement(optionEls, answer) {
+  if (!answer) return null;
+  const target = normText(answer);
+  if (!target) return null;
+  const text = (option) => normText(option.textContent || option.value);
+  return (
+    optionEls.find((option) => text(option) === target) ||
+    optionEls.find((option) => text(option).startsWith(target) || target.startsWith(text(option))) ||
+    optionEls.find((option) => text(option).includes(target) || target.includes(text(option))) ||
+    null
+  );
+}
+
+function matchRadioOption(options, answer) {
+  if (!answer) return null;
+  const target = normText(answer);
+  if (!target) return null;
+  const text = (option) => normText(option.label || option.value);
+  return (
+    options.find((option) => text(option) === target) ||
+    options.find((option) => text(option).startsWith(target) || target.startsWith(text(option))) ||
+    options.find((option) => text(option).includes(target) || target.includes(text(option))) ||
+    null
+  );
+}
+
 function choiceForQuestion(question, options, job) {
   const text = clean(question).toLowerCase();
   const applicant = job.applicant || {};
@@ -387,9 +449,18 @@ async function attachResume(job) {
   }
 }
 
+function isConfidentTextValue(value, job) {
+  const fallback = job.unknownQuestionFallback || "*";
+  return Boolean(value) && value !== fallback && value !== "*";
+}
+
 async function fillVisibleFields(job) {
   const filled = [];
   const root = activeEasyApplyDialog() || document;
+  // Fields the heuristics cannot confidently answer get batched to the AI
+  // resolver; each carries an apply() closure run once an answer is available.
+  const pending = [];
+
   const inputs = Array.from(root.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
   for (const input of inputs) {
     const type = (input.getAttribute("type") || "").toLowerCase();
@@ -397,22 +468,45 @@ async function fillVisibleFields(job) {
     if (clean(input.value)) continue;
     const label = fieldLabel(input);
     const value = valueForLabel(label, job);
-    if (!value) continue;
-    setNativeValue(input, value);
-    filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
+    if (isConfidentTextValue(value, job)) {
+      setNativeValue(input, value);
+      filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
+      continue;
+    }
+    pending.push({
+      id: `q${pending.length}`,
+      label,
+      type: input.tagName.toLowerCase() === "textarea" ? "textarea" : "text",
+      options: undefined,
+      apply: (answer) => {
+        const next = answer || value;
+        if (!next) return null;
+        setNativeValue(input, next);
+        return String(next).slice(0, 120);
+      }
+    });
   }
 
   const selects = Array.from(root.querySelectorAll("select")).filter(visible);
   for (const select of selects) {
     if (select.value) continue;
     const label = fieldLabel(select);
-    const options = Array.from(select.options).filter((option) => option.value && !option.disabled);
-    const selected = choiceForQuestion(label, options, job);
-    if (!selected) continue;
-    select.value = selected.value;
-    select.dispatchEvent(new Event("input", { bubbles: true }));
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    filled.push({ field: label.slice(0, 80), value: clean(selected.textContent || selected.value).slice(0, 120) });
+    const optionEls = Array.from(select.options).filter((option) => option.value && !option.disabled);
+    if (!optionEls.length) continue;
+    pending.push({
+      id: `q${pending.length}`,
+      label,
+      type: "select",
+      options: optionEls.map((option) => clean(option.textContent || option.value)),
+      apply: (answer) => {
+        const chosen = matchOptionElement(optionEls, answer) || choiceForQuestion(label, optionEls, job);
+        if (!chosen) return null;
+        select.value = chosen.value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        return clean(chosen.textContent || chosen.value).slice(0, 120);
+      }
+    });
   }
 
   const radioGroups = new Map();
@@ -429,10 +523,26 @@ async function fillVisibleFields(job) {
       label: fieldLabel(radio) || clean(radio.closest("label")?.innerText || radio.value),
       value: radio.value
     }));
-    const selected = choiceForQuestion(question, options, job);
-    if (!selected?.input || disabled(selected.input)) continue;
-    safeClick(selected.input.closest("label") || selected.input);
-    filled.push({ field: question.slice(0, 80), value: clean(selected.label || selected.value).slice(0, 120) });
+    pending.push({
+      id: `q${pending.length}`,
+      label: question,
+      type: "radio",
+      options: options.map((option) => option.label || option.value),
+      apply: (answer) => {
+        const chosen = matchRadioOption(options, answer) || choiceForQuestion(question, options, job);
+        if (!chosen?.input || disabled(chosen.input)) return null;
+        safeClick(chosen.input.closest("label") || chosen.input);
+        return clean(chosen.label || chosen.value).slice(0, 120);
+      }
+    });
+  }
+
+  if (pending.length) {
+    const answers = await requestAiAnswers(job, pending.map(({ id, label, type, options }) => ({ id, label, type, options })));
+    for (const item of pending) {
+      const applied = item.apply(answers[item.id]);
+      if (applied) filled.push({ field: item.label.slice(0, 80), value: applied });
+    }
   }
 
   const requiredCheckboxes = Array.from(root.querySelectorAll("input[type='checkbox'][required], input[type='checkbox'][aria-required='true']")).filter(visible);

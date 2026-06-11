@@ -3,6 +3,7 @@ import { type ApplicationStatus } from "@prisma/client";
 import { AtsMeter } from "@/components/ats-meter";
 import { EmptyState } from "@/components/empty-state";
 import { StatusBadge } from "@/components/status-badge";
+import { friendlySourceLabel } from "@/lib/job-source.mjs";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -54,7 +55,9 @@ export default async function AppliedJobsPage({ searchParams }: { searchParams?:
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge value={application.application_method} />
-                      <a href={application.job_listing.job_url} target="_blank" rel="noreferrer" className="font-semibold text-brand">Open source</a>
+                      <a href={application.job_listing.job_url} target="_blank" rel="noreferrer" className="font-semibold text-brand">
+                        View on {friendlySourceLabel(application.job_listing.source)}
+                      </a>
                     </div>
                   </td>
                   <td className="px-4 py-3"><StatusBadge value={application.application_status} /></td>

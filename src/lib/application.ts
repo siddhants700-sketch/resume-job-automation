@@ -20,12 +20,23 @@ export type ApplicationProfile = {
 
 export function detectApplicationMethod(source: string, url: string): ApplicationMethod {
   const text = `${source} ${url}`.toLowerCase();
-  if (text.includes("linkedin")) return "company_portal";
   if (text.includes("workday") || text.includes("myworkdayjobs")) return "workday";
   if (text.includes("greenhouse")) return "greenhouse";
   if (text.includes("lever")) return "lever";
+  // A LinkedIn listing can use either Easy Apply or an employer portal. Stay
+  // conservative until the LinkedIn job detail check confirms Easy Apply.
+  if (text.includes("linkedin")) return "company_portal";
   if (text.includes("career") || text.includes("jobs")) return "company_portal";
   return "manual";
+}
+
+export function resolveApplicationMethod(
+  stored: ApplicationMethod | null | undefined,
+  source: string,
+  url: string
+): ApplicationMethod {
+  if (stored && stored !== "manual") return stored;
+  return detectApplicationMethod(source, url);
 }
 
 export function profileFieldMap(profile: ApplicationProfile) {

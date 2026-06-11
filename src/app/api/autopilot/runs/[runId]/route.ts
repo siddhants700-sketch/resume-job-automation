@@ -26,6 +26,10 @@ async function localCompanionRun(userId: string, runId: string) {
   });
 
   const finalStatuses = new Set(["submitted", "failed", "needs_user_info"]);
+  const lastNote = (notes: string | null) => {
+    const line = notes?.split("\n").map((item) => item.trim()).filter(Boolean).pop() ?? "";
+    return line.replace(/^\[(?:Runner|Companion) [^\]]+\]\s*/, "");
+  };
   const results = applications
     .filter((application) => finalStatuses.has(application.application_status))
     .map((application) => ({
@@ -35,7 +39,7 @@ async function localCompanionRun(userId: string, runId: string) {
       company: application.job_listing.company_name,
       url: application.job_listing.job_url,
       status: application.application_status,
-      message: application.notes?.split("\n").pop() ?? application.application_status,
+      message: lastNote(application.notes) || application.application_status,
       confirmationNumber: application.confirmation_number
     }));
   const total = applications.length;

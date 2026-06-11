@@ -110,6 +110,15 @@ function waitForExternalApplicationTab(openerTabId, timeoutMs = 9000) {
   });
 }
 
+async function findExternalTabByOpener(openerTabId) {
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  return (
+    tabs
+      .filter((tab) => tab.openerTabId === openerTabId && isExternalApplyUrl(tab.url || tab.pendingUrl || ""))
+      .pop() || null
+  );
+}
+
 async function waitForExternalUrlInTab(tabId, timeoutMs = 12000) {
   const deadline = Date.now() + timeoutMs;
   let latest = await chrome.tabs.get(tabId).catch(() => null);
@@ -135,19 +144,67 @@ async function sendTabMessageWithRetry(tabId, message) {
 }
 
 async function callback(callbackUrl, token, body) {
-  const response = await fetch(callbackUrl, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(text || "CareerPilot callback failed.");
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(callbackUrl, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(body)
+      });
+      if (response.ok) return;
+      const text = await response.text().catch(() => "");
+      lastError = new Error(text || "CareerPilot callback failed.");
+      if (response.status >= 400 && response.status < 500) throw lastError;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
   }
+  throw lastError || new Error("CareerPilot callback failed.");
+}
+
+const reportableStatuses = new Set(["submitted", "failed", "needs_user_info"]);
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function hydrateResumePdf(job, appUrl) {
+  if (!job.resume || job.resume.pdfBase64 || !job.resume.downloadPath) return;
+  try {
+    const response = await fetch(`${appUrl}${job.resume.downloadPath}`, { credentials: "include" });
+    if (!response.ok) return;
+    job.resume.pdfBase64 = arrayBufferToBase64(await response.arrayBuffer());
+  } catch (error) {
+    console.warn("CareerPilot resume download failed", error);
+  }
+}
+
+function jobDestinationMessage(job) {
+  const isLinkedIn = Boolean(job.url && job.url.includes("linkedin.com/jobs/"));
+  const hasDirectPortal = isExternalApplyUrl(job.externalApplyUrl || "") && job.method !== "easy_apply";
+  const where = hasDirectPortal || !isLinkedIn ? "the employer site" : "LinkedIn";
+  return `Opening ${where} for ${job.title || "the selected job"}${job.company ? ` at ${job.company}` : ""}.`;
+}
+
+function normalizeJobResult(result, job) {
+  if (result && reportableStatuses.has(result.status)) return result;
+  return {
+    status: "needs_user_info",
+    message: result?.message || "CareerPilot could not finish this job automatically, so it paused for your review.",
+    evidence: result?.evidence || { companion: "chrome_extension", url: job.url }
+  };
 }
 
 function progressPayload({ runId, total, completed, submitted, needsInfo, failed, status, message }) {
@@ -256,13 +313,20 @@ async function runGenericPortalApply(job) {
   const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
   const hasValidationError = () => /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i.test(pageText());
   const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
-  const generatedPassword = (() => {
+  const sharedPortalPassword =
+    (typeof job.portalAccountPassword === "string" && job.portalAccountPassword) ||
+    (job.portalCredentials && typeof job.portalCredentials.password === "string" && job.portalCredentials.password) ||
+    "";
+  const generatedPassword = sharedPortalPassword || (() => {
     const bytes = new Uint8Array(8);
     crypto.getRandomValues(bytes);
     const suffix = Array.from(bytes).map((value) => value.toString(16).padStart(2, "0")).join("");
     const company = clean(job.company || portal).replace(/[^a-z0-9]/gi, "").slice(0, 10) || "Career";
     return `CP!${company}${suffix}a9`;
   })();
+  const passwordNote = sharedPortalPassword
+    ? "Used your CareerPilot portal password (sent to your email)."
+    : "Generated by CareerPilot for this portal account.";
   const isAccountCreationPage = () => /create account|register|sign up|new account|set password|choose a password|confirm password/i.test(pageText());
   const hasVisiblePasswordInput = () => Array.from(document.querySelectorAll("input[type='password'], input[name*='password' i], input[id*='password' i]")).some(visible);
 
@@ -376,7 +440,7 @@ async function runGenericPortalApply(job) {
       const value = valueForInput(input, label);
       if (!value) continue;
       setNativeValue(input, value);
-      filled.push({ field: label.slice(0, 80), value: type === "password" || /password/.test(label) ? "Generated by CareerPilot for this portal account." : value.slice(0, 120) });
+      filled.push({ field: label.slice(0, 80), value: type === "password" || /password/.test(label) ? passwordNote : value.slice(0, 120) });
     }
 
     const selects = Array.from(document.querySelectorAll("select")).filter(visible);
@@ -526,7 +590,7 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
   if (!isExternalApplyUrl(targetTab.url || fallbackUrl)) {
     return {
       status: "needs_user_info",
-      message: "CareerPilot clicked the LinkedIn apply button, but the employer portal did not finish opening.",
+      message: "CareerPilot could not reach the employer application page for this job, so it paused for your review.",
       evidence: {
         portal: "external",
         url: targetTab.url || fallbackUrl,
@@ -534,8 +598,8 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
         handoff: {
           kind: "portal_login",
           portal: "external",
-          url: targetTab.url || fallbackUrl || "",
-          reason: "The external application page did not finish loading.",
+          url: targetTab.url || fallbackUrl || job.url || "",
+          reason: "The employer application page did not finish loading.",
           actionLabel: "Open employer portal"
         }
       }
@@ -576,6 +640,13 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
 }
 
 async function applyJob(job) {
+  const directPortalUrl = isExternalApplyUrl(job.externalApplyUrl || "") ? job.externalApplyUrl : "";
+
+  if (directPortalUrl && job.method !== "easy_apply") {
+    const tab = await chrome.tabs.create({ url: directPortalUrl, active: true });
+    return applyExternalPortal(tab, job, directPortalUrl);
+  }
+
   if (!job.url || !job.url.includes("linkedin.com/jobs/")) {
     const tab = await chrome.tabs.create({ url: job.url || APP_URL_DEFAULT, active: true });
     return applyExternalPortal(tab, job, job.url);
@@ -586,22 +657,39 @@ async function applyJob(job) {
   await waitForTab(tab.id);
   const externalTabPromise = waitForExternalApplicationTab(tab.id);
   const result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
-  if (result?.status === "continue_external_apply") {
+  if (result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") {
     const easyApplyState = await sendTabMessageWithRetry(tab.id, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
-    if (easyApplyState?.open || job.method === "easy_apply") {
-      const linkedInRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
-      if (linkedInRecovery?.status && linkedInRecovery.status !== "linkedin_easy_apply_not_found") return linkedInRecovery;
+    if (easyApplyState?.open) {
+      const dialogRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+      if (dialogRecovery?.status && dialogRecovery.status !== "linkedin_easy_apply_not_found") return dialogRecovery;
     }
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
-    const externalTab = await externalTabPromise;
+    const externalTab = (await externalTabPromise) || (await findExternalTabByOpener(tab.id));
+    const externalUrl = [result.externalUrl, directPortalUrl].find((url) => isExternalApplyUrl(url || "")) || "";
     const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
-    if (!targetTab) {
-      const linkedInRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
-      if (linkedInRecovery?.status && linkedInRecovery.status !== "linkedin_easy_apply_not_found") {
-        return linkedInRecovery;
-      }
+    if (targetTab || externalUrl) {
+      return applyExternalPortal(targetTab, job, externalUrl || targetTab?.url || "");
     }
-    return applyExternalPortal(targetTab, job, result.externalUrl);
+    const linkedInRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+    if (linkedInRecovery?.status && linkedInRecovery.status !== "linkedin_easy_apply_not_found") {
+      return linkedInRecovery;
+    }
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot clicked Apply on LinkedIn, but no Easy Apply form or employer site opened. Open the job to continue manually.",
+      evidence: {
+        portal: "linkedin",
+        url: job.url,
+        companion: "chrome_extension",
+        handoff: {
+          kind: "portal_login",
+          portal: "linkedin",
+          url: job.url,
+          reason: "LinkedIn did not open an application form after CareerPilot clicked Apply.",
+          actionLabel: "Open LinkedIn job"
+        }
+      }
+    };
   }
   if (!result?.status) {
     return {
@@ -652,7 +740,9 @@ async function startBatch(payload = {}) {
     await setState({ token: "", active: false, lastRunId: runId });
     throw new Error("CareerPilot companion token expired or was created for a different domain. Reload CareerPilot, then click Approve & Start again.");
   }
-  if (!response.ok) throw new Error(data.error || "CareerPilot rejected the companion request.");
+  if (!response.ok) {
+    throw new Error(data.error || `CareerPilot could not load the approved jobs (HTTP ${response.status}). Check that the website is deployed and try Approve & Start again.`);
+  }
 
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];
   if (!jobs.length) {
@@ -689,12 +779,13 @@ async function startBatch(payload = {}) {
       needsInfo,
       failed,
       status: "running",
-      message: `Working on ${job.title || "selected job"}${job.company ? ` at ${job.company}` : ""}.`
+      message: jobDestinationMessage(job)
     }));
 
     let result;
     try {
-      result = await applyJob(job);
+      await hydrateResumePdf(job, appUrl);
+      result = normalizeJobResult(await applyJob(job), job);
     } catch (error) {
       result = {
         status: "failed",

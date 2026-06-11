@@ -16,7 +16,13 @@ const colors: Record<string, string> = {
   completed: "bg-emerald-100 text-emerald-800 border-emerald-200",
   abandoned: "bg-zinc-100 text-zinc-700 border-zinc-200",
   active: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  inactive: "bg-zinc-100 text-zinc-700 border-zinc-200"
+  inactive: "bg-zinc-100 text-zinc-700 border-zinc-200",
+  easy_apply: "bg-sky-50 text-sky-700 border-sky-200",
+  company_portal: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  workday: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  greenhouse: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  lever: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  manual: "bg-slate-100 text-slate-700 border-slate-200"
 };
 
 export function StatusBadge({ value }: { value?: string | null }) {

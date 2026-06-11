@@ -1,4 +1,10 @@
 import { type AtsProfile, scoreAtsMatch } from "@/lib/ats";
+import {
+  classifyLinkedInApply,
+  extractLinkedInJobId,
+  isLinkedInJobUrl,
+  methodFromExternalApplyUrl
+} from "@/lib/linkedin-apply.mjs";
 import { keywordTokens, unique } from "@/lib/text";
 
 export type JobSearchInput = {
@@ -30,6 +36,7 @@ export type SearchJobResult = {
   date_posted?: Date | null;
   estimated_match_score: number;
   application_method: "easy_apply" | "workday" | "greenhouse" | "lever" | "company_portal" | "manual";
+  external_apply_url?: string | null;
 };
 
 type SearchJobCandidate = Omit<SearchJobResult, "estimated_match_score">;
@@ -357,70 +364,6 @@ async function fetchJson(url: URL, init?: RequestInit) {
   } finally {
     clearTimeout(timeout);
   }
-}
-
-async function fetchText(url: URL, init?: RequestInit) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
-
-  try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim());
-    return response.text();
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function linkedinJobId(url: string) {
-  try {
-    const parsed = new URL(url);
-    const pathMatch = parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)(?:\/|$)/i);
-    return pathMatch?.[1] ?? parsed.searchParams.get("currentJobId") ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export async function linkedInApplicationMethod(url: string): Promise<SearchJobResult["application_method"]> {
-  const jobId = linkedinJobId(url);
-  if (!jobId) return "company_portal";
-
-  try {
-    const detailUrl = new URL(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${jobId}`);
-    const html = await fetchText(detailUrl, {
-      headers: {
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
-        Referer: "https://www.linkedin.com/jobs"
-      }
-    });
-    if (/public_jobs_apply-link-offsite|apply-button__offsite-apply-icon/i.test(html)) return "company_portal";
-    if (/public_jobs_apply-link-onsite|apply-button--default/i.test(html)) return "easy_apply";
-  } catch (error) {
-    console.warn("job_search.linkedin_apply_method_failed", { jobId, error });
-  }
-
-  return "company_portal";
-}
-
-async function classifyApplicationMethods(jobs: SearchJobCandidate[]) {
-  const classified: SearchJobCandidate[] = [];
-  const concurrency = 6;
-
-  for (let start = 0; start < jobs.length; start += concurrency) {
-    const batch = jobs.slice(start, start + concurrency);
-    classified.push(
-      ...(await Promise.all(
-        batch.map(async (job) => {
-          if (!/linkedin\.com/i.test(job.job_url)) return job;
-          return { ...job, application_method: await linkedInApplicationMethod(job.job_url) };
-        })
-      ))
-    );
-  }
-
-  return classified;
 }
 
 function parseTitleAndCompany(rawTitle: string, fallbackTitle: string, fallbackCompany: string) {
@@ -969,6 +912,57 @@ function hasRealEmployer(job: SearchJobCandidate) {
   }
 }
 
+const linkedinDetailTimeoutMs = 6000;
+const linkedinDetailConcurrency = 6;
+
+async function fetchLinkedInApplyClassification(jobId: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), linkedinDetailTimeoutMs);
+  try {
+    const response = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${jobId}`, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.linkedin.com/jobs"
+      },
+      signal: controller.signal
+    });
+    if (!response.ok) return { kind: "unknown" as const, applyUrl: "" };
+    return classifyLinkedInApply(await response.text()) as { kind: "easy_apply" | "external" | "unknown"; applyUrl: string };
+  } catch {
+    return { kind: "unknown" as const, applyUrl: "" };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function resolveLinkedInApplyMethods(jobs: SearchJobResult[]) {
+  if (!directCrawlersEnabled()) return;
+
+  const pending = jobs
+    .map((job) => ({ job, jobId: isLinkedInJobUrl(job.job_url) ? extractLinkedInJobId(job.job_url) : "" }))
+    .filter((item): item is { job: SearchJobResult; jobId: string } => Boolean(item.jobId));
+  if (!pending.length) return;
+
+  let cursor = 0;
+  async function worker() {
+    while (cursor < pending.length) {
+      const { job, jobId } = pending[cursor];
+      cursor += 1;
+      const detected = await fetchLinkedInApplyClassification(jobId);
+      if (detected.kind === "external") {
+        job.application_method = detected.applyUrl ? methodFromExternalApplyUrl(detected.applyUrl) : "company_portal";
+        job.external_apply_url = detected.applyUrl || null;
+      } else if (detected.kind === "easy_apply") {
+        job.application_method = "easy_apply";
+        job.external_apply_url = null;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(linkedinDetailConcurrency, pending.length) }, () => worker()));
+}
+
 function sampleJobs(input: JobSearchInput): SearchJobCandidate[] {
   const baseTitle = input.target_job_title;
   const location = normalizeRequestedLocation(input.location) || "Remote";
@@ -1039,16 +1033,16 @@ export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Pr
   const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, searchInput, rankedJobs) : [];
   const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(searchInput);
 
-  const selectedJobs = rawJobs
+  const finalJobs = rawJobs
     .filter((job) =>
       searchInput.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
-    .slice(0, resultLimit);
-  const classifiedJobs = await classifyApplicationMethods(selectedJobs);
-
-  return classifiedJobs.map((job) => ({
+    .slice(0, resultLimit)
+    .map((job) => ({
       ...job,
-      application_method: methodFromUrl(job.job_url) === "company_portal" ? job.application_method : methodFromUrl(job.job_url),
       estimated_match_score: scoreAtsMatch(profile, job).score
     }));
+
+  await resolveLinkedInApplyMethods(finalJobs);
+  return finalJobs;
 }

@@ -140,97 +140,25 @@ input:checked + .glass-switch-track .glass-switch-knob {
   transform: translateX(20px);
 }
 
-.hero-scroll-card-one {
-  transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px);
-  transform-style: preserve-3d;
+.hero-float {
+  animation: hero-float 7s ease-in-out infinite;
   will-change: transform;
-  animation: hero-card-one-float 6.2s ease-in-out infinite;
 }
 
-.hero-scroll-card-two {
-  transform: rotateX(5deg) rotateY(-14deg) translate3d(0, 0, 120px);
-  transform-style: preserve-3d;
+.hero-float-delayed {
+  animation: hero-float 8s ease-in-out 1.4s infinite;
   will-change: transform;
-  animation: hero-card-two-float 5.6s ease-in-out infinite;
 }
 
-.hero-scroll-card-three {
-  transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px);
-  transform-style: preserve-3d;
-  will-change: transform;
-  animation: hero-card-three-float 6.8s ease-in-out infinite;
-}
-
-@keyframes hero-card-one-float {
-  0%, 100% { transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px); }
-  50% { transform: rotateX(12deg) rotateY(-16deg) translate3d(-8px, -10px, 96px); }
-}
-
-@keyframes hero-card-two-float {
-  0%, 100% { transform: rotateX(5deg) rotateY(-14deg) translate3d(0, 0, 120px); }
-  50% { transform: rotateX(9deg) rotateY(-24deg) translate3d(10px, 8px, 144px); }
-}
-
-@keyframes hero-card-three-float {
-  0%, 100% { transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px); }
-  50% { transform: rotateX(4deg) rotateY(28deg) translate3d(-8px, 10px, 64px); }
+@keyframes hero-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-scroll-card-one,
-  .hero-scroll-card-two,
-  .hero-scroll-card-three {
+  .hero-float,
+  .hero-float-delayed {
     animation: none !important;
     will-change: auto;
-  }
-}
-
-@supports (animation-timeline: scroll()) {
-  .hero-scroll-card-one {
-    animation: hero-card-one-scroll linear both;
-    animation-range: 0 68vh;
-    animation-timeline: scroll(root block);
-  }
-
-  .hero-scroll-card-two {
-    animation: hero-card-two-scroll linear both;
-    animation-range: 0 68vh;
-    animation-timeline: scroll(root block);
-  }
-
-  .hero-scroll-card-three {
-    animation: hero-card-three-scroll linear both;
-    animation-range: 0 68vh;
-    animation-timeline: scroll(root block);
-  }
-}
-
-@keyframes hero-card-one-scroll {
-  from {
-    transform: rotateX(8deg) rotateY(-24deg) translate3d(0, 0, 78px);
-  }
-
-  to {
-    transform: rotateX(26deg) rotateY(16deg) translate3d(-48px, 18px, 52px);
-  }
-}
-
-@keyframes hero-card-two-scroll {
-  from {
-    transform: rotateX(5deg) rotateY(-14deg) translate3d(0, 0, 120px);
-  }
-
-  to {
-    transform: rotateX(19deg) rotateY(-48deg) translate3d(34px, -12px, 156px);
-  }
-}
-
-@keyframes hero-card-three-scroll {
-  from {
-    transform: rotateX(10deg) rotateY(18deg) translate3d(0, 0, 34px);
-  }
-
-  to {
-    transform: rotateX(-2deg) rotateY(48deg) translate3d(-22px, 40px, 92px);
   }
 }

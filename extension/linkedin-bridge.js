@@ -109,7 +109,7 @@ function findStepAction(root, includeDisabled = false) {
 }
 
 function activeEasyApplyDialog() {
-  const modalSelector = "[role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, [data-test-modal], [data-test-easy-apply-modal]";
+  const modalSelector = "dialog, [role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, [data-test-modal], [data-test-easy-apply-modal]";
   const candidates = new Set(Array.from(document.querySelectorAll(modalSelector)).filter(visible));
 
   for (const control of allControls(document)) {
@@ -166,54 +166,98 @@ function easyApplySignature(root) {
   return clean(`${headings} ${actions} ${progress} ${root.innerText || ""}`).slice(0, 2400);
 }
 
+const applyContainerSelectors = [
+  ".jobs-apply-button--top-card",
+  ".jobs-s-apply",
+  ".jobs-unified-top-card",
+  ".job-details-jobs-unified-top-card__container",
+  ".jobs-details__main-content",
+  ".top-card-layout__cta-container",
+  ".jobs-details",
+  "main"
+];
+
+function hasApplyWord(label) {
+  return /\bapply\b/i.test(label) && !/\bapplied\b/i.test(label);
+}
+
+function classifyApplyControl(control) {
+  const label = actionText(control);
+  const className = typeof control.className === "string" ? control.className : "";
+  const controlName = control.getAttribute("data-control-name") || "";
+  const isPrimaryApplyButton = /jobs-apply-button|jobs-s-apply/i.test(`${className} ${control.id || ""}`);
+  const href = control.tagName === "A" ? control.href || "" : "";
+
+  if (/\/jobs\/view\//i.test(href)) return "";
+  if (/save|share|message|follow|report|dismiss|alert/i.test(label) && !hasApplyWord(label)) return "";
+  if (/easy apply/i.test(label) || /easy.?apply/i.test(controlName)) return "easy";
+  if (hasApplyWord(label) && /company (web)?site|company portal|employer site|external/i.test(label)) return "external";
+  if (control.querySelector("svg[data-test-icon*='link-external'], use[href*='link-external']")) {
+    return hasApplyWord(label) || isPrimaryApplyButton ? "external" : "";
+  }
+  if (/^apply(\s+now)?$/i.test(label) || (hasApplyWord(label) && isPrimaryApplyButton)) return "ambiguous";
+  return "";
+}
+
+function controlsWithin(container) {
+  const inner = controls(container);
+  const containerIsControl = container.matches?.("button, [role='button'], a[href], input[type='button'], input[type='submit']");
+  return containerIsControl && visible(container) && !disabled(container) ? [container, ...inner] : inner;
+}
+
+function findApplyControl() {
+  for (const selector of applyContainerSelectors) {
+    for (const container of Array.from(document.querySelectorAll(selector)).filter(visible)) {
+      const candidates = controlsWithin(container)
+        .map((control) => ({ control, kind: classifyApplyControl(control) }))
+        .filter((item) => item.kind);
+      if (!candidates.length) continue;
+      return (
+        candidates.find((item) => item.kind === "easy") ||
+        candidates.find((item) => item.kind === "ambiguous") ||
+        candidates.find((item) => item.kind === "external")
+      );
+    }
+  }
+  return null;
+}
+
 function findEasyApplyButton() {
-  const candidates = [
-    ...Array.from(document.querySelectorAll("button.jobs-apply-button, button[aria-label*='Easy Apply' i], button[data-control-name*='easy_apply' i], button[data-control-name*='apply' i]")),
-    ...controls(document)
-  ];
-  return candidates
-    .filter(visible)
-    .filter((button) => !disabled(button))
-    .find((button) => /(^|\b)easy apply(\b|$)/i.test(controlText(button)));
+  const apply = findApplyControl();
+  return apply?.kind === "easy" ? apply.control : null;
 }
 
-function findExternalApplyControl() {
-  return controls(document)
-    .find((control) => {
-      const label = controlText(control);
-      if (!/apply|company website|external/i.test(label)) return false;
-      return !/easy apply/i.test(label);
-    });
-}
-
-async function openExternalApply(job, controlOverride = null) {
-  const control = controlOverride || findExternalApplyControl();
-  if (!control) return null;
+async function clickApplyAndObserve(job, control, applyKind) {
   const beforeUrl = window.location.href;
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
-  const externalUrl = anchor?.href || "";
+  const anchorUrl = anchor?.href || "";
   safeClick(control);
-  const modalOrBlock = await waitUntil(
-    () => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(),
-    20000,
-    350
-  );
-  if (activeEasyApplyDialog()) return { status: "linkedin_easy_apply_opened" };
-  if (modalOrBlock && hasSecurityBlock()) {
+
+  const outcome = await waitUntil(() => {
+    if (activeEasyApplyDialog()) return { kind: "dialog" };
+    if (hasSecurityBlock()) return { kind: "security" };
+    if (hasClosedApplicationSignal()) return { kind: "closed" };
+    if (hasSubmittedSignal()) return { kind: "submitted" };
+    if (window.location.href !== beforeUrl) return { kind: "navigated" };
+    return null;
+  }, applyKind === "external" ? 12000 : 20000, 350);
+
+  if (outcome?.kind === "dialog") return { status: "linkedin_easy_apply_opened" };
+  if (outcome?.kind === "security") {
     return {
       status: "needs_user_info",
       message: "LinkedIn asked for a security check. CareerPilot paused for the user.",
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
     };
   }
-  if (modalOrBlock && hasClosedApplicationSignal()) {
+  if (outcome?.kind === "closed") {
     return {
       status: "failed",
       message: "This employer is no longer accepting applications for this job.",
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
     };
   }
-  if (modalOrBlock && hasSubmittedSignal()) {
+  if (outcome?.kind === "submitted") {
     return {
       status: "submitted",
       confirmationNumber: `CP-LI-ALREADY-${Date.now()}`,
@@ -221,28 +265,41 @@ async function openExternalApply(job, controlOverride = null) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
     };
   }
+
   const reachedUrl = window.location.href;
-  return {
-    status: "continue_external_apply",
-    message: "CareerPilot opened the external application portal for this LinkedIn job.",
-    externalUrl: externalUrl || (reachedUrl !== beforeUrl ? reachedUrl : ""),
-    evidence: {
-      portal: "linkedin",
-      url: beforeUrl,
-      reachedUrl,
-      externalUrl,
-      companion: "chrome_extension",
-      externalApplyAttempted: true,
-      jobId: job.id,
-      handoff: {
-        kind: "portal_login",
-        portal: "external",
-        url: externalUrl || reachedUrl || beforeUrl,
-        jobUrl: beforeUrl,
-        reason: "CareerPilot opened the employer application page because this LinkedIn job does not have Easy Apply.",
-        actionLabel: "Open employer portal"
-      }
+  const externalUrl = anchorUrl || (reachedUrl !== beforeUrl ? reachedUrl : "");
+  const evidence = {
+    portal: "linkedin",
+    url: beforeUrl,
+    reachedUrl,
+    externalUrl,
+    applyKind,
+    companion: "chrome_extension",
+    externalApplyAttempted: true,
+    jobId: job.id,
+    handoff: {
+      kind: "portal_login",
+      portal: "external",
+      url: externalUrl || reachedUrl || beforeUrl,
+      jobUrl: beforeUrl,
+      reason: "CareerPilot opened the employer application page because this LinkedIn job does not have Easy Apply.",
+      actionLabel: "Open employer portal"
     }
+  };
+
+  if (applyKind === "external" || outcome?.kind === "navigated") {
+    return {
+      status: "continue_external_apply",
+      message: "CareerPilot opened the external application portal for this LinkedIn job.",
+      externalUrl,
+      evidence
+    };
+  }
+  return {
+    status: "apply_click_no_effect",
+    message: "CareerPilot clicked Apply on LinkedIn, but no application form or employer site opened on this page.",
+    externalUrl,
+    evidence
   };
 }
 
@@ -445,10 +502,9 @@ async function waitForLinkedInJobAction() {
   return waitUntil(() => {
     if (hasClosedApplicationSignal()) return { kind: "closed" };
     if (hasSubmittedSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
-    const easyApply = findEasyApplyButton();
-    if (easyApply) return { kind: "easy_apply", element: easyApply };
-    const externalApply = findExternalApplyControl();
-    if (externalApply) return { kind: "external_apply", element: externalApply };
+    if (activeEasyApplyDialog()) return { kind: "dialog_open" };
+    const apply = findApplyControl();
+    if (apply) return { kind: "apply", control: apply.control, applyKind: apply.kind };
     return null;
   }, 30000, 500);
 }
@@ -639,46 +695,29 @@ async function applyLinkedInJob(job) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
     };
   }
-  let applyControlOpenedEasyApplyModal = false;
-  if (action?.kind === "external_apply") {
-    const externalApply = await openExternalApply(job, action.element);
-    if (externalApply?.status === "linkedin_easy_apply_opened") {
-      applyControlOpenedEasyApplyModal = true;
-    } else if (externalApply) {
-      return externalApply;
-    }
-  }
-  if (!applyControlOpenedEasyApplyModal) {
-    const easyApply = action?.kind === "easy_apply" ? action.element : findEasyApplyButton();
-    if (!easyApply) {
-      return {
-        status: "needs_user_info",
-        message: "CareerPilot opened LinkedIn, but could not find Easy Apply or an external Apply button on the page.",
-        evidence: {
+  if (action?.kind === "dialog_open") return completeLinkedInEasyApply(job);
+  if (!action || action.kind !== "apply") {
+    return {
+      status: "needs_user_info",
+      message: "CareerPilot opened LinkedIn, but could not find an Apply button on this job page.",
+      evidence: {
+        portal: "linkedin",
+        url: window.location.href,
+        companion: "chrome_extension",
+        handoff: {
+          kind: "portal_login",
           portal: "linkedin",
           url: window.location.href,
-          companion: "chrome_extension",
-          handoff: {
-            kind: "portal_login",
-            portal: "linkedin",
-            url: window.location.href,
-            reason: "CareerPilot needs the user to review this LinkedIn page because no apply control was detected.",
-            actionLabel: "Open LinkedIn job"
-          }
+          reason: "CareerPilot needs the user to review this LinkedIn page because no apply control was detected.",
+          actionLabel: "Open LinkedIn job"
         }
-      };
-    }
-    safeClick(easyApply);
-    const openedDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal(), 15000, 350);
-    if (!openedDialog && !activeEasyApplyDialog()) {
-      return {
-        status: "needs_user_info",
-        message: "CareerPilot clicked Easy Apply, but LinkedIn did not open the application form.",
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", action: "easy_apply_clicked_no_modal" }
-      };
-    }
+      }
+    };
   }
-  return completeLinkedInEasyApply(job);
+
+  const clicked = await clickApplyAndObserve(job, action.control, action.applyKind);
+  if (clicked?.status === "linkedin_easy_apply_opened") return completeLinkedInEasyApply(job);
+  return clicked;
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

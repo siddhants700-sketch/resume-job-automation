@@ -4,6 +4,7 @@ import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
 import { getProfileBundle } from "@/lib/profile";
 import { jobSearchSchema } from "@/lib/validators";
 import { searchJobs } from "@/lib/job-search";
+import { ensureJobListingColumns } from "@/lib/schema-guard";
 import { logAudit } from "@/lib/audit";
 
 export async function POST(request: NextRequest) {
@@ -11,6 +12,7 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
+    await ensureJobListingColumns();
     const body = jobSearchSchema.parse(await parseJson(request));
     const profile = await getProfileBundle(auth.user.id);
     if (!profile) return apiError("User profile not found.", 404);
@@ -41,6 +43,7 @@ export async function POST(request: NextRequest) {
             job_title: job.job_title,
             location: job.location,
             job_url: job.job_url,
+            external_apply_url: job.external_apply_url ?? null,
             description: job.description,
             requirements: job.requirements,
             preferred_qualifications: job.preferred_qualifications,

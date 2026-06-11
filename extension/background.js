@@ -170,6 +170,34 @@ async function callback(callbackUrl, token, body) {
 
 const reportableStatuses = new Set(["submitted", "failed", "needs_user_info"]);
 
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function hydrateResumePdf(job, appUrl) {
+  if (!job.resume || job.resume.pdfBase64 || !job.resume.downloadPath) return;
+  try {
+    const response = await fetch(`${appUrl}${job.resume.downloadPath}`, { credentials: "include" });
+    if (!response.ok) return;
+    job.resume.pdfBase64 = arrayBufferToBase64(await response.arrayBuffer());
+  } catch (error) {
+    console.warn("CareerPilot resume download failed", error);
+  }
+}
+
+function jobDestinationMessage(job) {
+  const isLinkedIn = Boolean(job.url && job.url.includes("linkedin.com/jobs/"));
+  const hasDirectPortal = isExternalApplyUrl(job.externalApplyUrl || "") && job.method !== "easy_apply";
+  const where = hasDirectPortal || !isLinkedIn ? "the employer site" : "LinkedIn";
+  return `Opening ${where} for ${job.title || "the selected job"}${job.company ? ` at ${job.company}` : ""}.`;
+}
+
 function normalizeJobResult(result, job) {
   if (result && reportableStatuses.has(result.status)) return result;
   return {
@@ -707,7 +735,9 @@ async function startBatch(payload = {}) {
     await setState({ token: "", active: false, lastRunId: runId });
     throw new Error("CareerPilot companion token expired or was created for a different domain. Reload CareerPilot, then click Approve & Start again.");
   }
-  if (!response.ok) throw new Error(data.error || "CareerPilot rejected the companion request.");
+  if (!response.ok) {
+    throw new Error(data.error || `CareerPilot could not load the approved jobs (HTTP ${response.status}). Check that the website is deployed and try Approve & Start again.`);
+  }
 
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];
   if (!jobs.length) {
@@ -744,11 +774,12 @@ async function startBatch(payload = {}) {
       needsInfo,
       failed,
       status: "running",
-      message: `Working on ${job.title || "selected job"}${job.company ? ` at ${job.company}` : ""}.`
+      message: jobDestinationMessage(job)
     }));
 
     let result;
     try {
+      await hydrateResumePdf(job, appUrl);
       result = normalizeJobResult(await applyJob(job), job);
     } catch (error) {
       result = {

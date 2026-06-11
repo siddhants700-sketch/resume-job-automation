@@ -1,5 +1,5 @@
 import type { getAutopilotPlan } from "@/lib/autopilot";
-import { getOrCreatePortalCredentials } from "@/lib/portal-credentials";
+import { generatePortalPassword, getOrCreatePortalCredentials } from "@/lib/portal-credentials";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
 import { renderResumePdfBuffer, type ResumeContent } from "@/lib/resume";
@@ -93,30 +93,37 @@ function connectedAccountPayload(reusableAnswers: unknown) {
   );
 }
 
-export async function resumePayload(userId: string, resumeId: string | null) {
+export async function resumePayload(userId: string, resumeId: string | null, includePdf = true) {
   if (!resumeId) return null;
   const resume = await prisma.generatedResume.findFirst({ where: { id: resumeId, user_id: userId } });
   if (!resume) return null;
   const content = resume.resume_content_json as unknown as ResumeContent;
-  const pdf = renderResumePdfBuffer(content);
   return {
     id: resume.id,
     title: resume.resume_title,
     fileName: `${safeFileName(resume.resume_title) || "careerpilot-resume"}.pdf`,
     mimeType: "application/pdf",
-    pdfBase64: Buffer.from(pdf).toString("base64")
+    downloadPath: `/api/resume/${resume.id}/download`,
+    pdfBase64: includePdf ? Buffer.from(renderResumePdfBuffer(content)).toString("base64") : ""
   };
 }
 
 export async function buildRunnerContext(user: { id: string; email: string; full_name: string }) {
   const profile = await getProfileBundle(user.id);
   const connectedAccounts = connectedAccountPayload(profile?.profile?.reusable_answers);
-  const portalCredentials = await getOrCreatePortalCredentials(user);
+  let portalCredentials: { email: string; password: string };
+  try {
+    const created = await getOrCreatePortalCredentials(user);
+    portalCredentials = { email: created.email, password: created.password };
+  } catch (error) {
+    console.warn("portal_credentials.unavailable", error instanceof Error ? error.message : error);
+    portalCredentials = { email: user.email, password: generatePortalPassword() };
+  }
   const names = splitName(user.full_name);
   return {
     profile,
     connectedAccounts,
-    portalCredentials: { email: portalCredentials.email, password: portalCredentials.password },
+    portalCredentials,
     applicant: {
       fullName: user.full_name,
       firstName: names.firstName,
@@ -163,7 +170,12 @@ export async function buildRunnerJobsFromPlan(input: RunnerInput) {
   );
 }
 
-export async function buildRunnerJobsFromApplications(user: { id: string; email: string; full_name: string }, applications: RunnerApplicationInput[]) {
+export async function buildRunnerJobsFromApplications(
+  user: { id: string; email: string; full_name: string },
+  applications: RunnerApplicationInput[],
+  options: { includeResumePdf?: boolean } = {}
+) {
+  const includeResumePdf = options.includeResumePdf ?? true;
   const context = await buildRunnerContext(user);
   return Promise.all(
     applications.map(async (application) => ({
@@ -177,7 +189,7 @@ export async function buildRunnerJobsFromApplications(user: { id: string; email:
       url: application.job_listing.job_url,
       externalApplyUrl: application.job_listing.external_apply_url ?? null,
       resumeId: application.generated_resume_id,
-      resume: await resumePayload(user.id, application.generated_resume_id),
+      resume: await resumePayload(user.id, application.generated_resume_id, includeResumePdf),
       applicant: context.applicant,
       connectedAccounts: context.connectedAccounts,
       portalCredentials: context.portalCredentials,

@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
 import { sendAutopilotBatchToRunner } from "@/lib/autopilot-runner";
 import { getAutopilotPlan } from "@/lib/autopilot";
+import { ensureJobListingColumns } from "@/lib/schema-guard";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -11,6 +12,7 @@ export async function POST(request: NextRequest) {
   if (auth.response) return auth.response;
 
   try {
+    await ensureJobListingColumns();
     const body = await parseJson<{ authorization?: string; jobIds?: string[]; runnerMode?: string }>(request);
     const authorization = body.authorization?.trim() ?? "";
     if (authorization.length < 20) return apiError("Type a clear batch authorization before starting autopilot.", 400);

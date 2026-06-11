@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, ClipboardCheck, FileCheck2, FileText, Lock, Radar, RefreshCw, Search, ShieldCheck, Sparkles, WandSparkles, XCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
-import { CareerOrbitScene } from "@/components/career-orbit-scene";
 import { DemoAccessButton } from "@/components/demo-access-button";
-import { Hero3DScrollStack } from "@/components/hero-3d-scroll-stack";
+import { HeroShowcase } from "@/components/hero-showcase";
 
 const productMoments = [
   {
@@ -74,11 +73,8 @@ export default function LandingPage() {
         <div className="absolute inset-0 opacity-[0.16] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
         <div className="absolute inset-x-0 top-0 h-2 bg-[linear-gradient(90deg,#70f0c7_0%,#7bd3ff_38%,#e5a23b_74%,#d96a5b_100%)]" />
         <div className="absolute inset-y-0 right-0 hidden w-[58%] bg-[linear-gradient(90deg,rgba(255,250,242,0)_0%,rgba(112,240,199,0.22)_42%,rgba(123,211,255,0.2)_70%,rgba(229,162,59,0.14)_100%)] md:block" />
-        <div className="relative min-h-[920px] overflow-hidden sm:min-h-[900px] lg:min-h-[calc(100vh-56px)]">
-          <CareerOrbitScene />
-          <Hero3DScrollStack />
-
-          <nav className="absolute left-0 right-0 top-0 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
+        <div className="relative">
+          <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
             <Link href="/" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
               <BrandMark className="h-9 w-9" />
               <span>CAREERPILOT</span>
@@ -91,18 +87,18 @@ export default function LandingPage() {
             </div>
           </nav>
 
-          <div className="relative z-10 mx-auto flex min-h-[920px] max-w-7xl flex-col px-5 pb-8 pt-28 sm:min-h-[900px] sm:px-8 sm:pb-10 lg:min-h-[calc(100vh-56px)] lg:px-10">
-            <div className="grid flex-1 gap-10 lg:grid-cols-[0.88fr_0.82fr] lg:items-center">
+          <div className="relative z-10 mx-auto max-w-7xl px-5 pb-14 pt-10 sm:px-8 sm:pt-14 lg:px-10 lg:pt-16">
+            <div className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-10">
               <div className="max-w-3xl">
                 <p className="inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/72 px-4 py-2 text-sm font-semibold text-ink shadow-[0_16px_46px_rgba(18,27,26,0.12)] backdrop-blur-xl">
                   <Sparkles aria-hidden="true" className="h-4 w-4 text-mint" />
-                  Resume studio with real momentum.
+                  Search, tailor, and apply on autopilot.
                 </p>
-                <h1 className="mt-6 max-w-4xl text-5xl font-semibold leading-[0.94] tracking-normal text-ink sm:text-7xl lg:text-8xl xl:text-9xl">
-                  CareerPilot
+                <h1 className="mt-6 text-5xl font-semibold leading-[1.02] tracking-normal text-ink sm:text-6xl lg:text-7xl">
+                  Your job hunt, flown for you.
                 </h1>
-                <p className="mt-7 max-w-2xl text-lg leading-8 text-[#324441] sm:text-2xl sm:leading-9">
-                  A private career command center that turns your profile into tailored resumes, ranked jobs, draft-safe applications, and review-ready submissions.
+                <p className="mt-6 max-w-2xl text-lg leading-8 text-[#324441] sm:text-xl sm:leading-9">
+                  CareerPilot finds matching roles, tailors an ATS-ready resume for each one, and applies through LinkedIn Easy Apply or the employer portal — pausing for your approval at every checkpoint.
                 </p>
                 <div className="mt-9 flex flex-wrap gap-3">
                   {demoEnabled ? <DemoAccessButton className="focus-ring inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,#101716_0%,#12705d_100%)] px-6 py-3 text-sm font-semibold text-white shadow-[0_18px_48px_rgba(18,112,93,0.28)] hover:brightness-105" /> : null}
@@ -112,10 +108,12 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              <div className="hidden lg:block" />
+              <div className="px-3 pt-10 sm:px-8 lg:px-0 lg:pt-0">
+                <HeroShowcase />
+              </div>
             </div>
 
-            <div className="relative z-10 mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="relative z-10 mt-16 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {metrics.map(([value, label]) => (
                 <div key={label} className="min-h-[86px] rounded-lg border border-white/76 bg-white/86 px-3 py-3 shadow-[0_20px_60px_rgba(18,27,26,0.14)] backdrop-blur-xl sm:px-4">
                   <p className="text-xl font-semibold text-ink sm:text-2xl">{value}</p>

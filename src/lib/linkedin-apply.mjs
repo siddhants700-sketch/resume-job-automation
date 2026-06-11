@@ -85,6 +85,8 @@ export function classifyLinkedInApply(html) {
       : { kind: "external", applyUrl: "" };
   }
 
+  if (/public_jobs_apply-link-offsite|apply-button__offsite-apply-icon/i.test(text)) return { kind: "external", applyUrl: "" };
+  if (/public_jobs_apply-link-onsite|apply-button--default/i.test(text)) return { kind: "easy_apply", applyUrl: "" };
   if (/offsite[-_ ]?apply/i.test(text)) return { kind: "external", applyUrl: "" };
   if (/onsite[-_ ]?apply|easy[-_ ]apply/i.test(text)) return { kind: "easy_apply", applyUrl: "" };
   return { kind: "unknown", applyUrl: "" };

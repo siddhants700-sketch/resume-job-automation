@@ -88,7 +88,9 @@ function directCrawlersEnabled() {
 
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
-  if (lower.includes("linkedin")) return "easy_apply";
+  // A LinkedIn listing can use either Easy Apply or an employer portal. Treat it
+  // conservatively until the LinkedIn job detail endpoint confirms the method.
+  if (lower.includes("linkedin")) return "company_portal";
   if (lower.includes("workday")) return "workday";
   if (lower.includes("greenhouse")) return "greenhouse";
   if (lower.includes("lever")) return "lever";
@@ -700,7 +702,7 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
         Referer: "https://www.linkedin.com/jobs"
       }
     }).then(async (response) => {
-      if (!response.ok) throw new Error(`LinkedIn guest jobs API failed: ${response.status}`);
+      if (!response.ok) throw new Error(`LinkedIn job search failed: ${response.status}`);
       return response.text();
     });
     if (!html.trim()) break;
@@ -719,12 +721,12 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
       if (!title || !company || !jobUrl) return null;
 
       return {
-        source: "LinkedIn guest jobs API",
+        source: "LinkedIn",
         company_name: company,
         job_title: title,
         location: location || input.location || null,
         job_url: jobUrl,
-        description: `${title} posting found through LinkedIn's public guest jobs endpoint. Review the source page before selecting.`,
+        description: `${title} role at ${company}. Open the source page to review the complete job description before selecting.`,
         requirements: input.keywords.slice(0, 8),
         preferred_qualifications: input.industry ? [input.industry] : [],
         salary_range: salary || input.salary_range || null,
@@ -1024,6 +1026,7 @@ export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Pr
     }));
   }
   const target = discoveryTargetCount(searchInput);
+  const resultLimit = Math.min(100, Math.max(1, searchInput.requested_count));
   const discoveredJobs = await progressiveProviderJobs(searchInput);
   const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs).filter(hasRealEmployer);
   const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, searchInput);
@@ -1034,7 +1037,7 @@ export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Pr
     .filter((job) =>
       searchInput.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
-    .slice(0, target)
+    .slice(0, resultLimit)
     .map((job) => ({
       ...job,
       estimated_match_score: scoreAtsMatch(profile, job).score

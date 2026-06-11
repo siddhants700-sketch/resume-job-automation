@@ -14,12 +14,12 @@ const statusLabels: Record<string, string> = {
   pending_user_input: "Needs your input",
   completed: "Completed",
   abandoned: "Closed",
-  easy_apply: "LinkedIn Easy Apply",
-  company_portal: "Company portal",
-  workday: "Workday portal",
-  greenhouse: "Greenhouse portal",
-  lever: "Lever portal",
-  manual: "Employer site"
+  easy_apply: "Easy Apply",
+  workday: "Company Portal",
+  greenhouse: "Company Portal",
+  lever: "Company Portal",
+  company_portal: "Company Portal",
+  manual: "Company Portal"
 };
 
 const fieldLabels: Record<string, string> = {
@@ -55,6 +55,7 @@ export function friendlyRunnerMessage(value?: string | null) {
   if (/RUNNER_SUBMIT_APPLICATIONS=false/i.test(message)) return "CareerPilot filled the form, but final submit is turned off in runner settings.";
   if (/could not verify|confirmation.*not visible|could not confirm/i.test(message)) return "CareerPilot could not confirm that the job site accepted the application.";
   if (/could not find.*easy apply/i.test(message)) return "CareerPilot could not find an Apply button for this job.";
+  if (/employer portal did not finish opening/i.test(message)) return "CareerPilot opened the job page but could not continue the application form.";
   if (/blocked extension form assistance|Chrome did not allow/i.test(message)) return "Chrome did not allow CareerPilot to fill this employer page.";
   if (/validation errors/i.test(message)) return "The job site showed missing or invalid fields after CareerPilot tried to submit.";
   if (/required field/i.test(message)) return message.replace("CareerPilot filled what it could, but", "The job site still has");

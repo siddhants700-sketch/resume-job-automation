@@ -34,7 +34,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (submittedApplication) return apiError(`This job has already been applied to: ${job.job_title} at ${job.company_name}.`, 409);
 
   const latestResume = job.generated_resumes[0];
-  const method = detectApplicationMethod(job.source, job.job_url);
+  const method = job.application_method || detectApplicationMethod(job.source, job.job_url);
   const missingFields = [
     ...findMissingApplicationFields(profile, method),
     ...(latestResume ? [] : ["tailored_resume_approval"])

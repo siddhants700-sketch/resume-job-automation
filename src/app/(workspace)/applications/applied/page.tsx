@@ -37,7 +37,7 @@ export default async function AppliedJobsPage({ searchParams }: { searchParams?:
             <thead className="bg-field text-left text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-4 py-3">Job</th>
-                <th className="px-4 py-3">Source</th>
+                <th className="px-4 py-3">Application</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">ATS</th>
                 <th className="px-4 py-3">Confirmation</th>
@@ -51,7 +51,12 @@ export default async function AppliedJobsPage({ searchParams }: { searchParams?:
                     <p className="font-semibold text-ink">{application.job_listing.job_title}</p>
                     <p className="text-slate-600">{application.job_listing.company_name} - {application.job_listing.location ?? "Location not listed"}</p>
                   </td>
-                  <td className="px-4 py-3">{application.job_listing.source}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge value={application.application_method} />
+                      <a href={application.job_listing.job_url} target="_blank" rel="noreferrer" className="font-semibold text-brand">Open source</a>
+                    </div>
+                  </td>
                   <td className="px-4 py-3"><StatusBadge value={application.application_status} /></td>
                   <td className="px-4 py-3">{application.generated_resume ? <AtsMeter score={application.generated_resume.ats_score} /> : "No resume"}</td>
                   <td className="px-4 py-3">

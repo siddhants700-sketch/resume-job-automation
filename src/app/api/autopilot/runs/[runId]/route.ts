@@ -40,13 +40,21 @@ async function localCompanionRun(userId: string, runId: string) {
     }));
   const total = applications.length;
   const status = total > 0 && results.length >= total ? "complete" : "running";
+  const latestResult = results.at(-1);
+  const message = status === "complete"
+    ? latestResult?.message || "Batch finished."
+    : results.length
+      ? `${results.length} of ${total} selected jobs checked. CareerPilot is continuing the approved queue.`
+      : total
+        ? "CareerPilot is opening the first selected job in Chrome."
+        : "Waiting for the CareerPilot Chrome companion to pull approved jobs.";
   return ok({
     runId,
     source: "local_companion",
     status,
     total,
     results,
-    message: total ? "CareerPilot Chrome companion progress." : "Waiting for the CareerPilot Chrome companion to pull approved jobs."
+    message
   });
 }
 

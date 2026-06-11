@@ -92,9 +92,9 @@ function actionText(control) {
 
 function stepActionKind(control) {
   const label = actionText(control);
-  if (/submit application|^submit$/i.test(label)) return "submit";
-  if (/review your application|^review$/i.test(label)) return "review";
-  if (/continue to next step|^next$|^continue$/i.test(label)) return "next";
+  if (/submit application|^submit\b/i.test(label)) return "submit";
+  if (/review your application|^review\b/i.test(label)) return "review";
+  if (/continue to next step|^next\b|^continue\b/i.test(label)) return "next";
   return "";
 }
 
@@ -109,12 +109,12 @@ function findStepAction(root, includeDisabled = false) {
 }
 
 function activeEasyApplyDialog() {
-  const modalSelector = "[role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .artdeco-modal, [data-test-modal], [data-test-easy-apply-modal]";
+  const modalSelector = "[role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, [data-test-modal], [data-test-easy-apply-modal]";
   const candidates = new Set(Array.from(document.querySelectorAll(modalSelector)).filter(visible));
 
   for (const control of allControls(document)) {
     if (!stepActionKind(control)) continue;
-    const container = control.closest(modalSelector) || control.closest("form");
+    const container = control.closest(modalSelector) || control.closest("form") || control.parentElement;
     if (container && visible(container)) candidates.add(container);
   }
 
@@ -135,6 +135,18 @@ function activeEasyApplyDialog() {
     .filter((item) => item.score >= 40)
     .sort((left, right) => right.score - left.score);
   return scored[0]?.dialog || null;
+}
+
+function easyApplyDiagnostics() {
+  const dialog = activeEasyApplyDialog();
+  const action = dialog ? findStepAction(dialog, true) : null;
+  return {
+    open: Boolean(dialog),
+    action: action?.kind || "",
+    actionLabel: action ? actionText(action.control).slice(0, 160) : "",
+    dialogClass: dialog && typeof dialog.className === "string" ? dialog.className.slice(0, 240) : "",
+    dialogText: dialog ? clean(dialog.innerText || dialog.textContent || "").slice(0, 500) : ""
+  };
 }
 
 function easyApplySignature(root) {
@@ -501,7 +513,7 @@ async function completeLinkedInEasyApply(job) {
     return {
       status: "linkedin_easy_apply_not_found",
       message: "CareerPilot could not find the open LinkedIn Easy Apply form.",
-      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", diagnostics: easyApplyDiagnostics() }
     };
   }
 
@@ -699,6 +711,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         })
       );
     return true;
+  }
+
+  if (message?.type === "LINKEDIN_EASY_APPLY_STATE") {
+    sendResponse(easyApplyDiagnostics());
+    return undefined;
   }
 
   return undefined;

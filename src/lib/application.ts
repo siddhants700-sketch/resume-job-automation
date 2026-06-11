@@ -20,7 +20,7 @@ export type ApplicationProfile = {
 
 export function detectApplicationMethod(source: string, url: string): ApplicationMethod {
   const text = `${source} ${url}`.toLowerCase();
-  if (text.includes("linkedin")) return "easy_apply";
+  if (text.includes("linkedin")) return "company_portal";
   if (text.includes("workday") || text.includes("myworkdayjobs")) return "workday";
   if (text.includes("greenhouse")) return "greenhouse";
   if (text.includes("lever")) return "lever";

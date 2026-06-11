@@ -81,7 +81,9 @@ function directCrawlersEnabled() {
 
 function methodFromUrl(url: string): SearchJobResult["application_method"] {
   const lower = url.toLowerCase();
-  if (lower.includes("linkedin")) return "easy_apply";
+  // A LinkedIn listing can use either Easy Apply or an employer portal. Treat it
+  // conservatively until the LinkedIn job detail endpoint confirms the method.
+  if (lower.includes("linkedin")) return "company_portal";
   if (lower.includes("workday")) return "workday";
   if (lower.includes("greenhouse")) return "greenhouse";
   if (lower.includes("lever")) return "lever";
@@ -355,6 +357,70 @@ async function fetchJson(url: URL, init?: RequestInit) {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function fetchText(url: URL, init?: RequestInit) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+
+  try {
+    const response = await fetch(url, { ...init, signal: controller.signal });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim());
+    return response.text();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function linkedinJobId(url: string) {
+  try {
+    const parsed = new URL(url);
+    const pathMatch = parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)(?:\/|$)/i);
+    return pathMatch?.[1] ?? parsed.searchParams.get("currentJobId") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export async function linkedInApplicationMethod(url: string): Promise<SearchJobResult["application_method"]> {
+  const jobId = linkedinJobId(url);
+  if (!jobId) return "company_portal";
+
+  try {
+    const detailUrl = new URL(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${jobId}`);
+    const html = await fetchText(detailUrl, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        Referer: "https://www.linkedin.com/jobs"
+      }
+    });
+    if (/public_jobs_apply-link-offsite|apply-button__offsite-apply-icon/i.test(html)) return "company_portal";
+    if (/public_jobs_apply-link-onsite|apply-button--default/i.test(html)) return "easy_apply";
+  } catch (error) {
+    console.warn("job_search.linkedin_apply_method_failed", { jobId, error });
+  }
+
+  return "company_portal";
+}
+
+async function classifyApplicationMethods(jobs: SearchJobCandidate[]) {
+  const classified: SearchJobCandidate[] = [];
+  const concurrency = 6;
+
+  for (let start = 0; start < jobs.length; start += concurrency) {
+    const batch = jobs.slice(start, start + concurrency);
+    classified.push(
+      ...(await Promise.all(
+        batch.map(async (job) => {
+          if (!/linkedin\.com/i.test(job.job_url)) return job;
+          return { ...job, application_method: await linkedInApplicationMethod(job.job_url) };
+        })
+      ))
+    );
+  }
+
+  return classified;
 }
 
 function parseTitleAndCompany(rawTitle: string, fallbackTitle: string, fallbackCompany: string) {
@@ -693,7 +759,7 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
         Referer: "https://www.linkedin.com/jobs"
       }
     }).then(async (response) => {
-      if (!response.ok) throw new Error(`LinkedIn guest jobs API failed: ${response.status}`);
+      if (!response.ok) throw new Error(`LinkedIn job search failed: ${response.status}`);
       return response.text();
     });
     if (!html.trim()) break;
@@ -712,12 +778,12 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
       if (!title || !company || !jobUrl) return null;
 
       return {
-        source: "LinkedIn guest jobs API",
+        source: "LinkedIn",
         company_name: company,
         job_title: title,
         location: location || input.location || null,
         job_url: jobUrl,
-        description: `${title} posting found through LinkedIn's public guest jobs endpoint. Review the source page before selecting.`,
+        description: `${title} role at ${company}. Open the source page to review the complete job description before selecting.`,
         requirements: input.keywords.slice(0, 8),
         preferred_qualifications: input.industry ? [input.industry] : [],
         salary_range: salary || input.salary_range || null,
@@ -966,18 +1032,21 @@ export async function searchJobs(input: JobSearchInput, profile: AtsProfile): Pr
     }));
   }
   const target = discoveryTargetCount(searchInput);
+  const resultLimit = Math.min(100, Math.max(1, searchInput.requested_count));
   const discoveredJobs = await progressiveProviderJobs(searchInput);
   const uniqueDiscoveredJobs = dedupeJobs(discoveredJobs).filter(hasRealEmployer);
   const rankedJobs = filterAndRankJobs(uniqueDiscoveredJobs, searchInput);
   const supplementaryJobs = rankedJobs.length < target ? supplementaryRankedJobs(uniqueDiscoveredJobs, searchInput, rankedJobs) : [];
   const rawJobs = rankedJobs.length || supplementaryJobs.length ? dedupeJobs([...rankedJobs, ...supplementaryJobs]) : sampleJobs(searchInput);
 
-  return rawJobs
+  const selectedJobs = rawJobs
     .filter((job) =>
       searchInput.excluded_keywords.every((keyword) => !`${job.job_title} ${job.description}`.toLowerCase().includes(keyword.toLowerCase()))
     )
-    .slice(0, target)
-    .map((job) => ({
+    .slice(0, resultLimit);
+  const classifiedJobs = await classifyApplicationMethods(selectedJobs);
+
+  return classifiedJobs.map((job) => ({
       ...job,
       application_method: methodFromUrl(job.job_url) === "company_portal" ? job.application_method : methodFromUrl(job.job_url),
       estimated_match_score: scoreAtsMatch(profile, job).score

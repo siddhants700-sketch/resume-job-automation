@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CareerPilot Browser Companion",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Connects CareerPilot to a user-approved browser session for job application assistance.",
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [

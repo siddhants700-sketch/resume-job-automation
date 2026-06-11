@@ -590,6 +590,12 @@ async function applyJob(job) {
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
     const externalTab = await externalTabPromise;
     const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
+    if (!targetTab) {
+      const linkedInRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+      if (linkedInRecovery?.status && linkedInRecovery.status !== "linkedin_easy_apply_not_found") {
+        return linkedInRecovery;
+      }
+    }
     return applyExternalPortal(targetTab, job, result.externalUrl);
   }
   if (!result?.status) {

@@ -3,7 +3,7 @@ import { type ApplicationStatus } from "@prisma/client";
 import { apiError, ok, requireRouteUser } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
-import { applicationSupportMessage, detectApplicationMethod, findMissingApplicationFields } from "@/lib/application";
+import { applicationSupportMessage, findMissingApplicationFields, resolveApplicationMethod } from "@/lib/application";
 import { logAudit } from "@/lib/audit";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ jobId: string }> }) {
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (submittedApplication) return apiError(`This job has already been applied to: ${job.job_title} at ${job.company_name}.`, 409);
 
   const latestResume = job.generated_resumes[0];
-  const method = detectApplicationMethod(job.source, job.job_url);
+  const method = resolveApplicationMethod(job.application_method, job.source, job.job_url);
   const missingFields = [
     ...findMissingApplicationFields(profile, method),
     ...(latestResume ? [] : ["tailored_resume_approval"])

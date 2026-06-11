@@ -13,7 +13,13 @@ const statusLabels: Record<string, string> = {
   needs_user_info: "Needs your input",
   pending_user_input: "Needs your input",
   completed: "Completed",
-  abandoned: "Closed"
+  abandoned: "Closed",
+  easy_apply: "LinkedIn Easy Apply",
+  company_portal: "Company portal",
+  workday: "Workday portal",
+  greenhouse: "Greenhouse portal",
+  lever: "Lever portal",
+  manual: "Employer site"
 };
 
 const fieldLabels: Record<string, string> = {

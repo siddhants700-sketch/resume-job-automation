@@ -217,6 +217,7 @@ model JobListing {
   job_title                String
   location                 String?
   job_url                  String
+  external_apply_url       String?
   description              String
   requirements             String[]           @default([])
   preferred_qualifications String[]           @default([])

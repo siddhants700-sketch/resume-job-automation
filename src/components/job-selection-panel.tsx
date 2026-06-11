@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
 import { StatusBadge } from "@/components/status-badge";
+import { friendlySourceLabel } from "@/lib/job-source.mjs";
 
 type Job = {
   id: string;
@@ -60,9 +61,8 @@ export function JobSelectionPanel({ jobs }: { jobs: Job[] }) {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <StatusBadge value={job.status} />
                   <StatusBadge value={job.application_method} />
-                  <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.source}</span>
                   <a href={job.job_url} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
-                    Open source
+                    View posting on {friendlySourceLabel(job.source)}
                     <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                   </a>
                   {job.salary_range ? <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">{job.salary_range}</span> : null}

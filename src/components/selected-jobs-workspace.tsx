@@ -8,6 +8,7 @@ import { AtsMeter } from "@/components/ats-meter";
 import { isActiveBatchProgress, stopBatchRun, useBatchProgressState } from "@/components/batch-progress-tracker";
 import { hasResumeRequirementDetails, ResumeRequirementsModal, type ResumeRequirementDetails } from "@/components/resume-requirements-modal";
 import { StatusBadge } from "@/components/status-badge";
+import { friendlySourceLabel } from "@/lib/job-source.mjs";
 
 type SelectedJobItem = {
   id: string;
@@ -18,6 +19,7 @@ type SelectedJobItem = {
   jobUrl: string;
   description: string;
   status: string;
+  applicationMethod?: string | null;
   score: number;
   resumeId: string | null;
   applicationStatus: string | null;
@@ -235,8 +237,9 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
                     <p className="text-sm text-slate-600">{job.company} - {job.location ?? "Location not listed"}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <StatusBadge value={job.status} />
+                      {job.applicationMethod ? <StatusBadge value={job.applicationMethod} /> : null}
                       <a href={job.jobUrl} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold text-brand hover:bg-field">
-                        {job.source || "Open source"}
+                        View posting on {friendlySourceLabel(job.source)}
                         <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                       </a>
                       <span className="rounded-md border border-line bg-field px-2 py-1 text-xs font-semibold text-slate-600">

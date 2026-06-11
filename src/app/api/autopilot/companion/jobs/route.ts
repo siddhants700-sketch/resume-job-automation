@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
           location: true,
           description: true,
           job_url: true,
+          external_apply_url: true,
           estimated_match_score: true
         }
       }

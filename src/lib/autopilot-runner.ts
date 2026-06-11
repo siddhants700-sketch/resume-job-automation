@@ -1,4 +1,5 @@
 import type { getAutopilotPlan } from "@/lib/autopilot";
+import { getOrCreatePortalCredentials } from "@/lib/portal-credentials";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
 import { renderResumePdfBuffer, type ResumeContent } from "@/lib/resume";
@@ -30,6 +31,7 @@ type RunnerApplicationInput = {
     location: string | null;
     description: string;
     job_url: string;
+    external_apply_url?: string | null;
     estimated_match_score: number;
   };
 };
@@ -109,10 +111,12 @@ export async function resumePayload(userId: string, resumeId: string | null) {
 export async function buildRunnerContext(user: { id: string; email: string; full_name: string }) {
   const profile = await getProfileBundle(user.id);
   const connectedAccounts = connectedAccountPayload(profile?.profile?.reusable_answers);
+  const portalCredentials = await getOrCreatePortalCredentials(user);
   const names = splitName(user.full_name);
   return {
     profile,
     connectedAccounts,
+    portalCredentials: { email: portalCredentials.email, password: portalCredentials.password },
     applicant: {
       fullName: user.full_name,
       firstName: names.firstName,
@@ -144,10 +148,13 @@ export async function buildRunnerJobsFromPlan(input: RunnerInput) {
       description: item.description,
       method: item.method,
       url: item.url,
+      externalApplyUrl: item.externalApplyUrl ?? null,
       resumeId: item.resumeId,
       resume: await resumePayload(input.user.id, item.resumeId),
       applicant: context.applicant,
       connectedAccounts: context.connectedAccounts,
+      portalCredentials: context.portalCredentials,
+      portalAccountPassword: context.portalCredentials.password,
       score: item.score,
       fallbackAnswers: item.fallbackAnswers,
       unknownQuestionFallback: item.fallbackAnswers[0]?.value ?? "*",
@@ -168,10 +175,13 @@ export async function buildRunnerJobsFromApplications(user: { id: string; email:
       description: application.job_listing.description,
       method: application.application_method,
       url: application.job_listing.job_url,
+      externalApplyUrl: application.job_listing.external_apply_url ?? null,
       resumeId: application.generated_resume_id,
       resume: await resumePayload(user.id, application.generated_resume_id),
       applicant: context.applicant,
       connectedAccounts: context.connectedAccounts,
+      portalCredentials: context.portalCredentials,
+      portalAccountPassword: context.portalCredentials.password,
       score: application.job_listing.estimated_match_score,
       fallbackAnswers: [],
       unknownQuestionFallback: "*",

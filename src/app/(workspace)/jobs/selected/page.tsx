@@ -29,6 +29,7 @@ export default async function SelectedJobsPage() {
             jobUrl: job.job_url,
             description: job.description,
             status: job.status,
+            applicationMethod: job.application_method,
             score: job.estimated_match_score,
             resumeId: job.generated_resumes[0]?.id ?? null,
             applicationStatus: job.applications[0]?.application_status ?? null

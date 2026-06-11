@@ -1,5 +1,5 @@
 import { type ApplicationMethod } from "@prisma/client";
-import { applicationSupportMessage, detectApplicationMethod, findMissingApplicationFields } from "@/lib/application";
+import { applicationSupportMessage, findMissingApplicationFields, resolveApplicationMethod } from "@/lib/application";
 import { getProfileBundle } from "@/lib/profile";
 import { prisma } from "@/lib/prisma";
 
@@ -140,7 +140,7 @@ export async function getAutopilotPlan(userId: string) {
 
   const rules = storedRules(profile?.profile?.reusable_answers);
   const items = jobs.map((job) => {
-    const method = job.application_method || detectApplicationMethod(job.source, job.job_url);
+    const method = resolveApplicationMethod(job.application_method, job.source, job.job_url);
     const latestResume = job.generated_resumes[0];
     const missingFields = profile ? findMissingApplicationFields(profile, method) : ["profile"];
     const fallbackFields = missingFields.filter((field) => fallbackAllowed(field, rules));
@@ -178,7 +178,8 @@ export async function getAutopilotPlan(userId: string) {
       missingFields: blockerFields,
       fallbackAnswers,
       supportMessage: applicationSupportMessage(method),
-      url: job.job_url
+      url: job.job_url,
+      externalApplyUrl: job.external_apply_url ?? null
     };
   });
 

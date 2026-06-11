@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
             job_title: job.job_title,
             location: job.location,
             job_url: job.job_url,
+            external_apply_url: job.external_apply_url ?? null,
             description: job.description,
             requirements: job.requirements,
             preferred_qualifications: job.preferred_qualifications,

@@ -307,3 +307,67 @@ test("LinkedIn bridge recognizes the new Apply-to-company modal without legacy m
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "submit"]);
   await browser.close();
 });
+
+test("LinkedIn bridge stays in form mode when LinkedIn replaces the modal after Next", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, section, button, input, h2 { display:block; width:500px; min-height:24px; }</style>
+    <section id="application-step">
+      <h2>Apply to Example Company</h2>
+      <h3>Contact info</h3>
+      <label>Mobile phone number*<input value="3129346310"></label>
+      <p>Application powered by LinkedIn.</p>
+      <button id="next-contact">Next</button>
+    </section>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: {
+          addListener(listener) { globalThis.__careerPilotListener = listener; }
+        }
+      }
+    };
+
+    const replaceWithReview = () => {
+      document.getElementById("review-resume").addEventListener("click", () => {
+        document.getElementById("resume-step").outerHTML = `
+          <section id="review-step">
+            <h2>Review your application</h2>
+            <button id="submit-replacement">Submit application</button>
+          </section>`;
+        document.getElementById("submit-replacement").addEventListener("click", () => {
+          document.getElementById("review-step").remove();
+          document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+        });
+      });
+    };
+
+    document.getElementById("next-contact").addEventListener("click", () => {
+      document.getElementById("application-step").outerHTML = `
+        <section id="resume-step">
+          <h2>Resume</h2>
+          <label>Current title<input value="Auditor"></label>
+          <button id="review-resume">Review</button>
+        </section>`;
+      replaceWithReview();
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: { id: "replaced-modal", company: "Example Company", applicant: {} }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
+  await browser.close();
+});

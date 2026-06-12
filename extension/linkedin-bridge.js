@@ -3,6 +3,8 @@ function delay(ms) {
 }
 
 let careerPilotStopRequested = false;
+let careerPilotEasyApplySessionActive = false;
+let careerPilotLastApplicationRoot = null;
 
 function cancellationResult() {
   return {
@@ -191,15 +193,18 @@ function findStepAction(root, includeDisabled = false) {
 
 function applicationRootFromSeed(seed) {
   let node = seed?.nodeType === Node.ELEMENT_NODE ? seed : seed?.parentElement;
-  for (let depth = 0; node && node !== document.body && node !== document.documentElement && depth < 12; depth += 1, node = node.parentElement) {
+  for (let depth = 0; node && node !== document.body && node !== document.documentElement && depth < 32; depth += 1, node = node.parentElement) {
     const text = clean(node.innerText || node.textContent || "");
     const heading = clean(node.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
     const hasFields = Boolean(node.querySelector("input:not([type='hidden']), textarea, select, [role='combobox']"));
     const hasStep = allControls(node).some((control) => Boolean(stepActionKind(control)));
     const looksLikeApplication = /^apply to\b/i.test(heading)
-      || /application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number/i.test(text)
+      || /application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number|additional questions|review your application|upload resume|your resume|work experience|education|screening questions/i.test(text)
       || /jobs-easy-apply|easy-apply/i.test(typeof node.className === "string" ? node.className : "");
-    if (hasFields && hasStep && looksLikeApplication) return node;
+    const isKnownApplicationStep = careerPilotEasyApplySessionActive
+      && hasStep
+      && (hasFields || /resume|additional questions|review your application|contact info|work experience|education|screening questions/i.test(text));
+    if (hasStep && ((hasFields && looksLikeApplication) || isKnownApplicationStep)) return node;
   }
   return null;
 }
@@ -210,7 +215,7 @@ function activeEasyApplyDialog() {
 
   for (const control of allControls(document)) {
     if (!stepActionKind(control)) continue;
-    const container = applicationRootFromSeed(control) || control.closest(modalSelector) || control.closest("form") || control.parentElement;
+    const container = applicationRootFromSeed(control) || control.closest(modalSelector) || control.closest("form");
     if (container && visible(container)) candidates.add(container);
   }
 
@@ -248,7 +253,12 @@ function activeEasyApplyDialog() {
     })
     .filter((item) => item.score >= 40)
     .sort((left, right) => right.score - left.score || left.area - right.area);
-  return scored[0]?.dialog || null;
+  const selected = scored[0]?.dialog || null;
+  if (selected) {
+    careerPilotEasyApplySessionActive = true;
+    careerPilotLastApplicationRoot = selected;
+  }
+  return selected;
 }
 
 function easyApplyDiagnostics() {
@@ -1110,6 +1120,10 @@ async function clickStepAndVerify(action, root) {
 
 async function completeLinkedInEasyApply(job) {
   if (careerPilotStopRequested) return cancellationResult();
+  // LinkedIn frequently replaces the entire modal between steps. Once Apply
+  // has been clicked, keep recognizing later form steps even when the original
+  // "Apply to" heading and legacy Easy Apply classes disappear.
+  careerPilotEasyApplySessionActive = true;
   const initialDialog = await waitUntil(() => careerPilotStopRequested || activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
   if (careerPilotStopRequested) return cancellationResult();
   if (hasSecurityBlock()) {
@@ -1120,6 +1134,8 @@ async function completeLinkedInEasyApply(job) {
     };
   }
   if (hasClosedApplicationSignal()) {
+    careerPilotEasyApplySessionActive = false;
+    careerPilotLastApplicationRoot = null;
     return {
       status: "failed",
       message: "This employer is no longer accepting applications for this job.",
@@ -1127,6 +1143,8 @@ async function completeLinkedInEasyApply(job) {
     };
   }
   if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+    careerPilotEasyApplySessionActive = false;
+    careerPilotLastApplicationRoot = null;
     return {
       status: "submitted",
       confirmationNumber: `CP-LI-${Date.now()}`,
@@ -1137,8 +1155,8 @@ async function completeLinkedInEasyApply(job) {
   if (!initialDialog || !activeEasyApplyDialog()) {
     return {
       status: "linkedin_easy_apply_not_found",
-      message: "CareerPilot could not find the open LinkedIn Easy Apply form.",
-      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", diagnostics: easyApplyDiagnostics() }
+      message: "CareerPilot lost track of the open LinkedIn application form before it reached Next.",
+      evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "easy_apply_form_lost", diagnostics: easyApplyDiagnostics() }
     };
   }
 
@@ -1158,6 +1176,8 @@ async function completeLinkedInEasyApply(job) {
       };
     }
     if (hasClosedApplicationSignal()) {
+      careerPilotEasyApplySessionActive = false;
+      careerPilotLastApplicationRoot = null;
       return {
         status: "failed",
         message: "This employer is no longer accepting applications for this job.",
@@ -1165,6 +1185,8 @@ async function completeLinkedInEasyApply(job) {
       };
     }
     if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+      careerPilotEasyApplySessionActive = false;
+      careerPilotLastApplicationRoot = null;
       return {
         status: "submitted",
         confirmationNumber: `CP-LI-${Date.now()}`,
@@ -1175,8 +1197,8 @@ async function completeLinkedInEasyApply(job) {
     if (!dialog || !activeEasyApplyDialog()) {
       return {
         status: "needs_user_info",
-        message: "LinkedIn closed or replaced the Easy Apply form before CareerPilot could verify submission.",
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
+        message: "CareerPilot lost track of the LinkedIn application form while moving to the next step.",
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "easy_apply_form_lost", attachedResume, filledFields, actionTrace }
       };
     }
 
@@ -1239,6 +1261,8 @@ async function completeLinkedInEasyApply(job) {
     if (result.transition?.kind === "security") continue;
     if (result.transition?.kind === "closed") continue;
     if (result.transition?.kind === "submitted" || (action.kind === "submit" && hasAppliedJobSignal())) {
+      careerPilotEasyApplySessionActive = false;
+      careerPilotLastApplicationRoot = null;
       return {
         status: "submitted",
         confirmationNumber: `CP-LI-${Date.now()}`,
@@ -1270,6 +1294,11 @@ async function applyLinkedInJob(job) {
       message: "LinkedIn needs the user to sign in before CareerPilot can continue.",
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", handoff: { kind: "portal_login" } }
     };
+  }
+
+  const alreadyOpenDialog = activeEasyApplyDialog();
+  if (alreadyOpenDialog || (careerPilotEasyApplySessionActive && careerPilotLastApplicationRoot?.isConnected)) {
+    return completeLinkedInEasyApply(job);
   }
 
   const action = await waitForLinkedInJobAction();
@@ -1357,6 +1386,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "STOP_LINKEDIN_APPLY") {
     careerPilotStopRequested = true;
+    careerPilotEasyApplySessionActive = false;
+    careerPilotLastApplicationRoot = null;
     sendResponse({ ok: true, stopped: true });
     return undefined;
   }

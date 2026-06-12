@@ -54,6 +54,9 @@ export function friendlyRunnerMessage(value?: string | null) {
   if (/runner_exception/i.test(message)) return "CareerPilot needs you to review this application before retrying.";
   if (/RUNNER_SUBMIT_APPLICATIONS=false/i.test(message)) return "CareerPilot filled the form, but final submit is turned off in runner settings.";
   if (/could not verify|confirmation.*not visible|could not confirm/i.test(message)) return "CareerPilot could not confirm that the job site accepted the application.";
+  if (/lost track.*application form|could not find.*open.*easy apply form/i.test(message)) {
+    return "CareerPilot lost track of the open LinkedIn application form while moving to the next step.";
+  }
   if (/could not find.*easy apply/i.test(message)) return "CareerPilot could not find an Apply button for this job.";
   if (/employer portal did not finish opening/i.test(message)) return "CareerPilot opened the job page but could not continue the application form.";
   if (/blocked extension form assistance|Chrome did not allow/i.test(message)) return "Chrome did not allow CareerPilot to fill this employer page.";

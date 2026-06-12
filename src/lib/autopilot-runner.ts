@@ -137,6 +137,8 @@ export async function buildRunnerContext(user: { id: string; email: string; full
       githubUrl: profile?.profile?.github_url ?? "",
       workAuthorization: profile?.profile?.work_authorization ?? "",
       visaStatus: profile?.profile?.visa_status ?? "",
+      yearsOfExperience: profile?.profile?.years_of_experience ?? 0,
+      openToRelocation: profile?.profile?.open_to_relocation ?? null,
       expectedSalary: profile?.profile?.expected_salary ?? "",
       noticePeriod: profile?.profile?.notice_period ?? ""
     }

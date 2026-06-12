@@ -122,7 +122,12 @@ function actionText(control) {
     control.innerText,
     control.value,
     control.getAttribute("aria-label"),
-    control.getAttribute("title")
+    control.getAttribute("title"),
+    control.getAttribute("data-control-name"),
+    control.getAttribute("data-test"),
+    control.getAttribute("data-easy-apply-next-button") !== null ? "next" : "",
+    control.getAttribute("data-easy-apply-review-button") !== null ? "review" : "",
+    control.getAttribute("data-easy-apply-submit-button") !== null ? "submit application" : ""
   ].filter(Boolean).join(" "));
 }
 
@@ -130,12 +135,22 @@ function stepActionKind(control) {
   const label = actionText(control);
   if (/submit application|^submit\b/i.test(label)) return "submit";
   if (/review your application|^review\b/i.test(label)) return "review";
-  if (/continue to next step|^next\b|^continue\b/i.test(label)) return "next";
+  if (/continue to next step|save and continue|^next\b|^continue\b/i.test(label)) return "next";
   return "";
 }
 
+function applicationActionRoots(root) {
+  const roots = new Set();
+  if (root) roots.add(root);
+  const container = root?.closest?.("[role='dialog'], [aria-modal='true'], .artdeco-modal, .jobs-easy-apply-modal, form");
+  if (container) roots.add(container);
+  return Array.from(roots);
+}
+
 function findStepAction(root, includeDisabled = false) {
-  const candidates = (includeDisabled ? allControls(root) : controls(root))
+  const candidates = applicationActionRoots(root)
+    .flatMap((candidateRoot) => includeDisabled ? allControls(candidateRoot) : controls(candidateRoot))
+    .filter((control, index, list) => list.indexOf(control) === index)
     .map((control) => ({ control, kind: stepActionKind(control) }))
     .filter((item) => item.kind);
   return candidates.find((item) => item.kind === "submit")
@@ -350,28 +365,61 @@ function fieldLabel(input) {
     labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "",
     input.closest("label")?.innerText,
     input.closest("[data-test-form-element]")?.innerText,
-    input.closest(".jobs-easy-apply-form-section__grouping")?.innerText
+    input.closest(".jobs-easy-apply-form-section__grouping")?.innerText,
+    input.closest(".fb-dash-form-element")?.innerText,
+    input.closest("fieldset")?.querySelector("legend")?.innerText
   ];
   return clean(pieces.filter(Boolean).join(" ")).toLowerCase();
 }
 
-function valueForLabel(label, job) {
+function fallbackAnswerForLabel(label, job) {
+  const answers = Array.isArray(job.fallbackAnswers) ? job.fallbackAnswers : [];
+  const aliases = {
+    total_experience: /experience|years/i,
+    expected_salary: /salary|compensation|pay/i,
+    notice_period: /notice|available|start date/i,
+    location: /city|location|address|country|state|province/i,
+    current_title: /current title|job title|headline/i,
+    remote_preference: /remote|hybrid|onsite/i,
+    willing_to_relocate: /relocat|commute/i,
+    degree: /degree|qualification/i,
+    school: /school|university|college/i,
+    field_of_study: /field of study|major/i,
+    graduation_year: /graduat|completion year/i
+  };
+  const match = answers.find((answer) => aliases[answer.field]?.test(label));
+  return clean(match?.value || "");
+}
+
+function valueForLabel(label, job, input = null) {
   const applicant = job.applicant || {};
+  const type = clean(input?.getAttribute?.("type") || "text").toLowerCase();
+  const specificFallback = fallbackAnswerForLabel(label, job);
   if (/first name/.test(label)) return applicant.firstName || applicant.fullName?.split(/\s+/)[0] || "";
   if (/last name/.test(label)) return applicant.lastName || applicant.fullName?.split(/\s+/).slice(1).join(" ") || "";
-  if (/full name|legal name|name/.test(label)) return applicant.fullName || "";
+  if (/full name|legal name|your name|candidate name|signature/.test(label)) return applicant.fullName || "";
   if (/email/.test(label)) return applicant.email || "";
   if (/phone|mobile|telephone/.test(label)) return applicant.phone || "";
+  if (/how many|years?.*experience|experience.*years?/.test(label)) return String(applicant.yearsOfExperience ?? (specificFallback || "1"));
   if (/city|location|address/.test(label)) return applicant.location || "";
   if (/linkedin/.test(label)) return applicant.linkedinUrl || "";
   if (/portfolio|website/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl || "";
   if (/github/.test(label)) return applicant.githubUrl || "";
-  if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || job.unknownQuestionFallback || "*";
-  if (/notice/.test(label)) return applicant.noticePeriod || job.unknownQuestionFallback || "*";
-  if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || job.unknownQuestionFallback || "*";
+  if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || specificFallback || (type === "number" ? "0" : "Negotiable");
+  if (/notice|available.*start|start date/.test(label)) return applicant.noticePeriod || specificFallback || (type === "number" ? "2" : "Available upon request");
+  if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || specificFallback || "";
   if (/current title|job title|headline/.test(label)) return applicant.currentTitle || "";
   if (/company/.test(label)) return job.company || "";
-  return job.unknownQuestionFallback || "*";
+  if (/^name\b|\bname \*/.test(label)) return applicant.fullName || "";
+  if (specificFallback) return specificFallback;
+  if (type === "number" || type === "range") {
+    const minimum = Number(input?.getAttribute?.("min"));
+    return String(Number.isFinite(minimum) ? minimum : 1);
+  }
+  if (type === "url") return applicant.portfolioUrl || applicant.linkedinUrl || applicant.githubUrl || "";
+  if (type === "email") return applicant.email || "";
+  if (type === "tel") return applicant.phone || "";
+  return clean(job.unknownQuestionFallback || "") || "N/A";
 }
 
 function matchOptionElement(optionEls, answer) {
@@ -405,6 +453,14 @@ function choiceForQuestion(question, options, job) {
   const applicant = job.applicant || {};
   const optionTexts = options.map((option) => clean(option.label || option.value || option.textContent || "").toLowerCase());
   const findOption = (pattern) => options.find((option, index) => pattern.test(optionTexts[index]));
+  const findTextOption = (target) => {
+    const normalizedTarget = clean(target).toLowerCase();
+    if (!normalizedTarget) return null;
+    return options.find((_option, index) => {
+      const optionText = optionTexts[index].replace(/^[-–—]\s*/, "");
+      return optionText && (normalizedTarget.includes(optionText) || optionText.includes(normalizedTarget));
+    }) || null;
+  };
   const yes = findOption(/^yes\b|^y$/i);
   const no = findOption(/^no\b|^n$/i);
   const positiveAuth = /citizen|permanent|green card|authorized|do not require|no sponsorship|without sponsorship|not require/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`);
@@ -412,11 +468,42 @@ function choiceForQuestion(question, options, job) {
 
   if (/sponsor|visa sponsorship|require.*sponsorship/.test(text)) return needsSponsor ? yes || findOption(/sponsor/i) : no || findOption(/no/i);
   if (/authorized|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth || !needsSponsor ? yes || findOption(/authorized|yes/i) : no || findOption(/no/i);
+  if (/phone country|country code/.test(text)) {
+    const phonePrefix = clean(applicant.phone || "").match(/^\+\d{1,4}/)?.[0] || "";
+    return (phonePrefix ? findTextOption(phonePrefix) || findOption(new RegExp(phonePrefix.replace("+", "\\+"))) : null) || options[0] || null;
+  }
+  if (/country|state|province|city|location/.test(text)) {
+    const locationParts = clean(applicant.location || "").split(",").map((part) => part.trim()).filter(Boolean).reverse();
+    for (const part of locationParts) {
+      const match = findTextOption(part);
+      if (match) return match;
+    }
+  }
+  if (/how many|years?.*experience|experience.*years?/.test(text)) {
+    const years = Number(applicant.yearsOfExperience);
+    if (Number.isFinite(years)) {
+      const exact = options.find((_option, index) => {
+        const numbers = optionTexts[index].match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+        if (!numbers.length) return false;
+        if (/more|over|above|\+/.test(optionTexts[index])) return years >= numbers[0];
+        if (/less|under|below/.test(optionTexts[index])) return years <= numbers[0];
+        if (numbers.length >= 2) return years >= numbers[0] && years <= numbers[1];
+        return years === numbers[0];
+      });
+      if (exact) return exact;
+    }
+  }
   if (/current.*employee|previous.*employee|worked.*for/.test(text)) return no || findOption(/no/i);
   if (/relocat|commute|travel/.test(text)) return applicant.openToRelocation === false ? no || findOption(/no/i) : yes || findOption(/yes/i);
   if (/agree|acknowledge|certify|consent|terms|privacy/.test(text)) return yes || findOption(/agree|acknowledge|certify|consent|accept|yes/i) || options[0];
+  if (/gender|race|ethnic|veteran|disability|demographic|sexual orientation/.test(text)) {
+    return findOption(/prefer not|decline|do not wish|don't wish|not disclose/i) || null;
+  }
   if (yes) return yes;
-  return options.find((option, index) => option.value && !/select|choose|prefer not|decline/i.test(optionTexts[index])) || options[0] || null;
+  return options.find((option, index) => {
+    const hasValue = option.value !== undefined ? Boolean(option.value) : Boolean(optionTexts[index]);
+    return hasValue && !/select|choose|please select/i.test(optionTexts[index]);
+  }) || options[0] || null;
 }
 
 function setNativeValue(input, value) {
@@ -426,6 +513,95 @@ function setNativeValue(input, value) {
   else input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+}
+
+function normalizeFieldValue(input, value) {
+  const type = clean(input?.getAttribute?.("type") || "text").toLowerCase();
+  if (type !== "number" && type !== "range") return clean(value);
+  const numeric = Number.parseFloat(String(value).replace(/[^0-9.-]+/g, ""));
+  const minimum = Number.parseFloat(input.getAttribute("min") || "");
+  const maximum = Number.parseFloat(input.getAttribute("max") || "");
+  let normalized = Number.isFinite(numeric) ? numeric : Number.isFinite(minimum) ? minimum : 1;
+  if (Number.isFinite(minimum)) normalized = Math.max(minimum, normalized);
+  if (Number.isFinite(maximum)) normalized = Math.min(maximum, normalized);
+  return String(normalized);
+}
+
+function questionRootFor(control, fallbackRoot) {
+  return control.closest("[data-test-form-element], .jobs-easy-apply-form-section__grouping, .fb-dash-form-element, fieldset, [data-test-text-entity-list-form-component], [data-test-single-line-text-form-component]")
+    || control.parentElement
+    || fallbackRoot;
+}
+
+function questionTextFor(control, fallbackRoot) {
+  const questionRoot = questionRootFor(control, fallbackRoot);
+  const labelledBy = control.getAttribute("aria-labelledby");
+  const labelledText = labelledBy
+    ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" ")
+    : "";
+  return clean([
+    questionRoot?.querySelector("legend")?.innerText,
+    questionRoot?.querySelector("label")?.innerText,
+    labelledText,
+    control.getAttribute("aria-label"),
+    questionRoot?.innerText
+  ].filter(Boolean).join(" "));
+}
+
+function customChoiceAlreadySelected(control) {
+  const value = clean(control.value || control.getAttribute("data-value") || control.getAttribute("aria-valuetext") || control.innerText || "");
+  return Boolean(value && !/select|choose|please select|pick one/i.test(value));
+}
+
+async function fillCustomChoices(root, job) {
+  const filled = [];
+  const customControls = Array.from(root.querySelectorAll("[role='combobox'], input[aria-autocomplete='list'], button[aria-haspopup='listbox'], [aria-haspopup='listbox']"))
+    .filter(visible)
+    .filter((control, index, list) => list.indexOf(control) === index);
+
+  for (const control of customControls) {
+    if (disabled(control) || customChoiceAlreadySelected(control)) continue;
+    const question = questionTextFor(control, root);
+
+    if (control.tagName === "INPUT" && clean(control.getAttribute("aria-autocomplete"))) {
+      const typedValue = valueForLabel(question.toLowerCase(), job, control);
+      if (typedValue) {
+        setNativeValue(control, typedValue);
+        control.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true }));
+        await delay(500);
+      }
+    }
+
+    safeClick(control);
+    const optionElements = await waitUntil(() => {
+      const listboxId = control.getAttribute("aria-controls") || control.getAttribute("aria-owns");
+      const listbox = listboxId ? document.getElementById(listboxId) : null;
+      const candidates = Array.from((listbox || document).querySelectorAll("[role='option'], [data-test-dropdown-option], .artdeco-typeahead__result, .basic-typeahead__selectable"))
+        .filter(visible);
+      return candidates.length ? candidates : null;
+    }, 2500, 150);
+    if (!optionElements?.length) continue;
+
+    const options = optionElements.map((element) => ({
+      element,
+      label: clean(element.innerText || element.textContent || element.getAttribute("aria-label") || ""),
+      value: element.getAttribute("data-value") || element.getAttribute("value") || clean(element.innerText || element.textContent || "")
+    }));
+    const answerId = `custom-${filled.length}`;
+    const answers = await requestAiAnswers(job, [{
+      id: answerId,
+      label: question,
+      type: "select",
+      options: options.map((option) => option.label || option.value)
+    }]);
+    const selected = matchOptionElement(optionElements, answers[answerId]) || choiceForQuestion(question, options, job);
+    if (!selected?.element) continue;
+    safeClick(selected.element);
+    filled.push({ field: question.slice(0, 80), value: clean(selected.label || selected.value).slice(0, 120) });
+    await delay(350);
+  }
+  return filled;
 }
 
 async function attachResume(job) {
@@ -467,7 +643,7 @@ async function fillVisibleFields(job) {
     if (type === "checkbox" || type === "radio" || input.disabled || input.readOnly) continue;
     if (clean(input.value)) continue;
     const label = fieldLabel(input);
-    const value = valueForLabel(label, job);
+    const value = normalizeFieldValue(input, valueForLabel(label, job, input));
     if (isConfidentTextValue(value, job)) {
       setNativeValue(input, value);
       filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
@@ -476,10 +652,10 @@ async function fillVisibleFields(job) {
     pending.push({
       id: `q${pending.length}`,
       label,
-      type: input.tagName.toLowerCase() === "textarea" ? "textarea" : "text",
+      type: input.tagName.toLowerCase() === "textarea" ? "textarea" : type === "number" || type === "range" ? "number" : "text",
       options: undefined,
       apply: (answer) => {
-        const next = answer || value;
+        const next = normalizeFieldValue(input, answer || value);
         if (!next) return null;
         setNativeValue(input, next);
         return String(next).slice(0, 120);
@@ -489,7 +665,8 @@ async function fillVisibleFields(job) {
 
   const selects = Array.from(root.querySelectorAll("select")).filter(visible);
   for (const select of selects) {
-    if (select.value) continue;
+    const selectedText = clean(select.selectedOptions?.[0]?.textContent || select.value || "");
+    if (select.value && !/select|choose|please select/i.test(selectedText)) continue;
     const label = fieldLabel(select);
     const optionEls = Array.from(select.options).filter((option) => option.value && !option.disabled);
     if (!optionEls.length) continue;
@@ -508,6 +685,8 @@ async function fillVisibleFields(job) {
       }
     });
   }
+
+  filled.push(...await fillCustomChoices(root, job));
 
   const radioGroups = new Map();
   Array.from(root.querySelectorAll("input[type='radio']")).filter(visible).forEach((radio) => {
@@ -603,7 +782,55 @@ function requiredBlockers(root = activeEasyApplyDialog() || document) {
       return "";
     })
     .filter(Boolean);
-  return Array.from(new Set(blockers)).slice(0, 10);
+  const customBlockers = Array.from(root.querySelectorAll("[role='combobox'][aria-required='true'], input[aria-autocomplete='list'][aria-required='true'], [aria-haspopup='listbox'][aria-required='true']"))
+    .filter(visible)
+    .filter((control) => !customChoiceAlreadySelected(control))
+    .map((control) => questionTextFor(control, root) || fieldLabel(control) || "required selection");
+  return Array.from(new Set([...blockers, ...customBlockers])).slice(0, 10);
+}
+
+function validationMessages(root = activeEasyApplyDialog() || document) {
+  const selectors = [
+    "[role='alert']",
+    ".artdeco-inline-feedback__message",
+    ".artdeco-inline-feedback",
+    "[aria-live='assertive']",
+    "[data-test-form-element] [class*='error']",
+    ".jobs-easy-apply-form-element__error-message"
+  ];
+  return Array.from(root.querySelectorAll(selectors.join(", ")))
+    .filter(visible)
+    .map((element) => clean(element.innerText || element.textContent || ""))
+    .filter((message) => message && !/dismiss|close/i.test(message))
+    .filter((message, index, list) => list.indexOf(message) === index)
+    .slice(0, 10);
+}
+
+function unresolvedQuestionBlocks(root = activeEasyApplyDialog() || document) {
+  const blocks = Array.from(root.querySelectorAll("[data-test-form-element], .jobs-easy-apply-form-section__grouping, .fb-dash-form-element, fieldset"))
+    .filter(visible);
+  return blocks
+    .filter((block) => {
+      const invalid = block.querySelector("[aria-invalid='true']");
+      const emptyRequired = Array.from(block.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
+        .some((control) => {
+          if (!visible(control)) return false;
+          const type = clean(control.getAttribute("type") || "").toLowerCase();
+          if (type === "radio") {
+            const name = control.getAttribute("name");
+            const group = name ? Array.from(root.querySelectorAll(`input[type='radio'][name="${CSS.escape(name)}"]`)) : [control];
+            return !group.some((radio) => radio.checked);
+          }
+          if (type === "checkbox") return !control.checked;
+          if (control.getAttribute("role") === "combobox" || control.getAttribute("aria-haspopup") === "listbox") return !customChoiceAlreadySelected(control);
+          return !clean(control.value);
+        });
+      return Boolean(invalid || emptyRequired);
+    })
+    .map((block) => clean(block.querySelector("legend, label, [role='heading']")?.innerText || block.innerText || "Application question"))
+    .filter(Boolean)
+    .filter((message, index, list) => list.indexOf(message) === index)
+    .slice(0, 10);
 }
 
 async function waitForLinkedInJobAction() {
@@ -622,12 +849,23 @@ async function waitForLinkedInJobAction() {
 async function clickStepAndVerify(action, root) {
   const beforeSignature = easyApplySignature(root);
   const maxAttempts = action.kind === "submit" ? 1 : 2;
+  const actionRank = { next: 1, review: 2, submit: 3 };
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const currentRoot = activeEasyApplyDialog() || root;
     const currentAction = findStepAction(currentRoot);
+    if (currentAction && actionRank[currentAction.kind] > actionRank[action.kind]) {
+      return { changed: true, transition: { kind: "step_changed", root: currentRoot } };
+    }
     if (!currentAction || currentAction.kind !== action.kind || disabled(currentAction.control)) {
-      return { changed: false, reason: "action_not_available" };
+      return {
+        changed: false,
+        reason: "action_not_available",
+        expectedAction: action.kind,
+        detectedAction: currentAction?.kind || "",
+        detectedLabel: currentAction ? actionText(currentAction.control).slice(0, 160) : "",
+        diagnostics: easyApplyDiagnostics()
+      };
     }
 
     safeClick(currentAction.control);
@@ -730,24 +968,39 @@ async function completeLinkedInEasyApply(job) {
     if (!action) {
       const disabledAction = findStepAction(currentRoot, true);
       const blockers = requiredBlockers(currentRoot);
+      const validation = validationMessages(currentRoot);
+      const unresolvedQuestions = unresolvedQuestionBlocks(currentRoot);
+      const namedIssues = Array.from(new Set([...blockers, ...validation, ...unresolvedQuestions])).slice(0, 5);
       return {
         status: "needs_user_info",
-        message: blockers.length
-          ? `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`
+        message: namedIssues.length
+          ? `LinkedIn needs an answer for: ${namedIssues.join("; ")}.`
           : disabledAction
             ? `LinkedIn kept the ${disabledAction.kind === "next" ? "Next" : disabledAction.kind === "review" ? "Review" : "Submit"} button disabled after CareerPilot filled the visible fields.`
-            : "LinkedIn asked for a field CareerPilot could not confidently finish.",
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers, actionTrace }
+            : "CareerPilot could not find LinkedIn's Next button in the open Easy Apply form.",
+        evidence: {
+          portal: "linkedin",
+          url: window.location.href,
+          companion: "chrome_extension",
+          attachedResume,
+          filledFields,
+          blockers,
+          validation,
+          unresolvedQuestions,
+          diagnostics: easyApplyDiagnostics(),
+          actionTrace
+        }
       };
     }
 
     if (action.kind === "submit") {
       const blockers = requiredBlockers(currentRoot);
       if (blockers.length) {
+        const validation = validationMessages(currentRoot);
         return {
           status: "needs_user_info",
-          message: `LinkedIn still has ${blockers.length} required field${blockers.length === 1 ? "" : "s"} that need user input.`,
-          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers, actionTrace }
+          message: `LinkedIn needs an answer for: ${Array.from(new Set([...blockers, ...validation])).slice(0, 5).join("; ")}.`,
+          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers, validation, actionTrace }
         };
       }
     }
@@ -768,7 +1021,7 @@ async function completeLinkedInEasyApply(job) {
       return {
         status: "needs_user_info",
         message: `CareerPilot clicked ${action.kind === "next" ? "Next" : action.kind === "review" ? "Review" : "Submit"}, but LinkedIn did not advance the form.`,
-        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace, reason: result.reason }
+        evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace, reason: result.reason, actionDiagnostics: result }
       };
     }
   }

@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+let chromium;
+try {
+  ({ chromium } = await import("../runner/node_modules/playwright/index.mjs"));
+} catch {
+  chromium = null;
+}
+
+test("LinkedIn bridge answers custom questions and advances every Easy Apply step", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, .artdeco-modal, .jobs-easy-apply-content, button, input, [role=option] { display:block; width:400px; min-height:24px; }
+      [hidden] { display:none; }
+    </style>
+    <main><h1>Example role</h1></main>
+    <div class="artdeco-modal" role="dialog" aria-modal="true">
+      <div class="jobs-easy-apply-content">
+        <h2>Additional questions</h2>
+        <div data-test-form-element>
+          <label id="auth-label">Are you legally authorized to work in the United States?</label>
+          <button id="auth" role="combobox" aria-labelledby="auth-label" aria-haspopup="listbox" aria-controls="auth-options" aria-required="true">Select an option</button>
+          <div id="auth-options" role="listbox" hidden>
+            <button role="option" data-value="Yes">Yes</button>
+            <button role="option" data-value="No">No</button>
+          </div>
+        </div>
+      </div>
+      <footer><button id="next" data-easy-apply-next-button disabled>Next</button></footer>
+    </div>
+  `);
+
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        onMessage: {
+          addListener(listener) {
+            globalThis.__careerPilotListener = listener;
+          }
+        }
+      }
+    };
+
+    const auth = document.getElementById("auth");
+    const options = document.getElementById("auth-options");
+    const next = document.getElementById("next");
+    auth.addEventListener("click", () => { options.hidden = false; });
+    options.addEventListener("click", (event) => {
+      const option = event.target.closest("[role='option']");
+      if (!option) return;
+      auth.textContent = option.textContent;
+      auth.setAttribute("aria-valuetext", option.textContent);
+      options.hidden = true;
+      next.disabled = false;
+    });
+    next.addEventListener("click", () => {
+      document.querySelector(".jobs-easy-apply-content").innerHTML = `
+        <h2>Experience</h2>
+        <div data-test-form-element>
+          <label for="years">How many years of relevant experience do you have?</label>
+          <input id="years" type="number" min="1" max="40" required>
+        </div>`;
+      next.outerHTML = '<button id="review" data-easy-apply-review-button>Review</button>';
+      document.getElementById("review").addEventListener("click", () => {
+        document.querySelector("footer").innerHTML = '<button id="submit" data-easy-apply-submit-button>Submit application</button>';
+        document.getElementById("submit").addEventListener("click", () => {
+          document.querySelector(".artdeco-modal").remove();
+          document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+        });
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: {
+        id: "fixture-job",
+        company: "Example",
+        applicant: {
+          fullName: "Test Candidate",
+          yearsOfExperience: 6,
+          workAuthorization: "Authorized to work without sponsorship"
+        },
+        unknownQuestionFallback: "N/A"
+      }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
+  assert.ok(result.evidence.filledFields.some((entry) => entry.value === "Yes"));
+  assert.ok(result.evidence.filledFields.some((entry) => entry.value === "6"));
+  await browser.close();
+});

@@ -66,7 +66,7 @@ export function ProductDemo({ workspaceEnabled }: { workspaceEnabled: boolean })
                 const active = step.id === stage;
                 const complete = index < stageIndex;
                 return (
-                  <div key={step.id} className={`flex min-w-[68px] flex-col items-center gap-1 rounded-md px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] ${active ? "bg-[#13231f] text-white" : complete ? "bg-[#daf8ec] text-[#155c4e]" : "text-slate-500"}`}>
+                  <div key={step.id} className={`flex min-w-[68px] flex-col items-center gap-1 rounded-md px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] ${active ? "bg-[#1d1d1f] text-white" : complete ? "bg-[#e8f0fe] text-[#155c4e]" : "text-slate-500"}`}>
                     {complete ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                     {step.label}
                   </div>
@@ -127,7 +127,7 @@ export function ProductDemo({ workspaceEnabled }: { workspaceEnabled: boolean })
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Step 3</p>
                 <h2 className="mt-2 text-3xl font-semibold">Resume generated</h2>
-                <div className="mt-5 rounded-lg border border-[#a8dec9] bg-[#daf8ec] p-4 text-[#174f44]">
+                <div className="mt-5 rounded-lg border border-[#a8dec9] bg-[#e8f0fe] p-4 text-[#174f44]">
                   <p className="text-4xl font-semibold">{selected.score}%</p><p className="mt-1 text-sm font-semibold">Estimated ATS match</p>
                 </div>
                 <div className="mt-4 space-y-2 text-sm text-slate-700">
@@ -136,8 +136,8 @@ export function ProductDemo({ workspaceEnabled }: { workspaceEnabled: boolean })
                 <button onClick={() => setStage("review")} className="focus-ring mt-6 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-black"><ShieldCheck className="h-4 w-4" />Prepare application review</button>
               </div>
               <article className="bg-[#e4ece8] p-3 shadow-[0_24px_70px_rgba(18,27,26,0.12)] sm:p-6">
-                <div className="mx-auto min-h-[640px] max-w-[720px] bg-white px-7 py-8 text-[#101716] shadow-sm sm:px-12 sm:py-11">
-                  <div className="border-b-2 border-[#101716] pb-4"><h3 className="text-2xl font-semibold">Jordan Rivera</h3><p className="mt-1 text-sm">Senior Full-Stack Engineer · Chicago, IL · jordan@example.com</p></div>
+                <div className="mx-auto min-h-[640px] max-w-[720px] bg-white px-7 py-8 text-[#1d1d1f] shadow-sm sm:px-12 sm:py-11">
+                  <div className="border-b-2 border-[#1d1d1f] pb-4"><h3 className="text-2xl font-semibold">Jordan Rivera</h3><p className="mt-1 text-sm">Senior Full-Stack Engineer · Chicago, IL · jordan@example.com</p></div>
                   <section className="mt-6"><h4 className="text-xs font-bold uppercase tracking-[0.14em]">Professional Summary</h4><p className="mt-2 text-sm leading-6">Full-stack engineer with 6 years of experience building reliable workflow products, secure operational dashboards, and measurable process automation with TypeScript, React, Node.js, and PostgreSQL.</p></section>
                   <section className="mt-6"><h4 className="text-xs font-bold uppercase tracking-[0.14em]">Core Skills</h4><p className="mt-2 text-sm leading-6">TypeScript · React · Next.js · Node.js · PostgreSQL · Prisma · Workflow automation · Product collaboration</p></section>
                   <section className="mt-6"><div className="flex justify-between gap-4"><div><h4 className="font-semibold">Senior Full-Stack Engineer</h4><p className="text-sm">Northstar Systems</p></div><p className="text-sm">2021-Present</p></div><ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6"><li>Reduced manual operations time by 42% through internal workflow tooling.</li><li>Improved high-traffic application performance by 31%.</li><li>Reduced deployment failures by 25% through release automation.</li></ul></section>
@@ -150,13 +150,13 @@ export function ProductDemo({ workspaceEnabled }: { workspaceEnabled: boolean })
           {stage === "review" ? (
             <div className="grid gap-7 lg:grid-cols-[0.72fr_1.28fr] lg:items-start">
               <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand">Step 4</p><h2 className="mt-2 text-3xl font-semibold">Application review</h2><p className="mt-3 text-sm leading-6 text-slate-600">The real workspace prepares this checkpoint before any external submission. Login, CAPTCHA, legal questions, or missing sensitive details pause the flow.</p></div>
-              <section className="rounded-lg bg-[#101716] p-5 text-white shadow-[0_30px_90px_rgba(0,0,0,0.28)] sm:p-7">
-                <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#a7f5dc]">Ready for your decision</p><h3 className="mt-2 text-2xl font-semibold">{selected.title}</h3><p className="mt-1 text-sm text-[#cbdad5]">{selected.company} · {selected.location}</p></div><ShieldCheck className="h-7 w-7 text-[#a7f5dc]" /></div>
+              <section className="rounded-lg bg-[#1d1d1f] p-5 text-white shadow-[0_30px_90px_rgba(0,0,0,0.28)] sm:p-7">
+                <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#5ac8fa]">Ready for your decision</p><h3 className="mt-2 text-2xl font-semibold">{selected.title}</h3><p className="mt-1 text-sm text-[#cbdad5]">{selected.company} · {selected.location}</p></div><ShieldCheck className="h-7 w-7 text-[#5ac8fa]" /></div>
                 <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                  {["Profile details checked", "Tailored resume attached", "ATS match reviewed", "External submission not started"].map((item) => <div key={item} className="flex items-center gap-2 rounded-md border border-white/12 bg-white/[0.06] px-3 py-3 text-sm text-[#e9f2ef]"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#70f0c7]" />{item}</div>)}
+                  {["Profile details checked", "Tailored resume attached", "ATS match reviewed", "External submission not started"].map((item) => <div key={item} className="flex items-center gap-2 rounded-md border border-white/12 bg-white/[0.06] px-3 py-3 text-sm text-[#e9f2ef]"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#0071e3]" />{item}</div>)}
                 </div>
                 <div className="mt-6 flex flex-wrap gap-3">
-                  {workspaceEnabled ? <DemoAccessButton mode="workspace" label="Open full demo workspace" className="focus-ring inline-flex items-center gap-2 rounded-full bg-[#70f0c7] px-5 py-2.5 text-sm font-semibold text-[#0b1a16] hover:bg-[#8cf7d4]" /> : null}
+                  {workspaceEnabled ? <DemoAccessButton mode="workspace" label="Open full demo workspace" className="focus-ring inline-flex items-center gap-2 rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-semibold text-[#0b1a16] hover:bg-[#8cf7d4]" /> : null}
                   <button onClick={() => setStage("search")} className="focus-ring rounded-full border border-white/24 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10">Restart demo</button>
                 </div>
               </section>

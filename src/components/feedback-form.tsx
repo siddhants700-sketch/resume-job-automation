@@ -32,11 +32,11 @@ export function FeedbackForm({ defaultName, defaultEmail }: { defaultName: strin
   return (
     <form onSubmit={submit} className="rounded-lg border border-white/60 bg-white/80 p-5 shadow-sm backdrop-blur-xl">
       <div className="flex items-start gap-3">
-        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#13231f] text-white">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[#1d1d1f] text-white">
           <Mail aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Feedback</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Feedback</p>
           <h1 className="mt-1 text-2xl font-semibold text-ink">Tell me what to fix or improve</h1>
           <p className="mt-1 text-sm leading-6 text-slate-600">
             Messages go to Siddhants700@gmail.com. Use this for bugs, suggestions, or anything confusing in the flow.
@@ -71,7 +71,7 @@ export function FeedbackForm({ defaultName, defaultEmail }: { defaultName: strin
       </label>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button disabled={sending} className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
+        <button disabled={sending} className="focus-ring inline-flex items-center gap-2 rounded-md bg-[#1d1d1f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
           <Send aria-hidden="true" className="h-4 w-4" />
           {sending ? "Sending..." : "Send feedback"}
         </button>

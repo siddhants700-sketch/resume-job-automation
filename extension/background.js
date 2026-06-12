@@ -1,3 +1,4 @@
+const EXTENSION_VERSION = "0.4.1";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -901,7 +902,7 @@ async function startBatch(payload = {}) {
     needsInfo: 0,
     failed: 0,
     status: "running",
-    message: "CareerPilot Chrome companion is checking the approved queue."
+    message: `CareerPilot companion v${EXTENSION_VERSION} is checking the approved queue.`
   }));
 
   const response = await fetch(jobsUrl.toString(), { credentials: "include", headers: { Authorization: `Bearer ${token}` } });

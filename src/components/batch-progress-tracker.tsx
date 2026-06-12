@@ -206,7 +206,7 @@ export function BatchProgressTracker() {
     <aside className="fixed bottom-28 left-1/2 z-[70] max-h-[min(72vh,460px)] w-[calc(100vw-1.5rem)] max-w-[420px] -translate-x-1/2 overflow-y-auto rounded-2xl border border-white/70 bg-white/92 p-4 text-sm shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl sm:bottom-4 sm:left-4 sm:translate-x-0">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Batch tracker</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Batch tracker</p>
           <p className="mt-1 font-semibold text-ink">{progress.percent}% complete</p>
         </div>
         <button
@@ -219,7 +219,7 @@ export function BatchProgressTracker() {
         </button>
       </div>
       <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-200/80">
-        <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
+        <div className="h-full rounded-full bg-[linear-gradient(90deg,#0071e3,#8fd7c2)] transition-all" style={{ width: `${progress.percent}%` }} />
       </div>
       <p className="mt-3 text-slate-600">
         {progress.completed}/{progress.total} checked · {progress.submitted} applied · {progress.needsInfo} need input · {progress.failed} unable

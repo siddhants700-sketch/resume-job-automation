@@ -4,9 +4,7 @@ import { BrandMark } from "@/components/brand-mark";
 
 export function AuthPageShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[linear-gradient(135deg,#fffaf2_0%,#effdf7_38%,#edf7ff_68%,#fff2e2_100%)] px-4 py-8 text-ink">
-      <div className="absolute inset-0 opacity-[0.14] [background-image:linear-gradient(#0f1715_1px,transparent_1px),linear-gradient(90deg,#0f1715_1px,transparent_1px)] [background-size:44px_44px]" />
-      <div className="absolute inset-x-0 top-0 h-2 bg-[linear-gradient(90deg,#70f0c7_0%,#7bd3ff_38%,#e5a23b_74%,#d96a5b_100%)]" />
+    <main className="relative min-h-screen overflow-hidden bg-[#f5f5f7] px-4 py-8 text-ink">
       <div className="relative mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl items-center gap-8 lg:grid-cols-[1fr_440px]">
         <section className="hidden lg:block">
           <Link href="/" className="inline-flex items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">

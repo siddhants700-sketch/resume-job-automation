@@ -88,7 +88,7 @@ export function AutopilotMissingInfoForm({ fields }: { fields: string[] }) {
       ) : null}
       {supported.length ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button className="focus-ring rounded-md bg-[#13231f] px-3 py-2 text-xs font-semibold text-white hover:bg-black">Save to profile</button>
+          <button className="focus-ring rounded-md bg-[#1d1d1f] px-3 py-2 text-xs font-semibold text-white hover:bg-black">Save to profile</button>
           {message ? <p className="text-xs text-slate-700">{message}</p> : null}
         </div>
       ) : null}

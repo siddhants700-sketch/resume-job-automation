@@ -36,11 +36,11 @@ export default async function ConnectProviderPage({
 
       <section className="glass-panel p-6">
         <div className="flex items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white">
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1d1d1f] text-white">
             <ShieldCheck aria-hidden="true" className="h-5 w-5" />
           </span>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Connect account</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Connect account</p>
             <h1 className="mt-1 text-2xl font-semibold text-ink">Connect {config.label}</h1>
             <p className="mt-2 text-sm leading-6 text-slate-600">
               You will be sent to {config.label} to sign in and approve access. CareerPilot never sees your {config.label} password.

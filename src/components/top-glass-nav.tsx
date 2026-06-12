@@ -44,7 +44,7 @@ export function TopGlassNav({ role, locked = false }: { role: string; locked?: b
             ? "glass-pill cursor-not-allowed text-slate-400 opacity-45"
             : active
               ? "glass-pill-active"
-              : "glass-pill text-slate-700 hover:border-[#2f7669]/30 hover:bg-white/82 hover:text-ink"
+              : "glass-pill text-slate-700 hover:border-[#0071e3]/30 hover:bg-white/82 hover:text-ink"
         }`;
         const content = (
           <>

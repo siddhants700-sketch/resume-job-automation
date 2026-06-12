@@ -28,7 +28,7 @@ export default async function AutopilotPage() {
       <section className="glass-panel overflow-hidden text-ink">
         <div className="grid gap-6 p-5 lg:grid-cols-[1.1fr_0.9fr] lg:p-7">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">
               <Moon aria-hidden="true" className="h-4 w-4" />
               Sleep mode
             </div>

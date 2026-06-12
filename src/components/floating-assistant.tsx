@@ -36,7 +36,7 @@ export function FloatingAssistant() {
         onClick={() => setOpen((current) => !current)}
         onFocus={openAssistant}
         aria-expanded={open}
-        className="focus-ring group inline-flex items-center gap-3 rounded-full border border-white/70 bg-[#13231f] px-4 py-3 text-sm font-semibold text-white shadow-xl shadow-emerald-950/20 backdrop-blur-xl transition hover:bg-black"
+        className="focus-ring group inline-flex items-center gap-3 rounded-full border border-white/70 bg-[#1d1d1f] px-4 py-3 text-sm font-semibold text-white shadow-xl shadow-emerald-950/20 backdrop-blur-xl transition hover:bg-black"
       >
         <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/12">
           <MessageCircle aria-hidden="true" className="h-4 w-4" />

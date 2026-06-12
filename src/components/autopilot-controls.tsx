@@ -131,11 +131,11 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   return (
     <section className="glass-panel p-5">
       <div className="flex items-start gap-3">
-        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#13231f] text-white">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1d1d1f] text-white">
           <Link2 aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 1</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 1</p>
           <h2 className="mt-1 text-xl font-semibold text-ink">Connect your accounts</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Review exactly what CareerPilot will access, then sign in through the provider consent screen. CareerPilot never asks for your provider password.
@@ -147,7 +147,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
         <article className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#0071e3]">
                 <MonitorPlay aria-hidden="true" className="h-5 w-5" />
               </span>
               <div>
@@ -165,7 +165,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
                 </p>
                 {extensionStatus === "missing" ? (
                   <p className="mt-2 text-xs leading-5 text-slate-600">
-                    Install the Chrome extension from the setup screen or download it from <a href="/downloads/careerpilot-browser-companion.zip" className="font-semibold text-[#2f7669] underline">CareerPilot companion zip</a>, then reload this page.
+                    Install the Chrome extension from the setup screen or download it from <a href="/downloads/careerpilot-browser-companion.zip" className="font-semibold text-[#0071e3] underline">CareerPilot companion zip</a>, then reload this page.
                   </p>
                 ) : null}
               </div>
@@ -189,7 +189,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
             <article key={card.provider} className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex gap-3">
-                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#2f7669]">
+                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#0071e3]">
                     <Icon aria-hidden="true" className="h-5 w-5" />
                   </span>
                   <div>
@@ -297,7 +297,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
         onFocus={openSettingsForm}
         className="glass-panel p-5"
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2 saved</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2 saved</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Automation settings are ready</h2>
         <p className="mt-1 text-sm leading-6 text-slate-600">Hover here to edit the limits again.</p>
       </section>
@@ -307,7 +307,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   return (
     <form onSubmit={save} className="glass-panel p-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 2</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Choose what CareerPilot can do</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch, fill best-guess answers when safe, and email you what it used.</p>
       </div>
@@ -532,7 +532,7 @@ export function AutopilotAuthorizeForm({
 
   return (
     <form id="approve-batch" onSubmit={authorize} className="glass-panel scroll-mt-40 p-5">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Step 3</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 3</p>
       <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
         One approval covers the eligible jobs in this run. CareerPilot pauses instead of guessing when a site asks for login, OTP, CAPTCHA, legal consent, or missing sensitive details.
@@ -567,7 +567,7 @@ export function AutopilotAuthorizeForm({
             </p>
           </div>
           <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/80">
-            <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
+            <div className="h-full rounded-full bg-[linear-gradient(90deg,#0071e3,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
           </div>
           <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
           {batchRunning ? (

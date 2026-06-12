@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.7";
+const EXTENSION_VERSION = "0.4.8";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -161,6 +161,20 @@ async function sendTabMessageWithRetry(tabId, message) {
     }
   }
   throw lastError || new Error("Could not reach CareerPilot content script.");
+}
+
+async function ensureCurrentLinkedInBridge(tabId) {
+  const current = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
+  if (current?.version === EXTENSION_VERSION) return { reloaded: false, diagnostics: current };
+
+  // Chrome does not replace content scripts inside tabs that were already open
+  // when an unpacked extension was updated. Reload once so every batch uses the
+  // bridge packaged with this service worker.
+  await chrome.tabs.reload(tabId).catch(() => null);
+  await waitForTab(tabId);
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  const diagnostics = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
+  return { reloaded: true, diagnostics };
 }
 
 async function waitForLinkedInEasyApplyForm(tabId, timeoutMs = 15000) {
@@ -911,14 +925,18 @@ async function applyJob(job) {
   if (existingApplication.tab?.id) {
     await chrome.tabs.update(existingApplication.tab.id, { active: true }).catch(() => null);
     await setState({ currentTabId: existingApplication.tab.id });
-    const continued = await sendTabMessageWithRetry(existingApplication.tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
-    if (continued?.status) return continued;
+    const bridge = await ensureCurrentLinkedInBridge(existingApplication.tab.id);
+    if (!bridge.reloaded) {
+      const continued = await sendTabMessageWithRetry(existingApplication.tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+      if (continued?.status) return continued;
+    }
   }
 
   const tab = await focusOrCreate(job.url, { reuseExact: true });
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
   await setState({ currentTabId: tab.id });
   await waitForTab(tab.id);
+  await ensureCurrentLinkedInBridge(tab.id);
   let externalTabPromise = waitForExternalApplicationTab(tab.id);
   let result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
 
@@ -930,6 +948,22 @@ async function applyJob(job) {
     await new Promise((resolve) => setTimeout(resolve, 1400));
     externalTabPromise = waitForExternalApplicationTab(tab.id);
     result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  }
+
+  const easyApplyRoute = [result?.externalUrl, result?.evidence?.externalUrl]
+    .find((url) => /linkedin\.com\/jobs\/view\/.*\/apply\/?[^#]*openSDUIApplyFlow=true/i.test(String(url || "")));
+  if ((result?.status === "apply_click_no_effect" || result?.status === "continue_external_apply") && easyApplyRoute) {
+    // LinkedIn now exposes Easy Apply as an SDUI route. In some Chrome builds
+    // clicking the link updates neither the URL nor the modal, while navigating
+    // to the exact same official route mounts the application reliably.
+    await chrome.tabs.update(tab.id, { active: true, url: easyApplyRoute });
+    await waitForTab(tab.id);
+    await ensureCurrentLinkedInBridge(tab.id);
+    const opened = await waitForLinkedInEasyApplyForm(tab.id, 20000);
+    if (opened?.open) {
+      const routedResult = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+      if (routedResult?.status) return routedResult;
+    }
   }
 
   if (result?.evidence?.reason === "apply_control_not_found" && directPortalUrl) {

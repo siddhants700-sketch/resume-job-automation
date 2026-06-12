@@ -9,6 +9,14 @@ try {
   chromium = null;
 }
 
+test("Chrome companion refreshes stale LinkedIn bridges and recovers the official SDUI apply route", async () => {
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  assert.match(background, /ensureCurrentLinkedInBridge/);
+  assert.match(background, /current\?\.version === EXTENSION_VERSION/);
+  assert.match(background, /openSDUIApplyFlow=true/);
+  assert.match(background, /chrome\.tabs\.update\(tab\.id, \{ active: true, url: easyApplyRoute \}\)/);
+});
+
 test("LinkedIn bridge answers custom questions and advances every Easy Apply step", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -106,6 +114,82 @@ test("LinkedIn bridge answers custom questions and advances every Easy Apply ste
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "Yes"));
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "6"));
+  await browser.close();
+});
+
+test("LinkedIn bridge follows the current persistent SDUI modal and accessible action labels", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, .jobs-easy-apply-modal, .jobs-easy-apply-content, footer, button, input, select, h2, h3 { display:block; width:600px; min-height:24px; }
+      input[type=file] { display:none; }
+    </style>
+    <div class="artdeco-modal artdeco-modal--layer-default jobs-easy-apply-modal" role="dialog">
+      <h2>Apply to Tichenor &amp; Associates</h2>
+      <div class="jobs-easy-apply-content">
+        <h3>Contact info</h3>
+        <label>Email address*<select><option selected>candidate@example.com</option></select></label>
+        <label>Phone country code*<select><option selected>United States (+1)</option></select></label>
+        <label>Mobile phone number*<input value="3129346310"></label>
+        <p>Submitting this application won't change your LinkedIn profile. Application powered by LinkedIn.</p>
+      </div>
+      <footer><button id="live-next" aria-label="Continue to next step">Next</button></footer>
+    </div>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.__careerPilotUploadedFile = "";
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+
+    document.getElementById("live-next").addEventListener("click", () => {
+      document.querySelector(".jobs-easy-apply-content").innerHTML = `
+        <h3>Resume</h3>
+        <p>Be sure to include an updated resume *</p>
+        <input id="live-resume" name="file" type="file">`;
+      document.querySelector("footer").innerHTML = '<button id="live-review" aria-label="Review your application">Review</button>';
+      document.getElementById("live-resume").addEventListener("change", (event) => {
+        globalThis.__careerPilotUploadedFile = event.target.files?.[0]?.name || "";
+      });
+      document.getElementById("live-review").addEventListener("click", () => {
+        document.querySelector(".jobs-easy-apply-content").innerHTML = '<h3>Review your application</h3><p>Application powered by LinkedIn.</p>';
+        document.querySelector("footer").innerHTML = '<button id="live-submit" aria-label="Submit application">Submit application</button>';
+        document.getElementById("live-submit").addEventListener("click", () => {
+          document.querySelector(".jobs-easy-apply-modal").remove();
+          document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+        });
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: {
+        id: "live-sdui-modal",
+        company: "Tichenor & Associates",
+        applicant: { phone: "3129346310" },
+        resume: {
+          pdfBase64: btoa("%PDF-1.4 CareerPilot live modal test"),
+          fileName: "staff-auditor-tailored-resume.pdf",
+          mimeType: "application/pdf"
+        }
+      }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(result.evidence.attachedResume, true, JSON.stringify(result));
+  assert.equal(await page.evaluate(() => globalThis.__careerPilotUploadedFile), "staff-auditor-tailored-resume.pdf");
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   await browser.close();
 });
 
@@ -414,7 +498,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.4.7");
+  assert.equal(state.version, "0.4.8");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 

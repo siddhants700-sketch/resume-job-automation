@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.7";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.8";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -301,7 +301,27 @@ function applicationRootFromSeed(seed) {
   return bestMatch && visible(bestMatch) ? bestMatch : null;
 }
 
+function authoritativeEasyApplyDialog() {
+  const candidates = Array.from(document.querySelectorAll(".jobs-easy-apply-modal[role='dialog'], .jobs-easy-apply-modal"))
+    .filter(visible);
+  return candidates.find((dialog) => {
+    const text = clean(dialog.innerText || dialog.textContent || "");
+    return /application powered by linkedin|submitting this application/i.test(text)
+      && Boolean(findStepAction(dialog, true));
+  }) || null;
+}
+
 function activeEasyApplyDialog() {
+  // LinkedIn's current SDUI flow keeps this outer dialog mounted while it
+  // replaces the Contact, Resume, Questions, and Review contents. Prefer it
+  // over nested content nodes so a step transition cannot invalidate the root.
+  const authoritative = authoritativeEasyApplyDialog();
+  if (authoritative) {
+    careerPilotEasyApplySessionActive = true;
+    careerPilotLastApplicationRoot = authoritative;
+    return authoritative;
+  }
+
   const modalSelector = "dialog, [role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, #artdeco-modal-outlet > div, [data-test-modal], [data-test-easy-apply-modal], [class*='easy-apply']";
   const candidates = new Set(Array.from(document.querySelectorAll(modalSelector)).filter(visible));
 

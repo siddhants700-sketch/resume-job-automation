@@ -1,4 +1,5 @@
 import type { getAutopilotPlan } from "@/lib/autopilot";
+import { extractLinkedInJobId, isLinkedInJobUrl } from "@/lib/linkedin-apply.mjs";
 import { generatePortalPassword, getOrCreatePortalCredentials } from "@/lib/portal-credentials";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
@@ -57,6 +58,15 @@ function splitName(fullName: string) {
     firstName: parts[0] ?? "",
     lastName: parts.slice(1).join(" ")
   };
+}
+
+// Guest-API job urls come with regional hosts (sg.linkedin.com) and tracking
+// params, and sometimes point at search pages. The companion's content script
+// and apply-button detection expect the canonical job view page.
+export function canonicalJobUrl(url: string) {
+  if (!isLinkedInJobUrl(url)) return url;
+  const jobId = extractLinkedInJobId(url);
+  return jobId ? `https://www.linkedin.com/jobs/view/${jobId}/` : url;
 }
 
 function safeFileName(value: string) {
@@ -156,7 +166,7 @@ export async function buildRunnerJobsFromPlan(input: RunnerInput) {
       location: item.location,
       description: item.description,
       method: item.method,
-      url: item.url,
+      url: canonicalJobUrl(item.url),
       externalApplyUrl: item.externalApplyUrl ?? null,
       resumeId: item.resumeId,
       resume: await resumePayload(input.user.id, item.resumeId),
@@ -188,7 +198,7 @@ export async function buildRunnerJobsFromApplications(
       location: application.job_listing.location,
       description: application.job_listing.description,
       method: application.application_method,
-      url: application.job_listing.job_url,
+      url: canonicalJobUrl(application.job_listing.job_url),
       externalApplyUrl: application.job_listing.external_apply_url ?? null,
       resumeId: application.generated_resume_id,
       resume: await resumePayload(user.id, application.generated_resume_id, includeResumePdf),

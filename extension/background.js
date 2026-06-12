@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.6";
+const EXTENSION_VERSION = "0.4.7";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";

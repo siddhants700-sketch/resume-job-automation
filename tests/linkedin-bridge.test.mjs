@@ -414,7 +414,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.4.6");
+  assert.equal(state.version, "0.4.7");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -426,5 +426,90 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   }));
   assert.equal(result.status, "submitted", JSON.stringify(result));
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "submit"]);
+  await browser.close();
+});
+
+test("LinkedIn bridge uses AI form planning and uploads the tailored resume before advancing", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, #application-shell, #application-header, #application-fields, #application-actions, button, input, h2 { display:block; width:600px; min-height:24px; }
+      input[type=file] { display:none; }
+    </style>
+    <div id="application-shell">
+      <div id="application-header"><h2>Apply to Example Company</h2></div>
+      <div id="application-fields">
+        <h3>Contact info</h3>
+        <label>Mobile phone number*<input value="3129346310"></label>
+        <p>Application powered by LinkedIn.</p>
+      </div>
+      <div id="application-actions"><button id="planned-next">Next</button></div>
+    </div>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.__careerPilotAiRequests = [];
+    globalThis.__careerPilotUploadedFile = "";
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          if (message?.type === "RESOLVE_ANSWERS") {
+            globalThis.__careerPilotAiRequests.push(message.payload.questions);
+            const actionQuestion = message.payload.questions.find((question) => question.id === "__careerpilot_step_action");
+            callback({ answers: actionQuestion ? { __careerpilot_step_action: actionQuestion.options[0] } : {} });
+            return;
+          }
+          callback({});
+        },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+
+    document.getElementById("planned-next").addEventListener("click", () => {
+      document.getElementById("application-fields").innerHTML = `
+        <h3>Resume</h3>
+        <p>Upload resume for this application.</p>
+        <input id="tailored-resume" type="file" required>`;
+      document.getElementById("application-actions").innerHTML = '<button id="planned-review">Review</button>';
+      document.getElementById("tailored-resume").addEventListener("change", (event) => {
+        globalThis.__careerPilotUploadedFile = event.target.files?.[0]?.name || "";
+      });
+      document.getElementById("planned-review").addEventListener("click", () => {
+        document.getElementById("application-fields").innerHTML = '<h3>Review your application</h3>';
+        document.getElementById("application-actions").innerHTML = '<button id="planned-submit">Submit application</button>';
+        document.getElementById("planned-submit").addEventListener("click", () => {
+          document.getElementById("application-shell").remove();
+          document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+        });
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: {
+        id: "ai-planned-application",
+        title: "Staff Auditor",
+        company: "Example Company",
+        applicant: { phone: "3129346310" },
+        resume: {
+          pdfBase64: btoa("%PDF-1.4 CareerPilot test resume"),
+          fileName: "staff-auditor-tailored-resume.pdf",
+          mimeType: "application/pdf"
+        }
+      }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(result.evidence.attachedResume, true, JSON.stringify(result));
+  assert.equal(await page.evaluate(() => globalThis.__careerPilotUploadedFile), "staff-auditor-tailored-resume.pdf");
+  assert.ok((await page.evaluate(() => globalThis.__careerPilotAiRequests)).some((questions) => questions.some((question) => question.id === "__careerpilot_step_action")));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   await browser.close();
 });

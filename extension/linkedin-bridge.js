@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.6";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.7";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -125,10 +125,10 @@ function closeMessagingOverlays() {
 
 async function waitUntil(check, timeoutMs = 25000, intervalMs = 350) {
   const deadline = Date.now() + timeoutMs;
-  let result = check();
+  let result = await check();
   while (!result && Date.now() < deadline) {
     await delay(intervalMs);
-    result = check();
+    result = await check();
   }
   return result || null;
 }
@@ -190,6 +190,91 @@ function findStepAction(root, includeDisabled = false) {
     || candidates.find((item) => item.kind === "review")
     || candidates.find((item) => item.kind === "next")
     || null;
+}
+
+function applicationMarkerText() {
+  return clean(document.body?.innerText || document.body?.textContent || "");
+}
+
+function hasApplicationSessionMarkers() {
+  const text = applicationMarkerText();
+  return /application powered by linkedin|submitting this application|apply to\s+.{2,120}/i.test(text)
+    && /contact info|phone country code|mobile phone number|resume|additional questions|review your application|screening questions/i.test(text);
+}
+
+function globalApplicationStepAction(includeDisabled = false) {
+  if (!careerPilotEasyApplySessionActive || !hasApplicationSessionMarkers()) return null;
+  const candidates = (includeDisabled ? allControls(document) : controls(document))
+    .map((control) => ({ control, kind: stepActionKind(control) }))
+    .filter((item) => item.kind)
+    .map((item) => {
+      const label = actionText(item.control);
+      const container = item.control.closest("[role='dialog'], [aria-modal='true'], .artdeco-modal, [class*='easy-apply'], form") || item.control.parentElement;
+      const containerText = clean(container?.innerText || container?.textContent || "");
+      const rect = item.control.getBoundingClientRect();
+      let score = 0;
+      if (/^(next|continue|review|review your application|submit|submit application)$/i.test(label)) score += 160;
+      if (/application powered by linkedin|submitting this application|apply to\s+.{2,120}|contact info|resume|additional questions|review your application/i.test(containerText)) score += 140;
+      if (rect.left > window.innerWidth * 0.45) score += 30;
+      if (rect.top > window.innerHeight * 0.35) score += 20;
+      if (item.control.closest("header, nav, [class*='msg-overlay'], [class*='messaging']")) score -= 240;
+      return { ...item, score };
+    })
+    .filter((item) => item.score >= 120)
+    .sort((left, right) => right.score - left.score);
+  return candidates[0] || null;
+}
+
+function anchoredApplicationRoot() {
+  if (!careerPilotEasyApplySessionActive || !hasApplicationSessionMarkers()) return null;
+  const heading = Array.from(document.querySelectorAll("h1, h2, h3, [role='heading'], div, span"))
+    .filter(visible)
+    .find((element) => /^apply to\s+.{2,120}$/i.test(clean(element.innerText || element.textContent || "")));
+  const action = globalApplicationStepAction(true)?.control;
+  if (!heading || !action) return null;
+
+  let node = heading;
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (node.contains(action)) {
+      const rect = node.getBoundingClientRect();
+      const hasFields = Boolean(node.querySelector("input:not([type='hidden']), textarea, select, [role='combobox'], input[type='file']"));
+      if (visible(node) && hasFields && rect.width < window.innerWidth * 0.98 && rect.height < window.innerHeight * 0.98) return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function activeApplicationRoot() {
+  return activeEasyApplyDialog()
+    || anchoredApplicationRoot()
+    || (globalApplicationStepAction(true) ? document : null);
+}
+
+async function chooseApplicationActionWithAi(job, root) {
+  const globalAction = globalApplicationStepAction(true);
+  const actions = root === document
+    ? globalAction ? [{ ...globalAction, label: actionText(globalAction.control) }] : []
+    : applicationActionRoots(root)
+      .flatMap((candidateRoot) => allControls(candidateRoot))
+      .map((control) => ({ control, kind: stepActionKind(control), label: actionText(control) }))
+      .filter((item) => item.kind && item.label)
+      .filter((item, index, list) => list.findIndex((candidate) => candidate.control === item.control) === index);
+  if (globalAction && !actions.some((item) => item.control === globalAction.control)) actions.push({ ...globalAction, label: actionText(globalAction.control) });
+  if (!actions.length) return null;
+
+  const optionLabels = actions.map((item) => item.label).filter((label, index, list) => list.indexOf(label) === index);
+  const stepText = clean((root === document ? applicationMarkerText() : root?.innerText || root?.textContent || "")).slice(0, 1800);
+  const answers = await requestAiAnswers(job, [{
+    id: "__careerpilot_step_action",
+    label: `Choose the correct action to continue this LinkedIn job application. The visible application step says: ${stepText}`,
+    type: "select",
+    options: optionLabels
+  }]);
+  const chosenLabel = answers.__careerpilot_step_action;
+  const chosen = actions.find((item) => !disabled(item.control) && normText(item.label) === normText(chosenLabel))
+    || actions.find((item) => normText(item.label).includes(normText(chosenLabel)) || normText(chosenLabel).includes(normText(item.label)));
+  return chosen && !disabled(chosen.control) ? chosen : actions.find((item) => !disabled(item.control)) || null;
 }
 
 function applicationRootFromSeed(seed) {
@@ -269,15 +354,15 @@ function activeEasyApplyDialog() {
 }
 
 function easyApplyDiagnostics() {
-  const dialog = activeEasyApplyDialog();
-  const action = dialog ? findStepAction(dialog, true) : null;
+  const dialog = activeApplicationRoot();
+  const action = dialog ? (findStepAction(dialog, true) || globalApplicationStepAction(true)) : null;
   return {
     version: CAREERPILOT_LINKEDIN_BRIDGE_VERSION,
     open: Boolean(dialog),
     action: action?.kind || "",
     actionLabel: action ? actionText(action.control).slice(0, 160) : "",
-    dialogClass: dialog && typeof dialog.className === "string" ? dialog.className.slice(0, 240) : "",
-    dialogText: dialog ? clean(dialog.innerText || dialog.textContent || "").slice(0, 500) : ""
+    dialogClass: dialog && dialog !== document && typeof dialog.className === "string" ? dialog.className.slice(0, 240) : dialog === document ? "document-session-fallback" : "",
+    dialogText: dialog ? clean(dialog === document ? applicationMarkerText() : dialog.innerText || dialog.textContent || "").slice(0, 500) : ""
   };
 }
 
@@ -837,7 +922,7 @@ async function fillCustomChoices(root, job) {
 
 async function attachResume(job) {
   if (!job.resume?.pdfBase64) return false;
-  const root = activeEasyApplyDialog() || document;
+  const root = activeApplicationRoot() || document;
   const input = Array.from(root.querySelectorAll("input[type='file']")).find(visible) || root.querySelector("input[type='file']");
   if (!input) return false;
   try {
@@ -863,7 +948,7 @@ function isConfidentTextValue(value, job) {
 
 async function fillVisibleFields(job) {
   const filled = [];
-  const root = activeEasyApplyDialog() || document;
+  const root = activeApplicationRoot() || document;
   // Fields the heuristics cannot confidently answer get batched to the AI
   // resolver; each carries an apply() closure run once an answer is available.
   const pending = [];
@@ -992,13 +1077,16 @@ function hasClosedApplicationSignal() {
   return /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(text);
 }
 
-function requiredBlockers(root = activeEasyApplyDialog() || document) {
+function requiredBlockers(root = activeApplicationRoot() || document) {
   const blockers = Array.from(root.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
     .filter(visible)
     .map((input) => {
       const tag = input.tagName.toLowerCase();
       const type = (input.getAttribute("type") || "").toLowerCase();
       const label = fieldLabel(input) || "required field";
+      if (input.getAttribute("role") === "combobox" || input.getAttribute("aria-haspopup") === "listbox") {
+        return customChoiceAlreadySelected(input) ? "" : label;
+      }
       if (type === "radio") {
         const name = input.getAttribute("name");
         const group = name
@@ -1020,7 +1108,7 @@ function requiredBlockers(root = activeEasyApplyDialog() || document) {
   return Array.from(new Set([...blockers, ...customBlockers])).slice(0, 10);
 }
 
-function validationMessages(root = activeEasyApplyDialog() || document) {
+function validationMessages(root = activeApplicationRoot() || document) {
   const selectors = [
     "[role='alert']",
     ".artdeco-inline-feedback__message",
@@ -1037,7 +1125,7 @@ function validationMessages(root = activeEasyApplyDialog() || document) {
     .slice(0, 10);
 }
 
-function unresolvedQuestionBlocks(root = activeEasyApplyDialog() || document) {
+function unresolvedQuestionBlocks(root = activeApplicationRoot() || document) {
   const blocks = Array.from(root.querySelectorAll("[data-test-form-element], .jobs-easy-apply-form-section__grouping, .fb-dash-form-element, fieldset"))
     .filter(visible);
   return blocks
@@ -1071,7 +1159,7 @@ async function waitForLinkedInJobAction() {
     if (careerPilotStopRequested) return { kind: "cancelled" };
     if (hasClosedApplicationSignal()) return { kind: "closed" };
     if (hasAppliedJobSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
-    if (activeEasyApplyDialog()) return { kind: "dialog_open" };
+    if (activeApplicationRoot()) return { kind: "dialog_open" };
     const apply = findApplyControl();
     if (apply) return { kind: "apply", control: apply.control, applyKind: apply.kind };
     return null;
@@ -1087,8 +1175,8 @@ async function clickStepAndVerify(action, root) {
     if (careerPilotStopRequested) {
       return { changed: false, reason: "cancelled", transition: { kind: "cancelled" } };
     }
-    const currentRoot = activeEasyApplyDialog() || root;
-    const currentAction = findStepAction(currentRoot);
+    const currentRoot = activeApplicationRoot() || root;
+    const currentAction = findStepAction(currentRoot) || globalApplicationStepAction();
     if (currentAction && actionRank[currentAction.kind] > actionRank[action.kind]) {
       return { changed: true, transition: { kind: "step_changed", root: currentRoot } };
     }
@@ -1110,7 +1198,7 @@ async function clickStepAndVerify(action, root) {
       if (hasSecurityBlock()) return { kind: "security" };
       if (hasClosedApplicationSignal()) return { kind: "closed" };
       if (hasAppliedJobSignal()) return { kind: "submitted" };
-      const nextRoot = activeEasyApplyDialog();
+      const nextRoot = activeApplicationRoot();
       if (!nextRoot) return null;
       const nextSignature = easyApplySignature(nextRoot);
       if (nextRoot !== currentRoot || (nextSignature && nextSignature !== beforeSignature)) {
@@ -1132,7 +1220,7 @@ async function completeLinkedInEasyApply(job) {
   // has been clicked, keep recognizing later form steps even when the original
   // "Apply to" heading and legacy Easy Apply classes disappear.
   careerPilotEasyApplySessionActive = true;
-  const initialDialog = await waitUntil(() => careerPilotStopRequested || activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
+  const initialDialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
   if (careerPilotStopRequested) return cancellationResult();
   if (hasSecurityBlock()) {
     return {
@@ -1150,7 +1238,7 @@ async function completeLinkedInEasyApply(job) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
     };
   }
-  if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+  if (hasAppliedJobSignal() && !activeApplicationRoot()) {
     careerPilotEasyApplySessionActive = false;
     careerPilotLastApplicationRoot = null;
     return {
@@ -1160,7 +1248,7 @@ async function completeLinkedInEasyApply(job) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension" }
     };
   }
-  if (!initialDialog || !activeEasyApplyDialog()) {
+  if (!initialDialog || !activeApplicationRoot()) {
     return {
       status: "linkedin_easy_apply_not_found",
       message: "CareerPilot lost track of the open LinkedIn application form before it reached Next.",
@@ -1174,7 +1262,7 @@ async function completeLinkedInEasyApply(job) {
 
   for (let step = 0; step < 12; step += 1) {
     if (careerPilotStopRequested) return cancellationResult();
-    const dialog = await waitUntil(() => careerPilotStopRequested || activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
+    const dialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
     if (careerPilotStopRequested) return cancellationResult();
     if (hasSecurityBlock()) {
       return {
@@ -1192,7 +1280,7 @@ async function completeLinkedInEasyApply(job) {
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed", filledFields, attachedResume, actionTrace }
       };
     }
-    if (hasAppliedJobSignal() && !activeEasyApplyDialog()) {
+    if (hasAppliedJobSignal() && !activeApplicationRoot()) {
       careerPilotEasyApplySessionActive = false;
       careerPilotLastApplicationRoot = null;
       return {
@@ -1202,7 +1290,7 @@ async function completeLinkedInEasyApply(job) {
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace }
       };
     }
-    if (!dialog || !activeEasyApplyDialog()) {
+    if (!dialog || !activeApplicationRoot()) {
       return {
         status: "needs_user_info",
         message: "CareerPilot lost track of the LinkedIn application form while moving to the next step.",
@@ -1210,17 +1298,20 @@ async function completeLinkedInEasyApply(job) {
       };
     }
 
-    const root = activeEasyApplyDialog();
+    const root = activeApplicationRoot();
     const filled = await fillVisibleFields(job);
     if (careerPilotStopRequested) return cancellationResult();
     filledFields.push(...filled.filled);
     attachedResume = attachedResume || filled.attachedResume;
     await delay(500);
 
-    const currentRoot = activeEasyApplyDialog() || root;
-    const action = await waitUntil(() => {
+    const currentRoot = activeApplicationRoot() || root;
+    const action = await waitUntil(async () => {
       if (careerPilotStopRequested) return { kind: "cancelled" };
-      return findStepAction(activeEasyApplyDialog() || currentRoot);
+      const stepRoot = activeApplicationRoot() || currentRoot;
+      const deterministic = findStepAction(stepRoot) || globalApplicationStepAction();
+      if (!deterministic) return null;
+      return await chooseApplicationActionWithAi(job, stepRoot) || deterministic;
     }, 6000, 250);
     if (action?.kind === "cancelled") return cancellationResult();
     if (!action) {
@@ -1304,7 +1395,7 @@ async function applyLinkedInJob(job) {
     };
   }
 
-  const alreadyOpenDialog = activeEasyApplyDialog();
+  const alreadyOpenDialog = activeApplicationRoot();
   if (alreadyOpenDialog || (careerPilotEasyApplySessionActive && careerPilotLastApplicationRoot?.isConnected)) {
     return completeLinkedInEasyApply(job);
   }

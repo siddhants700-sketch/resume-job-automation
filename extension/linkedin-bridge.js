@@ -2,6 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.6";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -193,20 +194,26 @@ function findStepAction(root, includeDisabled = false) {
 
 function applicationRootFromSeed(seed) {
   let node = seed?.nodeType === Node.ELEMENT_NODE ? seed : seed?.parentElement;
-  for (let depth = 0; node && node !== document.body && node !== document.documentElement && depth < 32; depth += 1, node = node.parentElement) {
+  let bestMatch = null;
+  for (let depth = 0; node && node !== document.body && node !== document.documentElement && depth < 80; depth += 1, node = node.parentElement) {
     const text = clean(node.innerText || node.textContent || "");
-    const heading = clean(node.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
+    const headings = Array.from(node.querySelectorAll("h1, h2, h3, [role='heading']"))
+      .filter(visible)
+      .map((heading) => clean(heading.innerText || heading.textContent || ""));
     const hasFields = Boolean(node.querySelector("input:not([type='hidden']), textarea, select, [role='combobox']"));
     const hasStep = allControls(node).some((control) => Boolean(stepActionKind(control)));
-    const looksLikeApplication = /^apply to\b/i.test(heading)
+    const looksLikeApplication = headings.some((heading) => /^apply to\b/i.test(heading))
       || /application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number|additional questions|review your application|upload resume|your resume|work experience|education|screening questions/i.test(text)
       || /jobs-easy-apply|easy-apply/i.test(typeof node.className === "string" ? node.className : "");
     const isKnownApplicationStep = careerPilotEasyApplySessionActive
       && hasStep
       && (hasFields || /resume|additional questions|review your application|contact info|work experience|education|screening questions/i.test(text));
-    if (hasStep && ((hasFields && looksLikeApplication) || isKnownApplicationStep)) return node;
+    if (hasStep && ((hasFields && looksLikeApplication) || isKnownApplicationStep)) {
+      if (!bestMatch && visible(node)) bestMatch = node;
+      if (visible(node) && (node.getAttribute("role") === "dialog" || node.getAttribute("aria-modal") === "true")) return node;
+    }
   }
-  return null;
+  return bestMatch && visible(bestMatch) ? bestMatch : null;
 }
 
 function activeEasyApplyDialog() {
@@ -265,6 +272,7 @@ function easyApplyDiagnostics() {
   const dialog = activeEasyApplyDialog();
   const action = dialog ? findStepAction(dialog, true) : null;
   return {
+    version: CAREERPILOT_LINKEDIN_BRIDGE_VERSION,
     open: Boolean(dialog),
     action: action?.kind || "",
     actionLabel: action ? actionText(action.control).slice(0, 160) : "",

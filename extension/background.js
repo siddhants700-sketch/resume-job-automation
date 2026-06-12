@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.5";
+const EXTENSION_VERSION = "0.4.6";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -21,6 +21,18 @@ async function setState(patch) {
 
 async function focusOrCreate(url, options = {}) {
   const target = url || LINKEDIN_HOME;
+  if (options.reuseExact) {
+    const targetJobId = linkedinJobId(target);
+    const existing = await chrome.tabs.query({ url: ["https://www.linkedin.com/*", "https://*.linkedin.com/*"] });
+    const exact = existing
+      .filter((tab) => targetJobId && linkedinJobId(tab.url || tab.pendingUrl || "") === targetJobId)
+      .sort((left, right) => Number(right.active) - Number(left.active))[0];
+    if (exact?.id) {
+      await chrome.tabs.update(exact.id, { active: true });
+      if (exact.windowId !== undefined) await chrome.windows.update(exact.windowId, { focused: true });
+      return exact;
+    }
+  }
   if (options.reuse === false) return chrome.tabs.create({ url: target, active: true });
   const existing = await chrome.tabs.query({ url: ["https://www.linkedin.com/*"] });
   if (existing.length && existing[0].id) {
@@ -29,6 +41,13 @@ async function focusOrCreate(url, options = {}) {
     return existing[0];
   }
   return chrome.tabs.create({ url: target, active: true });
+}
+
+function linkedinJobId(url) {
+  const value = String(url || "");
+  return value.match(/currentJobId=(\d{6,})/i)?.[1]
+    || value.match(/\/jobs\/view\/(?:[^/?#]*?-)?(\d{6,})(?:[/?#]|$)/i)?.[1]
+    || "";
 }
 
 function careerPilotTabPatterns(appUrl) {
@@ -153,6 +172,34 @@ async function waitForLinkedInEasyApplyForm(tabId, timeoutMs = 15000) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   return latest?.open ? latest : null;
+}
+
+async function findOpenLinkedInApplicationTab(preferredTabId, jobUrl, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  const targetJobId = linkedinJobId(jobUrl);
+  let latestDiagnostics = [];
+  while (Date.now() < deadline) {
+    const tabs = await chrome.tabs.query({ url: ["https://www.linkedin.com/*", "https://*.linkedin.com/*"] }).catch(() => []);
+    const candidates = tabs
+      .filter((tab) => tab.id && (!targetJobId || linkedinJobId(tab.url || tab.pendingUrl || "") === targetJobId))
+      .sort((left, right) => Number(right.id === preferredTabId) - Number(left.id === preferredTabId) || Number(right.active) - Number(left.active));
+    const states = await Promise.all(candidates.map(async (tab) => ({
+      tab,
+      state: await sendTabMessageWithRetry(tab.id, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null)
+    })));
+    latestDiagnostics = states.map(({ tab, state }) => ({
+      tabId: tab.id,
+      active: Boolean(tab.active),
+      url: tab.url || tab.pendingUrl || "",
+      open: Boolean(state?.open),
+      action: state?.action || "",
+      bridgeVersion: state?.version || "unknown"
+    }));
+    const open = states.find(({ state }) => state?.open);
+    if (open?.tab?.id) return { ...open, diagnostics: latestDiagnostics };
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return { tab: null, state: null, diagnostics: latestDiagnostics };
 }
 
 async function callback(callbackUrl, token, body) {
@@ -860,7 +907,15 @@ async function applyJob(job) {
     return applyExternalPortal(tab, job, job.url);
   }
 
-  const tab = await focusOrCreate(job.url, { reuse: false });
+  const existingApplication = await findOpenLinkedInApplicationTab(null, job.url, 1200);
+  if (existingApplication.tab?.id) {
+    await chrome.tabs.update(existingApplication.tab.id, { active: true }).catch(() => null);
+    await setState({ currentTabId: existingApplication.tab.id });
+    const continued = await sendTabMessageWithRetry(existingApplication.tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+    if (continued?.status) return continued;
+  }
+
+  const tab = await focusOrCreate(job.url, { reuseExact: true });
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
   await setState({ currentTabId: tab.id });
   await waitForTab(tab.id);
@@ -886,9 +941,11 @@ async function applyJob(job) {
   if (result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") {
     // Some LinkedIn applications mount several seconds after the Apply click.
     // Keep observing the same tab before deciding that nothing opened.
-    const easyApplyState = await waitForLinkedInEasyApplyForm(tab.id);
-    if (easyApplyState?.open) {
-      const dialogRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+    const openApplication = await findOpenLinkedInApplicationTab(tab.id, job.url);
+    if (openApplication.tab?.id) {
+      await setState({ currentTabId: openApplication.tab.id });
+      await chrome.tabs.update(openApplication.tab.id, { active: true }).catch(() => null);
+      const dialogRecovery = await sendTabMessageWithRetry(openApplication.tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
       if (dialogRecovery?.status && dialogRecovery.status !== "linkedin_easy_apply_not_found") return dialogRecovery;
     }
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
@@ -898,17 +955,19 @@ async function applyJob(job) {
     if (targetTab || externalUrl) {
       return applyExternalPortal(targetTab, job, externalUrl || targetTab?.url || "");
     }
-    const linkedInRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
+    const linkedInRecovery = await sendTabMessageWithRetry(openApplication.tab?.id || tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
     if (linkedInRecovery?.status && linkedInRecovery.status !== "linkedin_easy_apply_not_found") {
       return linkedInRecovery;
     }
     return {
       status: "needs_user_info",
-      message: "CareerPilot clicked Apply on LinkedIn, but no Easy Apply form or employer site opened. Open the job to continue manually.",
+      message: linkedInRecovery?.message || "CareerPilot clicked Apply on LinkedIn, but could not locate the open application tab.",
       evidence: {
         portal: "linkedin",
         url: job.url,
         companion: "chrome_extension",
+        reason: linkedInRecovery?.evidence?.reason || "application_tab_not_found",
+        tabDiagnostics: openApplication.diagnostics,
         handoff: {
           kind: "portal_login",
           portal: "linkedin",

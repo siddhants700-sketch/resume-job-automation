@@ -371,3 +371,60 @@ test("LinkedIn bridge stays in form mode when LinkedIn replaces the modal after 
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   await browser.close();
 });
+
+test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Next", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  const wrappers = Array.from({ length: 45 }, (_, index) => `<div class="layer-${index}">`).join("");
+  const closers = "</div>".repeat(45);
+  await page.setContent(`
+    <style>body, div, button, input, select, h2 { display:block; width:500px; min-height:24px; }</style>
+    ${wrappers}
+      <h2>Apply to Tichenor &amp; Associates</h2>
+      <h3>Contact info</h3>
+      <label>Email address*<select><option selected>candidate@example.com</option></select></label>
+      <label>Phone country code*<select><option selected>United States (+1)</option></select></label>
+      <label>Mobile phone number*<input value="3129346310"></label>
+      <p>Application powered by LinkedIn.</p>
+      <button id="deep-next">Next</button>
+    ${closers}
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("deep-next").addEventListener("click", () => {
+      document.querySelector(".layer-44").innerHTML = `
+        <h2>Review your application</h2>
+        <button id="deep-submit">Submit application</button>`;
+      document.getElementById("deep-submit").addEventListener("click", () => {
+        document.querySelector(".layer-0").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const state = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
+  }));
+  assert.equal(state.version, "0.4.6");
+  assert.equal(state.open, true, JSON.stringify(state));
+  assert.equal(state.action, "next", JSON.stringify(state));
+
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: { id: "deep-modal", company: "Tichenor & Associates", applicant: {} }
+    }, {}, resolve);
+  }));
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "submit"]);
+  await browser.close();
+});

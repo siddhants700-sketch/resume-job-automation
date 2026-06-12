@@ -252,3 +252,58 @@ test("LinkedIn bridge searches page-wide clickable Apply links without choosing 
   assert.equal(await page.evaluate(() => globalThis.__wrongApplyClicked), false);
   await browser.close();
 });
+
+test("LinkedIn bridge recognizes the new Apply-to-company modal without legacy modal classes", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, #application-outlet, button, input, select, h2 { display:block; width:500px; min-height:24px; }</style>
+    <div id="application-outlet">
+      <h2>Apply to Tichenor &amp; Associates</h2>
+      <div>0%</div>
+      <h3>Contact info</h3>
+      <label>Email address*<select><option selected>candidate@example.com</option></select></label>
+      <label>Phone country code*<select><option selected>United States (+1)</option></select></label>
+      <label>Mobile phone number*<input value="3129346310"></label>
+      <p>Submitting this application won't change your LinkedIn profile. Application powered by LinkedIn.</p>
+      <footer><button id="new-next">Next</button></footer>
+    </div>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: {
+          addListener(listener) { globalThis.__careerPilotListener = listener; }
+        }
+      }
+    };
+    document.getElementById("new-next").addEventListener("click", () => {
+      document.querySelector("#application-outlet footer").innerHTML = '<button id="new-submit">Submit application</button>';
+      document.getElementById("new-submit").addEventListener("click", () => {
+        document.getElementById("application-outlet").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const state = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
+  }));
+  assert.equal(state.open, true, JSON.stringify(state));
+  assert.match(state.dialogText, /Apply to Tichenor/);
+
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: { id: "new-modal", company: "Tichenor & Associates", applicant: {} }
+    }, {}, resolve);
+  }));
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "submit"]);
+  await browser.close();
+});

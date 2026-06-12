@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.3";
+const EXTENSION_VERSION = "0.4.4";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -142,6 +142,17 @@ async function sendTabMessageWithRetry(tabId, message) {
     }
   }
   throw lastError || new Error("Could not reach CareerPilot content script.");
+}
+
+async function waitForLinkedInEasyApplyForm(tabId, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = null;
+  while (Date.now() < deadline) {
+    latest = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => latest);
+    if (latest?.open) return latest;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return latest?.open ? latest : null;
 }
 
 async function callback(callbackUrl, token, body) {
@@ -873,7 +884,9 @@ async function applyJob(job) {
   }
 
   if (result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") {
-    const easyApplyState = await sendTabMessageWithRetry(tab.id, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
+    // Some LinkedIn applications mount several seconds after the Apply click.
+    // Keep observing the same tab before deciding that nothing opened.
+    const easyApplyState = await waitForLinkedInEasyApplyForm(tab.id);
     if (easyApplyState?.open) {
       const dialogRecovery = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
       if (dialogRecovery?.status && dialogRecovery.status !== "linkedin_easy_apply_not_found") return dialogRecovery;

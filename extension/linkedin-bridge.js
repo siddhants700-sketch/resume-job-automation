@@ -171,7 +171,8 @@ function stepActionKind(control) {
 function applicationActionRoots(root) {
   const roots = new Set();
   if (root) roots.add(root);
-  const container = root?.closest?.("[role='dialog'], [aria-modal='true'], .artdeco-modal, .jobs-easy-apply-modal, form");
+  const container = applicationRootFromSeed(root)
+    || root?.closest?.("[role='dialog'], [aria-modal='true'], .artdeco-modal, .jobs-easy-apply-modal, form");
   if (container) roots.add(container);
   return Array.from(roots);
 }
@@ -188,32 +189,65 @@ function findStepAction(root, includeDisabled = false) {
     || null;
 }
 
+function applicationRootFromSeed(seed) {
+  let node = seed?.nodeType === Node.ELEMENT_NODE ? seed : seed?.parentElement;
+  for (let depth = 0; node && node !== document.body && node !== document.documentElement && depth < 12; depth += 1, node = node.parentElement) {
+    const text = clean(node.innerText || node.textContent || "");
+    const heading = clean(node.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
+    const hasFields = Boolean(node.querySelector("input:not([type='hidden']), textarea, select, [role='combobox']"));
+    const hasStep = allControls(node).some((control) => Boolean(stepActionKind(control)));
+    const looksLikeApplication = /^apply to\b/i.test(heading)
+      || /application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number/i.test(text)
+      || /jobs-easy-apply|easy-apply/i.test(typeof node.className === "string" ? node.className : "");
+    if (hasFields && hasStep && looksLikeApplication) return node;
+  }
+  return null;
+}
+
 function activeEasyApplyDialog() {
-  const modalSelector = "dialog, [role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, [data-test-modal], [data-test-easy-apply-modal]";
+  const modalSelector = "dialog, [role='dialog'], [aria-modal='true'], .jobs-easy-apply-modal, .jobs-easy-apply-content, .jobs-easy-apply-modal-content, .artdeco-modal, .artdeco-modal__content, .artdeco-modal-overlay, #artdeco-modal-outlet > div, [data-test-modal], [data-test-easy-apply-modal], [class*='easy-apply']";
   const candidates = new Set(Array.from(document.querySelectorAll(modalSelector)).filter(visible));
 
   for (const control of allControls(document)) {
     if (!stepActionKind(control)) continue;
-    const container = control.closest(modalSelector) || control.closest("form") || control.parentElement;
+    const container = applicationRootFromSeed(control) || control.closest(modalSelector) || control.closest("form") || control.parentElement;
+    if (container && visible(container)) candidates.add(container);
+  }
+
+  for (const heading of Array.from(document.querySelectorAll("h1, h2, h3, [role='heading']")).filter(visible)) {
+    if (!/^apply to\b/i.test(clean(heading.innerText || heading.textContent || ""))) continue;
+    const container = applicationRootFromSeed(heading) || heading.closest(modalSelector) || heading.parentElement;
+    if (container && visible(container)) candidates.add(container);
+  }
+
+  for (const field of Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select, [role='combobox']")).filter(visible)) {
+    const container = applicationRootFromSeed(field);
     if (container && visible(container)) candidates.add(container);
   }
 
   const scored = Array.from(candidates)
+    .filter((dialog) => dialog !== document.body && dialog !== document.documentElement)
     .map((dialog) => {
-      const text = clean(dialog.innerText || "");
+      const text = clean(dialog.innerText || dialog.textContent || "");
+      const heading = clean(dialog.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
       const classes = typeof dialog.className === "string" ? dialog.className : "";
       const fingerprint = `${classes} ${dialog.getAttribute("data-test-modal") || ""} ${dialog.getAttribute("aria-label") || ""} ${text}`.toLowerCase();
       let score = 0;
       if (/jobs-easy-apply|easy-apply/.test(fingerprint)) score += 100;
+      if (/^apply to\b/i.test(heading)) score += 120;
+      if (/application powered by linkedin|submitting this application/i.test(text)) score += 80;
       if (dialog.getAttribute("aria-modal") === "true" || dialog.getAttribute("role") === "dialog") score += 20;
       if (/easy apply|submit application|review your application|contact info|resume|additional questions|work authorization|phone country|email address|application/i.test(text)) score += 40;
       if (findStepAction(dialog, true)) score += 60;
-      if (dialog.querySelector("input, textarea, select")) score += 10;
+      const fieldCount = dialog.querySelectorAll("input:not([type='hidden']), textarea, select, [role='combobox']").length;
+      if (fieldCount) score += Math.min(40, 10 + fieldCount * 5);
+      if (dialog.querySelector("[role='progressbar'], progress")) score += 20;
       if (/messaging|conversation|chat|msg-overlay|message thread|your messages|inmail/i.test(fingerprint)) score -= 120;
-      return { dialog, score };
+      const rect = dialog.getBoundingClientRect();
+      return { dialog, score, area: Math.max(1, rect.width * rect.height) };
     })
     .filter((item) => item.score >= 40)
-    .sort((left, right) => right.score - left.score);
+    .sort((left, right) => right.score - left.score || left.area - right.area);
   return scored[0]?.dialog || null;
 }
 

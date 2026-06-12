@@ -9,3 +9,4 @@ coverage
 prisma/dev.db
 storage
 work/visual-checks/
+*.tsbuildinfo

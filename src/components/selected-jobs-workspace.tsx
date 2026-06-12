@@ -187,7 +187,7 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
         <p className="mt-3 text-sm text-slate-600">
           {selected.length} of {jobs.length} selected. Downloads include only jobs with generated resumes.
         </p>
-        {message ? <p className="mt-2 text-sm font-semibold text-[#2f7669]">{message}</p> : null}
+        {message ? <p className="mt-2 text-sm font-semibold text-[#0071e3]">{message}</p> : null}
         {visibleProgress ? (
           <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -197,7 +197,7 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
               </p>
             </div>
             <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/80">
-              <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
+              <div className="h-full rounded-full bg-[linear-gradient(90deg,#0071e3,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
             </div>
             <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
             {batchRunning ? (

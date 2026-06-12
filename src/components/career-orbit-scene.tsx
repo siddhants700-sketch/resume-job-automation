@@ -156,7 +156,7 @@ export function CareerOrbitScene() {
         width: 2.35,
         height: 1.45,
         color: "#f7faf7",
-        accent: "#70f0c7",
+        accent: "#0071e3",
         label: "Profile",
         sublabel: "Private career record with reusable answers"
       }),
@@ -187,7 +187,7 @@ export function CareerOrbitScene() {
     root.add(...panels);
 
     root.add(
-      createArc(new THREE.Vector3(-1.2, 0.38, 0.38), new THREE.Vector3(-0.54, 0.04, 0.7), "#70f0c7"),
+      createArc(new THREE.Vector3(-1.2, 0.38, 0.38), new THREE.Vector3(-0.54, 0.04, 0.7), "#0071e3"),
       createArc(new THREE.Vector3(1.2, 0.04, 0.7), new THREE.Vector3(1.6, 0.28, 0.06), "#ffbf72")
     );
 
@@ -196,7 +196,7 @@ export function CareerOrbitScene() {
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(i % 5 === 0 ? 0.045 : 0.026, 10, 10),
         new THREE.MeshStandardMaterial({
-          color: i % 5 === 0 ? "#70f0c7" : "#dde7e2",
+          color: i % 5 === 0 ? "#0071e3" : "#dde7e2",
           roughness: 0.34,
           emissive: i % 5 === 0 ? "#2ed7aa" : "#000000",
           emissiveIntensity: i % 5 === 0 ? 0.2 : 0

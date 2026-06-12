@@ -20,7 +20,7 @@ function StepCard({
   return (
     <article className={`rounded-2xl border p-4 shadow-sm backdrop-blur-xl ${ready ? "border-emerald-300 bg-emerald-50 text-slate-950" : "border-white bg-white text-slate-950"}`}>
       <div className="flex items-start gap-3">
-        <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ready ? "bg-emerald-700 text-white" : "bg-[#13231f] text-white"}`}>
+        <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ready ? "bg-emerald-700 text-white" : "bg-[#1d1d1f] text-white"}`}>
           {ready ? <CheckCircle2 aria-hidden="true" className="h-5 w-5" /> : <LockKeyhole aria-hidden="true" className="h-5 w-5" />}
         </span>
         <div className="min-w-0">

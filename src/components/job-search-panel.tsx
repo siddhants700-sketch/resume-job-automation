@@ -275,7 +275,7 @@ export function JobSearchPanel({ demoMode = false }: { demoMode?: boolean }) {
         <section className="rounded-lg border border-[#a8dec9] bg-[#e6f8f1] p-4 text-ink shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#245f54]">Interactive demo</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Interactive demo</p>
               <p className="mt-1 font-semibold">Search results are loading from a safe sample set.</p>
             </div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[#365d54]">

@@ -48,7 +48,7 @@ export function ResumeLabForm() {
     <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
       <form onSubmit={generate} className="rounded-lg border border-white/60 bg-white/76 p-5 shadow-sm backdrop-blur-xl">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Standalone ATS builder</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Standalone ATS builder</p>
           <h1 className="mt-2 text-2xl font-semibold text-ink">Resume Lab</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Upload your current resume, paste one job description, and generate a tailored resume you can use outside the app.
@@ -83,7 +83,7 @@ export function ResumeLabForm() {
             <input name="include_cover_letter" type="checkbox" className="h-4 w-4 rounded border-line text-brand" />
             Generate cover letter too
           </label>
-          <button disabled={loading} className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-[#13231f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
+          <button disabled={loading} className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-[#1d1d1f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-black disabled:opacity-60">
             <Sparkles aria-hidden="true" className="h-4 w-4" />
             {loading ? "Generating..." : "Generate ATS Resume"}
           </button>
@@ -104,7 +104,7 @@ export function ResumeLabForm() {
                 <p className="font-semibold text-ink">{result.title}</p>
                 <p className="mt-1 text-sm text-slate-600">Estimated ATS match: {result.atsScore}%</p>
               </div>
-              <span className="rounded-full bg-[#2f7669] px-3 py-1 text-xs font-semibold text-white">Ready</span>
+              <span className="rounded-full bg-[#0071e3] px-3 py-1 text-xs font-semibold text-white">Ready</span>
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href={`/resumes/${result.id}`} className="focus-ring inline-flex items-center gap-2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-ink shadow-sm hover:bg-slate-50">

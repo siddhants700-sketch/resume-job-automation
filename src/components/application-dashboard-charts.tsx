@@ -88,7 +88,7 @@ export function ApplicationDashboardCharts({
           return (
             <div
               key={outcome.key}
-              className={`rounded-2xl border p-4 text-left shadow-sm backdrop-blur-xl transition hover:-translate-y-0.5 hover:shadow-md ${toneClasses[outcome.tone]} ${active ? "ring-2 ring-[#2f7669]/35" : ""}`}
+              className={`rounded-2xl border p-4 text-left shadow-sm backdrop-blur-xl transition hover:-translate-y-0.5 hover:shadow-md ${toneClasses[outcome.tone]} ${active ? "ring-2 ring-[#0071e3]/35" : ""}`}
             >
               <button
                 type="button"
@@ -104,7 +104,7 @@ export function ApplicationDashboardCharts({
                 </span>
                 <span className="mt-3 block text-3xl font-semibold">{outcome.value}</span>
               </button>
-              <Link href={outcome.href} className="mt-3 inline-flex text-xs font-semibold text-[#2f7669] hover:underline">
+              <Link href={outcome.href} className="mt-3 inline-flex text-xs font-semibold text-[#0071e3] hover:underline">
                 {outcome.key === "needs_user_info" ? "Answer now" : "Open"}
               </Link>
             </div>
@@ -116,7 +116,7 @@ export function ApplicationDashboardCharts({
         <section className="glass-panel p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Application chart</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Application chart</p>
               <h2 className="mt-2 text-xl font-semibold text-ink">Outcomes by day</h2>
             </div>
             <p className="rounded-full border border-white/65 bg-white/70 px-3 py-1 text-xs font-semibold text-slate-600">{total} attempted</p>
@@ -153,10 +153,10 @@ export function ApplicationDashboardCharts({
         <section className="glass-panel p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Portal mix</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Portal mix</p>
               <h2 className="mt-2 text-xl font-semibold text-ink">Where attempts happened</h2>
             </div>
-            <Search aria-hidden="true" className="h-5 w-5 text-[#2f7669]" />
+            <Search aria-hidden="true" className="h-5 w-5 text-[#0071e3]" />
           </div>
           <div className="mt-5 space-y-3">
             {methods.length ? methods.map((method) => (
@@ -166,7 +166,7 @@ export function ApplicationDashboardCharts({
                   <p className="font-semibold text-slate-600">{method.value}</p>
                 </div>
                 <div className="h-3 overflow-hidden rounded-full bg-slate-200/80">
-                  <div className="h-full rounded-full bg-[linear-gradient(90deg,#2f7669,#8fd7c2)]" style={{ width: `${Math.max(6, Math.round((method.value / maxMethod) * 100))}%` }} />
+                  <div className="h-full rounded-full bg-[linear-gradient(90deg,#0071e3,#8fd7c2)]" style={{ width: `${Math.max(6, Math.round((method.value / maxMethod) * 100))}%` }} />
                 </div>
               </div>
             )) : <p className="rounded-2xl border border-dashed border-line bg-white/50 p-5 text-sm text-slate-600">No application attempts yet.</p>}
@@ -177,7 +177,7 @@ export function ApplicationDashboardCharts({
       <section className="glass-panel p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#2f7669]">Action list</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Action list</p>
             <h2 className="mt-2 text-xl font-semibold text-ink">Recent application results</h2>
             <p className="mt-1 text-sm text-slate-600">Click Needs input to answer the question; failed jobs stay here without sending an email.</p>
           </div>

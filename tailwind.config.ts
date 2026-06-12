@@ -5,16 +5,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#121b1a",
-        line: "#dce5df",
-        field: "#f4f7f3",
-        brand: "#12705d",
-        mint: "#70f0c7",
-        saffron: "#e5a23b",
-        coral: "#d96a5b"
+        ink: "#1d1d1f",
+        line: "#d2d2d7",
+        field: "#f5f5f7",
+        brand: "#0071e3",
+        mint: "#34c759",
+        saffron: "#ff9f0a",
+        coral: "#ff3b30"
       },
       boxShadow: {
-        soft: "0 18px 52px rgba(18, 27, 26, 0.12)"
+        soft: "0 4px 20px rgba(0, 0, 0, 0.08)"
       },
       opacity: {
         6: "0.06",

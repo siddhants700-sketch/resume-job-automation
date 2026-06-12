@@ -23,11 +23,11 @@ export function AppShell({ user, setup, children }: { user: ShellUser; setup: Se
   const serverLocked = !isDemoUser && (!setup.linkedInConnected || !setup.googleConnected);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,#e8fff6_0,#f6f7f2_32%,#eef7ff_70%,#fff6e8_100%)]">
-      <header className="sticky top-0 z-20 border-b border-white/45 bg-white/36 shadow-lg shadow-slate-900/6 backdrop-blur-2xl">
+    <div className="min-h-screen bg-[#f5f5f7]">
+      <header className="sticky top-0 z-20 border-b border-black/[0.08] bg-white/80 backdrop-blur-xl">
         <div className="mx-auto max-w-[1500px] px-3 py-3 sm:px-6">
-          <div className="glass-panel">
-            <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-2xl">
+            <div className="flex flex-col gap-3 px-1 py-1 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <BackButton />
                 <Link href="/dashboard" className="inline-flex min-w-0 items-center gap-3 text-sm font-semibold tracking-[0.12em] text-ink">
@@ -43,7 +43,7 @@ export function AppShell({ user, setup, children }: { user: ShellUser; setup: Se
                 <LogoutButton />
               </div>
             </div>
-            <div className="border-t border-white/60 px-3 pb-3 pt-3">
+            <div className="mt-3 border-t border-black/[0.06] px-1 pt-3">
               <TopGlassNav role={user.role} locked={serverLocked} />
             </div>
           </div>

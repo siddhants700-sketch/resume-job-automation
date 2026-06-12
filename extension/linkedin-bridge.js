@@ -321,11 +321,65 @@ function directApplyControls(root = document) {
     .filter((control) => !disabled(control));
 }
 
+const currentJobContainerSelector = [
+  ".jobs-apply-button--top-card",
+  ".jobs-s-apply",
+  ".job-details-jobs-unified-top-card__buttons",
+  ".job-details-jobs-unified-top-card__content--two-pane",
+  ".jobs-unified-top-card",
+  ".job-details-jobs-unified-top-card__container",
+  ".jobs-details__main-content",
+  ".top-card-layout__cta-container",
+  ".jobs-details"
+].join(", ");
+
+const unrelatedJobContainerSelector = [
+  ".job-card-container",
+  ".jobs-search-results__list-item",
+  ".jobs-search-results-list",
+  ".scaffold-layout__list",
+  ".jobs-similar-jobs",
+  "[data-view-name*='similar' i]",
+  "[data-view-name*='recommended' i]",
+  "aside",
+  "nav"
+].join(", ");
+
+function applyCandidateScore(item) {
+  const { control, kind } = item;
+  const label = actionText(control);
+  const className = typeof control.className === "string" ? control.className : "";
+  const href = control.closest("a[href]")?.href || (control.tagName === "A" ? control.href || "" : "");
+  let score = kind === "easy" ? 30 : kind === "ambiguous" ? 20 : 10;
+  if (control.closest(currentJobContainerSelector)) score += 140;
+  if (/jobs-apply-button|jobs-s-apply|job-apply-button/i.test(`${className} ${control.id || ""}`)) score += 80;
+  if (/openSDUIApplyFlow=true/i.test(href)) score += 70;
+  if (/^easy apply$/i.test(label)) score += 35;
+  else if (/^apply(?: now)?$/i.test(label)) score += 30;
+  else if (hasApplyWord(label)) score += 15;
+  if (control.closest(unrelatedJobContainerSelector) && !control.closest(currentJobContainerSelector)) score -= 180;
+  return score;
+}
+
 function bestApplyCandidate(candidates) {
-  return candidates.find((item) => item.kind === "easy")
-    || candidates.find((item) => item.kind === "ambiguous")
-    || candidates.find((item) => item.kind === "external")
+  return candidates
+    .map((item) => ({ ...item, score: applyCandidateScore(item) }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score)[0]
     || null;
+}
+
+function pageWideApplyControls() {
+  const clickableSelector = "a[href], button, [role='button'], [role='link'], [onclick], [tabindex]:not([tabindex='-1'])";
+  const controlsByText = Array.from(document.querySelectorAll("a, button, [role='button'], [role='link'], [onclick], [tabindex], span, div"))
+    .filter(visible)
+    .filter((element) => hasApplyWord(actionText(element)))
+    .map((element) => element.matches(clickableSelector) ? element : element.closest(clickableSelector))
+    .filter(Boolean);
+  return controlsByText
+    .filter((control, index, list) => list.indexOf(control) === index)
+    .filter(visible)
+    .filter((control) => !disabled(control));
 }
 
 function findApplyControl() {
@@ -348,9 +402,8 @@ function findApplyControl() {
     }
   }
 
-  // Loose fallback for DOM variants the strict classifier misses: any enabled
-  // apply-worded control, but only inside the job top card so similar-job
-  // cards and nav chrome stay out of reach.
+  // Loose fallback for DOM variants the strict classifier misses inside known
+  // job-detail containers.
   for (const selector of applyContainerSelectors.slice(0, 7)) {
     for (const container of Array.from(document.querySelectorAll(selector)).filter(visible)) {
       const candidate = controlsWithin(container).find((control) => {
@@ -363,7 +416,14 @@ function findApplyControl() {
       if (candidate) return { control: candidate, kind: "ambiguous" };
     }
   }
-  return null;
+
+  // Last resort: search every clickable link/control on the page for Apply,
+  // then score it. Current-job controls outrank recommended-job cards, sidebars,
+  // and navigation so CareerPilot does not apply to the wrong listing.
+  const pageCandidates = pageWideApplyControls()
+    .map((control) => ({ control, kind: classifyApplyControl(control) || "ambiguous" }))
+    .filter((item) => hasApplyWord(actionText(item.control)));
+  return bestApplyCandidate(pageCandidates);
 }
 
 function applyButtonDiagnostics() {
@@ -378,6 +438,7 @@ function applyButtonDiagnostics() {
     dialogOpen: Boolean(activeEasyApplyDialog()),
     signedIn: linkedinStatus().signedIn,
     controlLabels: labels,
+    pageWideApplyLabels: pageWideApplyControls().slice(0, 12).map((control) => actionText(control).slice(0, 100)),
     directCandidates: directApplyControls(document).slice(0, 12).map((control) => ({
       tag: control.tagName.toLowerCase(),
       label: actionText(control).slice(0, 100),

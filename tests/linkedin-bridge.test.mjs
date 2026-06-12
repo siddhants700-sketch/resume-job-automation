@@ -201,3 +201,54 @@ test("LinkedIn bridge finds a sparse primary Apply control before its label rend
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["submit"]);
   await browser.close();
 });
+
+test("LinkedIn bridge searches page-wide clickable Apply links without choosing a similar job", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, aside, a, [onclick], .artdeco-modal, button { display:block; width:400px; min-height:24px; }</style>
+    <aside class="jobs-similar-jobs"><a id="wrong" href="#wrong">Easy Apply</a></aside>
+    <main><div id="right" onclick="void 0">Apply now</div></main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.__wrongApplyClicked = false;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: {
+          addListener(listener) { globalThis.__careerPilotListener = listener; }
+        }
+      }
+    };
+    document.getElementById("wrong").addEventListener("click", (event) => {
+      event.preventDefault();
+      globalThis.__wrongApplyClicked = true;
+    });
+    document.getElementById("right").addEventListener("click", () => {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+          <div class="jobs-easy-apply-content"><h2>Review your application</h2></div>
+          <footer><button id="submit-page-wide" data-easy-apply-submit-button>Submit application</button></footer>
+        </div>`);
+      document.getElementById("submit-page-wide").addEventListener("click", () => {
+        document.querySelector(".artdeco-modal").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "page-wide-apply", title: "Auditor", company: "Example", applicant: {} }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(await page.evaluate(() => globalThis.__wrongApplyClicked), false);
+  await browser.close();
+});

@@ -219,6 +219,16 @@ async function hydrateResumePdf(job, appUrl) {
   }
 }
 
+// Normalizes regional-host and search-page LinkedIn urls (sg.linkedin.com,
+// /jobs/search?currentJobId=...) to the canonical job view page the content
+// script and apply detection are built for.
+function canonicalLinkedInJobUrl(url) {
+  const value = String(url || "");
+  if (!/linkedin\.com\//i.test(value)) return value;
+  const match = value.match(/currentJobId=(\d{6,})/i) || value.match(/\/jobs\/view\/(?:[^/?#]*?-)?(\d{6,})(?:[/?#]|$)/i);
+  return match ? `https://www.linkedin.com/jobs/view/${match[1]}/` : value;
+}
+
 function jobDestinationMessage(job) {
   const isLinkedIn = Boolean(job.url && job.url.includes("linkedin.com/jobs/"));
   const hasDirectPortal = isExternalApplyUrl(job.externalApplyUrl || "") && job.method !== "easy_apply";
@@ -800,6 +810,7 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
 
 async function applyJob(job) {
   const directPortalUrl = isExternalApplyUrl(job.externalApplyUrl || "") ? job.externalApplyUrl : "";
+  job.url = canonicalLinkedInJobUrl(job.url);
 
   if (directPortalUrl && job.method !== "easy_apply") {
     const tab = await chrome.tabs.create({ url: directPortalUrl, active: true });

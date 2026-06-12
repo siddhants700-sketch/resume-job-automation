@@ -255,7 +255,38 @@ function findApplyControl() {
       );
     }
   }
+
+  // Loose fallback for DOM variants the strict classifier misses: any enabled
+  // apply-worded control, but only inside the job top card so similar-job
+  // cards and nav chrome stay out of reach.
+  for (const selector of applyContainerSelectors.slice(0, 7)) {
+    for (const container of Array.from(document.querySelectorAll(selector)).filter(visible)) {
+      const candidate = controlsWithin(container).find((control) => {
+        const label = actionText(control);
+        if (!hasApplyWord(label)) return false;
+        if (/save|share|message|follow|report|dismiss|alert|settings|how you/i.test(label)) return false;
+        const href = control.tagName === "A" ? control.href || "" : "";
+        return !/\/jobs\/view\//i.test(href);
+      });
+      if (candidate) return { control: candidate, kind: "ambiguous" };
+    }
+  }
   return null;
+}
+
+function applyButtonDiagnostics() {
+  const labels = controls(document)
+    .map((control) => actionText(control).slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 14);
+  return {
+    url: window.location.href,
+    title: String(document.title || "").slice(0, 120),
+    topCardPresent: applyContainerSelectors.slice(0, 7).some((selector) => document.querySelector(selector)),
+    dialogOpen: Boolean(activeEasyApplyDialog()),
+    signedIn: linkedinStatus().signedIn,
+    controlLabels: labels
+  };
 }
 
 function findEasyApplyButton() {
@@ -814,6 +845,7 @@ async function applyLinkedInJob(job) {
         portal: "linkedin",
         url: window.location.href,
         companion: "chrome_extension",
+        diagnostics: applyButtonDiagnostics(),
         handoff: {
           kind: "portal_login",
           portal: "linkedin",

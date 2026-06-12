@@ -2,7 +2,7 @@
 
 CareerPilot Chrome Companion connects `resumebuild.store` to a user-approved Chrome session.
 
-Version: 0.4.1
+Version: 0.4.2
 
 Normal user flow:
 

@@ -148,3 +148,56 @@ test("LinkedIn bridge cancels an active Easy Apply form before clicking Next", {
   assert.equal(result.status, "cancelled", JSON.stringify(result));
   await browser.close();
 });
+
+test("LinkedIn bridge finds a sparse primary Apply control before its label renders", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, main, section, button, .artdeco-modal { display:block; width:400px; min-height:24px; }
+    </style>
+    <main>
+      <section class="job-details-jobs-unified-top-card__buttons">
+        <button id="apply" class="jobs-apply-button artdeco-button--3" data-live-test-job-apply-button></button>
+      </section>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: {
+          addListener(listener) {
+            globalThis.__careerPilotListener = listener;
+          }
+        }
+      }
+    };
+    document.getElementById("apply").addEventListener("click", () => {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+          <div class="jobs-easy-apply-content"><h2>Review your application</h2></div>
+          <footer><button id="submit" data-easy-apply-submit-button>Submit application</button></footer>
+        </div>`);
+      document.getElementById("submit").addEventListener("click", () => {
+        document.querySelector(".artdeco-modal").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "sparse-apply", title: "Auditor", company: "Example", applicant: {} }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["submit"]);
+  await browser.close();
+});

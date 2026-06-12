@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.1";
+const EXTENSION_VERSION = "0.4.2";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -853,8 +853,25 @@ async function applyJob(job) {
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
   await setState({ currentTabId: tab.id });
   await waitForTab(tab.id);
-  const externalTabPromise = waitForExternalApplicationTab(tab.id);
-  const result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  let externalTabPromise = waitForExternalApplicationTab(tab.id);
+  let result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+
+  if (result?.evidence?.reason === "apply_control_not_found") {
+    // LinkedIn occasionally reports the tab as loaded before the job details
+    // React tree has mounted. A clean reload gives that page one recovery pass.
+    await chrome.tabs.reload(tab.id).catch(() => null);
+    await waitForTab(tab.id);
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    externalTabPromise = waitForExternalApplicationTab(tab.id);
+    result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  }
+
+  if (result?.evidence?.reason === "apply_control_not_found" && directPortalUrl) {
+    const portalTab = await chrome.tabs.create({ url: directPortalUrl, active: true });
+    await setState({ currentTabId: portalTab.id || tab.id });
+    return applyExternalPortal(portalTab, job, directPortalUrl);
+  }
+
   if (result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") {
     const easyApplyState = await sendTabMessageWithRetry(tab.id, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
     if (easyApplyState?.open) {

@@ -249,6 +249,8 @@ function easyApplySignature(root) {
 const applyContainerSelectors = [
   ".jobs-apply-button--top-card",
   ".jobs-s-apply",
+  ".job-details-jobs-unified-top-card__buttons",
+  ".job-details-jobs-unified-top-card__content--two-pane",
   ".jobs-unified-top-card",
   ".job-details-jobs-unified-top-card__container",
   ".jobs-details__main-content",
@@ -256,6 +258,22 @@ const applyContainerSelectors = [
   ".jobs-details",
   "main"
 ];
+
+const directApplyControlSelector = [
+  "button.jobs-apply-button",
+  "a.jobs-apply-button",
+  "[data-live-test-job-apply-button]",
+  "[data-control-name*='jobdetails_topcard_inapply' i]",
+  "[data-control-name*='easy_apply' i]",
+  "[data-control-name*='apply' i]",
+  "button[aria-label*='Easy Apply' i]",
+  "button[aria-label^='Apply to' i]",
+  "a[aria-label*='Easy Apply' i]",
+  "a[href*='openSDUIApplyFlow=true']",
+  "[role='button'][aria-label*='apply' i]",
+  "[role='link'][aria-label*='apply' i]",
+  "[tabindex='0'][aria-label*='apply' i]"
+].join(", ");
 
 function hasApplyWord(label) {
   return /\bapply\b/i.test(label) && !/\bapplied\b/i.test(label);
@@ -265,17 +283,26 @@ function classifyApplyControl(control) {
   const label = actionText(control);
   const className = typeof control.className === "string" ? control.className : "";
   const controlName = control.getAttribute("data-control-name") || "";
-  const isPrimaryApplyButton = /jobs-apply-button|jobs-s-apply/i.test(`${className} ${control.id || ""}`);
-  const href = control.tagName === "A" ? control.href || "" : "";
+  const dataTest = `${control.getAttribute("data-live-test-job-apply-button") || ""} ${control.getAttribute("data-test") || ""}`;
+  const isPrimaryApplyButton = /jobs-apply-button|jobs-s-apply|job-apply-button/i.test(`${className} ${control.id || ""} ${dataTest}`);
+  const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
+  const href = anchor?.href || "";
+  const fingerprint = `${label} ${controlName} ${className} ${dataTest} ${href}`;
 
-  if (/\/jobs\/view\//i.test(href)) return "";
+  if (/\/jobs\/view\//i.test(href) && !/openSDUIApplyFlow=true/i.test(href)) return "";
   if (/save|share|message|follow|report|dismiss|alert/i.test(label) && !hasApplyWord(label)) return "";
-  if (/easy apply/i.test(label) || /easy.?apply/i.test(controlName)) return "easy";
+  if (/openSDUIApplyFlow=true/i.test(href) || /easy[\s_-]*apply|topcard_inapply/i.test(fingerprint)) return "easy";
   if (hasApplyWord(label) && /company (web)?site|company portal|employer site|external/i.test(label)) return "external";
   if (control.querySelector("svg[data-test-icon*='link-external'], use[href*='link-external']")) {
     return hasApplyWord(label) || isPrimaryApplyButton ? "external" : "";
   }
+  if (href && !/(^|\.)linkedin\.com$/i.test(new URL(href, window.location.href).hostname.replace(/^www\./, ""))) {
+    return hasApplyWord(label) || isPrimaryApplyButton ? "external" : "";
+  }
   if (/^apply(\s+now)?$/i.test(label) || (hasApplyWord(label) && isPrimaryApplyButton)) return "ambiguous";
+  // LinkedIn sometimes renders the primary apply control before its visible
+  // text and accessible label arrive. The class/data marker is still stable.
+  if (isPrimaryApplyButton) return "ambiguous";
   return "";
 }
 
@@ -285,18 +312,39 @@ function controlsWithin(container) {
   return containerIsControl && visible(container) && !disabled(container) ? [container, ...inner] : inner;
 }
 
+function directApplyControls(root = document) {
+  const candidates = Array.from(root.querySelectorAll(directApplyControlSelector));
+  if (root.matches?.(directApplyControlSelector)) candidates.unshift(root);
+  return candidates
+    .filter((control, index, list) => list.indexOf(control) === index)
+    .filter(visible)
+    .filter((control) => !disabled(control));
+}
+
+function bestApplyCandidate(candidates) {
+  return candidates.find((item) => item.kind === "easy")
+    || candidates.find((item) => item.kind === "ambiguous")
+    || candidates.find((item) => item.kind === "external")
+    || null;
+}
+
 function findApplyControl() {
+  // Mirror LinkedIn automation projects that first try the stable apply class,
+  // data-control marker, and openSDUIApplyFlow link before relying on text.
+  const directCandidates = directApplyControls(document)
+    .map((control) => ({ control, kind: classifyApplyControl(control) }))
+    .filter((item) => item.kind);
+  const directMatch = bestApplyCandidate(directCandidates);
+  if (directMatch) return directMatch;
+
   for (const selector of applyContainerSelectors) {
     for (const container of Array.from(document.querySelectorAll(selector)).filter(visible)) {
-      const candidates = controlsWithin(container)
+      const candidates = [...directApplyControls(container), ...controlsWithin(container)]
+        .filter((control, index, list) => list.indexOf(control) === index)
         .map((control) => ({ control, kind: classifyApplyControl(control) }))
         .filter((item) => item.kind);
       if (!candidates.length) continue;
-      return (
-        candidates.find((item) => item.kind === "easy") ||
-        candidates.find((item) => item.kind === "ambiguous") ||
-        candidates.find((item) => item.kind === "external")
-      );
+      return bestApplyCandidate(candidates);
     }
   }
 
@@ -329,7 +377,14 @@ function applyButtonDiagnostics() {
     topCardPresent: applyContainerSelectors.slice(0, 7).some((selector) => document.querySelector(selector)),
     dialogOpen: Boolean(activeEasyApplyDialog()),
     signedIn: linkedinStatus().signedIn,
-    controlLabels: labels
+    controlLabels: labels,
+    directCandidates: directApplyControls(document).slice(0, 12).map((control) => ({
+      tag: control.tagName.toLowerCase(),
+      label: actionText(control).slice(0, 100),
+      className: typeof control.className === "string" ? control.className.slice(0, 140) : "",
+      controlName: control.getAttribute("data-control-name") || "",
+      href: control.closest("a[href]")?.href?.slice(0, 180) || ""
+    }))
   };
 }
 
@@ -816,7 +871,7 @@ function hasAppliedJobSignal() {
   if (!jobDetails) return false;
   return Array.from(jobDetails.querySelectorAll("button, [role='button'], span, div"))
     .filter(visible)
-    .some((element) => /^(applied|application submitted)$/i.test(clean(element.innerText || element.textContent || element.getAttribute("aria-label") || "")));
+    .some((element) => /^(applied\b|application submitted)/i.test(clean(element.innerText || element.textContent || element.getAttribute("aria-label") || "")));
 }
 
 function hasClosedApplicationSignal() {
@@ -902,7 +957,7 @@ async function waitForLinkedInJobAction() {
   return waitUntil(() => {
     if (careerPilotStopRequested) return { kind: "cancelled" };
     if (hasClosedApplicationSignal()) return { kind: "closed" };
-    if (hasSubmittedSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
+    if (hasAppliedJobSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
     if (activeEasyApplyDialog()) return { kind: "dialog_open" };
     const apply = findApplyControl();
     if (apply) return { kind: "apply", control: apply.control, applyKind: apply.kind };
@@ -1148,6 +1203,7 @@ async function applyLinkedInJob(job) {
         portal: "linkedin",
         url: window.location.href,
         companion: "chrome_extension",
+        reason: "apply_control_not_found",
         diagnostics: applyButtonDiagnostics(),
         handoff: {
           kind: "portal_login",

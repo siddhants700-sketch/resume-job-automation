@@ -140,6 +140,63 @@ function hasProfileEvidence(profile: ProfileBundle) {
   );
 }
 
+function identityPart(value: unknown) {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function compatibleIdentity(left: unknown, right: unknown) {
+  const a = identityPart(left);
+  const b = identityPart(right);
+  return !a || !b || a === b;
+}
+
+function dedupeProfileForResume(profile: ProfileBundle): ProfileBundle {
+  const workExperience: ProfileBundle["workExperience"] = [];
+  for (const experience of profile.workExperience) {
+    const existing = workExperience.find((candidate) =>
+      identityPart(candidate.company_name) === identityPart(experience.company_name)
+      && identityPart(candidate.job_title) === identityPart(experience.job_title)
+      && compatibleIdentity(candidate.start_date, experience.start_date)
+      && compatibleIdentity(candidate.end_date, experience.end_date)
+    );
+    if (!existing) {
+      workExperience.push({
+        ...experience,
+        responsibilities: unique(experience.responsibilities),
+        achievements: unique(experience.achievements),
+        tools_used: unique(experience.tools_used)
+      });
+      continue;
+    }
+    existing.location ||= experience.location;
+    existing.start_date ||= experience.start_date;
+    existing.end_date ||= experience.end_date;
+    existing.is_current ||= experience.is_current;
+    existing.industry ||= experience.industry;
+    existing.responsibilities = unique([...existing.responsibilities, ...experience.responsibilities]);
+    existing.achievements = unique([...existing.achievements, ...experience.achievements]);
+    existing.tools_used = unique([...existing.tools_used, ...experience.tools_used]);
+  }
+
+  const education: ProfileBundle["education"] = [];
+  for (const item of profile.education) {
+    const existing = education.find((candidate) =>
+      identityPart(candidate.school_name) === identityPart(item.school_name)
+      && identityPart(candidate.degree) === identityPart(item.degree)
+      && compatibleIdentity(candidate.field_of_study, item.field_of_study)
+      && compatibleIdentity(candidate.end_date, item.end_date)
+    );
+    if (!existing) {
+      education.push({ ...item });
+      continue;
+    }
+    existing.field_of_study ||= item.field_of_study;
+    existing.end_date ||= item.end_date;
+  }
+
+  return { ...profile, workExperience, education };
+}
+
 function jobKeywordBank(job: AtsJob, ats: ReturnType<typeof scoreAtsMatch>) {
   const explicitTerms = [...job.requirements, ...(job.preferred_qualifications ?? [])];
   const explicitWords = new Set(explicitTerms.flatMap((term) => keywordTokens(term)));
@@ -433,13 +490,14 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
 }
 
 export async function generateTailoredResume(profile: ProfileBundle, job: AtsJob): Promise<ResumeContent> {
-  const fallback = generateDeterministicResume(profile, job);
+  const normalizedProfile = dedupeProfileForResume(profile);
+  const fallback = generateDeterministicResume(normalizedProfile, job);
 
   try {
-    return await generateWithOpenAI(profile, job, fallback);
+    return await generateWithOpenAI(normalizedProfile, job, fallback);
   } catch (error) {
     console.error("resume.openai.failed", error);
-    return generateDeterministicResume(profile, job, "AI generation failed, so CareerPilot used the deterministic fallback.");
+    return generateDeterministicResume(normalizedProfile, job, "AI generation failed, so CareerPilot used the deterministic fallback.");
   }
 }
 

@@ -15,6 +15,9 @@ test("Chrome companion refreshes stale LinkedIn bridges and recovers the officia
   assert.match(background, /current\?\.version === EXTENSION_VERSION/);
   assert.match(background, /openSDUIApplyFlow=true/);
   assert.match(background, /chrome\.tabs\.update\(tab\.id, \{ active: true, url: easyApplyRoute \}\)/);
+  assert.match(background, /verifyLinkedInAppliedHistory/);
+  assert.match(background, /linkedin_applied_history/);
+  assert.match(background, /reconcileLinkedInAppliedJobs/);
 });
 
 test("LinkedIn bridge answers custom questions and advances every Easy Apply step", { skip: !chromium }, async () => {
@@ -498,7 +501,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.4.8");
+  assert.equal(state.version, "0.4.9");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 

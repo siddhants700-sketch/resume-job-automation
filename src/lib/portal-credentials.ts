@@ -32,10 +32,10 @@ function storedCredentials(reusable: Record<string, unknown>): StoredPortalCrede
 }
 
 async function sendPortalCredentialsEmail(input: { to: string; userName: string; password: string }) {
-  const intro = `CareerPilot uses one job-portal account for you. Whenever an employer site (Workday, Greenhouse, Lever, or a company careers portal) requires an account before you can apply, CareerPilot signs up with your email and this password, and reuses the same login on every portal.`;
+  const intro = `CareerPilot prepared a temporary job-portal password for employer sites that require account creation before an application can be submitted.`;
   return sendTransactionalEmail({
     to: input.to,
-    subject: "Your CareerPilot job portal login",
+    subject: "Your temporary CareerPilot job portal password",
     text: [
       `Hi ${input.userName},`,
       "",
@@ -44,15 +44,17 @@ async function sendPortalCredentialsEmail(input: { to: string; userName: string;
       `Login email: ${input.to}`,
       `Password: ${input.password}`,
       "",
-      "Keep this email so you can sign in to any employer portal later to track your applications. This password is only for employer job portals - it is not your CareerPilot password.",
+      "After the first successful portal login, change this temporary password on the employer's website. If you change it, CareerPilot may ask you to sign in again the next time that portal is used.",
+      "This password is only for employer job portals - it is not your CareerPilot password.",
       "",
       "- CareerPilot"
     ].join("\n"),
     html: [
       `<p>Hi ${input.userName},</p>`,
       `<p>${intro}</p>`,
-      `<p><strong>Login email:</strong> ${input.to}<br/><strong>Password:</strong> <code>${input.password}</code></p>`,
-      "<p>Keep this email so you can sign in to any employer portal later to track your applications. This password is only for employer job portals - it is <strong>not</strong> your CareerPilot password.</p>",
+      `<p><strong>Login email:</strong> ${input.to}<br/><strong>Temporary password:</strong> <code>${input.password}</code></p>`,
+      "<p>After the first successful portal login, change this temporary password on the employer's website. If you change it, CareerPilot may ask you to sign in again the next time that portal is used.</p>",
+      "<p>This password is only for employer job portals - it is <strong>not</strong> your CareerPilot password.</p>",
       "<p>- CareerPilot</p>"
     ].join("")
   });

@@ -156,6 +156,12 @@ export async function POST(request: NextRequest) {
     if (auth.companionUserId && application.user_id !== auth.companionUserId) {
       return apiError("Companion token cannot update another user's application.", 403);
     }
+    if (body.runId && application.notes?.includes(`Batch stopped for run ${body.runId}.`)) {
+      return ok({ ignored: true, reason: "batch_stopped" });
+    }
+    if (application.job_listing.status === "saved") {
+      return ok({ ignored: true, reason: "job_removed_from_queue" });
+    }
 
     const message = friendlyRunnerMessage(body.message || `Runner reported ${body.status}.`);
     const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;

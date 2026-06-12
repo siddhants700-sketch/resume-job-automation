@@ -129,7 +129,7 @@ export function SelectedJobsWorkspace({ jobs }: { jobs: SelectedJobItem[] }) {
     setStopping(true);
     await stopBatchRun(visibleProgress);
     setStopping(false);
-    setMessage("Batch stopped. CareerPilot will not start another job from this run.");
+    setMessage("Batch stopped. Jobs that had not started remain in the queue.");
     router.refresh();
   }
 

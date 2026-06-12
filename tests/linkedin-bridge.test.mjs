@@ -38,6 +38,14 @@ test("LinkedIn bridge answers custom questions and advances every Easy Apply ste
     globalThis.__careerPilotListener = null;
     globalThis.chrome = {
       runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          if (message?.type === "RESOLVE_ANSWERS") {
+            callback({ answers: { "custom-0": "Yes" } });
+            return;
+          }
+          callback({});
+        },
         onMessage: {
           addListener(listener) {
             globalThis.__careerPilotListener = listener;
@@ -56,7 +64,7 @@ test("LinkedIn bridge answers custom questions and advances every Easy Apply ste
       auth.textContent = option.textContent;
       auth.setAttribute("aria-valuetext", option.textContent);
       options.hidden = true;
-      next.disabled = false;
+      setTimeout(() => { next.disabled = false; }, 1200);
     });
     next.addEventListener("click", () => {
       document.querySelector(".jobs-easy-apply-content").innerHTML = `
@@ -98,5 +106,45 @@ test("LinkedIn bridge answers custom questions and advances every Easy Apply ste
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "Yes"));
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "6"));
+  await browser.close();
+});
+
+test("LinkedIn bridge cancels an active Easy Apply form before clicking Next", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, .artdeco-modal, button { display:block; width:400px; min-height:24px; }</style>
+    <div class="artdeco-modal" role="dialog" aria-modal="true">
+      <div class="jobs-easy-apply-content"><h2>Contact info</h2></div>
+      <footer><button data-easy-apply-next-button disabled>Next</button></footer>
+    </div>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        onMessage: {
+          addListener(listener) {
+            globalThis.__careerPilotListener = listener;
+          }
+        }
+      }
+    };
+  });
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+
+  const applyResult = page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "CONTINUE_LINKEDIN_EASY_APPLY", job: { id: "cancel-job" } }, {}, resolve);
+  }));
+  await page.waitForTimeout(100);
+  const stopResult = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "STOP_LINKEDIN_APPLY" }, {}, resolve);
+  }));
+  const result = await applyResult;
+
+  assert.equal(stopResult.stopped, true);
+  assert.equal(result.status, "cancelled", JSON.stringify(result));
   await browser.close();
 });

@@ -91,19 +91,56 @@ function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
   window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
 }
 
+function postToCompanionAndWait(type: string, responseType: string, payload: Record<string, unknown> = {}, timeoutMs = 2500) {
+  if (!isBrowser()) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("message", handleMessage);
+      window.clearTimeout(timeoutId);
+      resolve(value);
+    };
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data || {};
+      if (data.source !== "careerpilot-extension" || data.type !== responseType) return;
+      finish(Boolean(data.payload?.ok));
+    };
+    const timeoutId = window.setTimeout(() => finish(false), timeoutMs);
+    window.addEventListener("message", handleMessage);
+    postToCompanion(type, payload);
+  });
+}
+
 export async function stopBatchRun(progress: BatchProgress | null | undefined) {
   if (!progress) return;
   const runId = progress.runId;
   publishBatchProgress({
     ...progress,
-    status: "stopped",
-    message: "Batch stopped. CareerPilot will not start another job from this run."
+    status: "stopping",
+    message: "Stopping the active job and the remaining queue..."
   });
-  postToCompanion("CAREERPILOT_STOP_BATCH", { runId });
+  const [companionStopped, serverResponse] = await Promise.all([
+    postToCompanionAndWait("CAREERPILOT_STOP_BATCH", "CAREERPILOT_BATCH_STOPPED", { runId }),
+    runId ? fetch(`/api/autopilot/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }).catch(() => null) : Promise.resolve(null)
+  ]);
+  const serverStopped = Boolean(serverResponse?.ok);
+  const localCompanionRun = Boolean(runId && (runId.startsWith("companion-") || runId.startsWith("chrome-")));
+  publishBatchProgress({
+    ...progress,
+    status: "stopped",
+    message: companionStopped || (serverStopped && !localCompanionRun)
+      ? "Batch stopped. Jobs that had not started remain in the queue."
+      : serverStopped
+        ? "The queue is stopped on CareerPilot, but the Chrome companion did not confirm the active tab. Reload extension version 0.4.1 before starting another batch."
+        : "Stop was saved in this browser, but the Chrome companion did not confirm it. Reload extension version 0.4.1 before starting another batch."
+  });
+}
 
-  if (runId) {
-    await fetch(`/api/autopilot/runs/${encodeURIComponent(runId)}/stop`, { method: "POST" }).catch(() => null);
-  }
+export function removeJobFromCompanionQueue(jobId: string) {
+  return postToCompanionAndWait("CAREERPILOT_REMOVE_JOB", "CAREERPILOT_JOB_REMOVED", { jobId });
 }
 
 function progressFromRun(data: { status?: unknown; results?: unknown; total?: unknown; message?: unknown }, runId: string, fallbackTotal: number): BatchProgress {

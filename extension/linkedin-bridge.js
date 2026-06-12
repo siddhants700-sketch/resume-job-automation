@@ -2,6 +2,16 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let careerPilotStopRequested = false;
+
+function cancellationResult() {
+  return {
+    status: "cancelled",
+    message: "Batch stopped before CareerPilot submitted this application.",
+    evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", stopped: true }
+  };
+}
+
 function visible(element) {
   if (!element) return false;
   const rect = element.getBoundingClientRect();
@@ -26,6 +36,14 @@ function requestAiAnswers(job, questions) {
       resolve({});
       return;
     }
+    let settled = false;
+    const finish = (answers = {}) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      resolve(answers);
+    };
+    const timeoutId = setTimeout(() => finish({}), 8000);
     try {
       chrome.runtime.sendMessage(
         {
@@ -37,14 +55,14 @@ function requestAiAnswers(job, questions) {
         },
         (response) => {
           if (chrome.runtime.lastError || !response) {
-            resolve({});
+            finish({});
             return;
           }
-          resolve(response.answers && typeof response.answers === "object" ? response.answers : {});
+          finish(response.answers && typeof response.answers === "object" ? response.answers : {});
         }
       );
     } catch {
-      resolve({});
+      finish({});
     }
   });
 }
@@ -78,6 +96,17 @@ function safeClick(element) {
   element.scrollIntoView({ block: "center", inline: "center" });
   if (typeof element.focus === "function") element.focus({ preventScroll: true });
   element.click();
+  return true;
+}
+
+function retryActionClick(element) {
+  if (!element) return false;
+  element.scrollIntoView({ block: "center", inline: "center" });
+  if (typeof element.focus === "function") element.focus({ preventScroll: true });
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+    const EventType = type.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    element.dispatchEvent(new EventType(type, { bubbles: true, cancelable: true, view: window, button: 0 }));
+  }
   return true;
 }
 
@@ -316,6 +345,7 @@ async function clickApplyAndObserve(job, control, applyKind) {
   safeClick(control);
 
   const outcome = await waitUntil(() => {
+    if (careerPilotStopRequested) return { kind: "cancelled" };
     if (activeEasyApplyDialog()) return { kind: "dialog" };
     if (hasSecurityBlock()) return { kind: "security" };
     if (hasClosedApplicationSignal()) return { kind: "closed" };
@@ -325,6 +355,7 @@ async function clickApplyAndObserve(job, control, applyKind) {
   }, applyKind === "external" ? 12000 : 20000, 350);
 
   if (outcome?.kind === "dialog") return { status: "linkedin_easy_apply_opened" };
+  if (outcome?.kind === "cancelled") return cancellationResult();
   if (outcome?.kind === "security") {
     return {
       status: "needs_user_info",
@@ -626,7 +657,8 @@ async function fillCustomChoices(root, job) {
       type: "select",
       options: options.map((option) => option.label || option.value)
     }]);
-    const selected = matchOptionElement(optionElements, answers[answerId]) || choiceForQuestion(question, options, job);
+    const matchedElement = matchOptionElement(optionElements, answers[answerId]);
+    const selected = (matchedElement ? options.find((option) => option.element === matchedElement) : null) || choiceForQuestion(question, options, job);
     if (!selected?.element) continue;
     safeClick(selected.element);
     filled.push({ field: question.slice(0, 80), value: clean(selected.label || selected.value).slice(0, 120) });
@@ -868,6 +900,7 @@ async function waitForLinkedInJobAction() {
   closeMessagingOverlays();
   window.scrollTo({ top: 0, behavior: "instant" });
   return waitUntil(() => {
+    if (careerPilotStopRequested) return { kind: "cancelled" };
     if (hasClosedApplicationSignal()) return { kind: "closed" };
     if (hasSubmittedSignal() || /already applied|you applied/i.test(clean(document.body?.innerText || ""))) return { kind: "submitted" };
     if (activeEasyApplyDialog()) return { kind: "dialog_open" };
@@ -883,6 +916,9 @@ async function clickStepAndVerify(action, root) {
   const actionRank = { next: 1, review: 2, submit: 3 };
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (careerPilotStopRequested) {
+      return { changed: false, reason: "cancelled", transition: { kind: "cancelled" } };
+    }
     const currentRoot = activeEasyApplyDialog() || root;
     const currentAction = findStepAction(currentRoot);
     if (currentAction && actionRank[currentAction.kind] > actionRank[action.kind]) {
@@ -899,8 +935,10 @@ async function clickStepAndVerify(action, root) {
       };
     }
 
-    safeClick(currentAction.control);
+    if (attempt === 0) safeClick(currentAction.control);
+    else retryActionClick(currentAction.control);
     const transition = await waitUntil(() => {
+      if (careerPilotStopRequested) return { kind: "cancelled" };
       if (hasSecurityBlock()) return { kind: "security" };
       if (hasClosedApplicationSignal()) return { kind: "closed" };
       if (hasAppliedJobSignal()) return { kind: "submitted" };
@@ -921,7 +959,9 @@ async function clickStepAndVerify(action, root) {
 }
 
 async function completeLinkedInEasyApply(job) {
-  const initialDialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
+  if (careerPilotStopRequested) return cancellationResult();
+  const initialDialog = await waitUntil(() => careerPilotStopRequested || activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
+  if (careerPilotStopRequested) return cancellationResult();
   if (hasSecurityBlock()) {
     return {
       status: "needs_user_info",
@@ -957,7 +997,9 @@ async function completeLinkedInEasyApply(job) {
   let attachedResume = false;
 
   for (let step = 0; step < 12; step += 1) {
-    const dialog = await waitUntil(() => activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
+    if (careerPilotStopRequested) return cancellationResult();
+    const dialog = await waitUntil(() => careerPilotStopRequested || activeEasyApplyDialog() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
+    if (careerPilotStopRequested) return cancellationResult();
     if (hasSecurityBlock()) {
       return {
         status: "needs_user_info",
@@ -990,12 +1032,17 @@ async function completeLinkedInEasyApply(job) {
 
     const root = activeEasyApplyDialog();
     const filled = await fillVisibleFields(job);
+    if (careerPilotStopRequested) return cancellationResult();
     filledFields.push(...filled.filled);
     attachedResume = attachedResume || filled.attachedResume;
-    await delay(1000);
+    await delay(500);
 
     const currentRoot = activeEasyApplyDialog() || root;
-    const action = findStepAction(currentRoot);
+    const action = await waitUntil(() => {
+      if (careerPilotStopRequested) return { kind: "cancelled" };
+      return findStepAction(activeEasyApplyDialog() || currentRoot);
+    }, 6000, 250);
+    if (action?.kind === "cancelled") return cancellationResult();
     if (!action) {
       const disabledAction = findStepAction(currentRoot, true);
       const blockers = requiredBlockers(currentRoot);
@@ -1038,6 +1085,7 @@ async function completeLinkedInEasyApply(job) {
 
     actionTrace.push({ step: step + 1, action: action.kind, label: actionText(action.control).slice(0, 120) });
     const result = await clickStepAndVerify(action, currentRoot);
+    if (result.transition?.kind === "cancelled") return cancellationResult();
     if (result.transition?.kind === "security") continue;
     if (result.transition?.kind === "closed") continue;
     if (result.transition?.kind === "submitted" || (action.kind === "submit" && hasAppliedJobSignal())) {
@@ -1065,6 +1113,7 @@ async function completeLinkedInEasyApply(job) {
 }
 
 async function applyLinkedInJob(job) {
+  if (careerPilotStopRequested) return cancellationResult();
   if (!linkedinStatus().signedIn) {
     return {
       status: "needs_user_info",
@@ -1074,6 +1123,7 @@ async function applyLinkedInJob(job) {
   }
 
   const action = await waitForLinkedInJobAction();
+  if (careerPilotStopRequested || action?.kind === "cancelled") return cancellationResult();
   if (action?.kind === "closed") {
     return {
       status: "failed",
@@ -1122,6 +1172,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "APPLY_LINKEDIN_JOB") {
+    careerPilotStopRequested = false;
     applyLinkedInJob(message.job || {})
       .then(sendResponse)
       .catch((error) =>
@@ -1135,6 +1186,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "CONTINUE_LINKEDIN_EASY_APPLY") {
+    careerPilotStopRequested = false;
     completeLinkedInEasyApply(message.job || {})
       .then(sendResponse)
       .catch((error) =>
@@ -1149,6 +1201,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "LINKEDIN_EASY_APPLY_STATE") {
     sendResponse(easyApplyDiagnostics());
+    return undefined;
+  }
+
+  if (message?.type === "STOP_LINKEDIN_APPLY") {
+    careerPilotStopRequested = true;
+    sendResponse({ ok: true, stopped: true });
     return undefined;
   }
 

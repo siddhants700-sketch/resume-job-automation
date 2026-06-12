@@ -79,6 +79,11 @@ window.addEventListener("message", (event) => {
 
   if (data.type === "CAREERPILOT_STOP_BATCH") {
     sendRuntimeMessage({ type: "STOP_BATCH", payload: data.payload || {} }, "CAREERPILOT_BATCH_STOPPED");
+    return;
+  }
+
+  if (data.type === "CAREERPILOT_REMOVE_JOB") {
+    sendRuntimeMessage({ type: "REMOVE_JOB", payload: data.payload || {} }, "CAREERPILOT_JOB_REMOVED");
   }
 });
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
 import { AutopilotMissingInfoForm } from "@/components/autopilot-missing-info-form";
+import { AutopilotQueueRemoveButton } from "@/components/autopilot-queue-remove-button";
 import { AccountConnectionPanel, AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { requirePageUser } from "@/lib/page-auth";
@@ -117,6 +118,7 @@ export default async function AutopilotPage() {
                       {item.missingFields.length ? <AutopilotMissingInfoForm fields={item.missingFields} /> : null}
                     </div>
                   </details>
+                  <AutopilotQueueRemoveButton jobId={item.id} jobTitle={item.title} />
                   {item.blockers.length ? (
                     <ul className="mt-3 space-y-1 text-sm text-rose-700">
                       {item.blockers.map((blocker) => <li key={blocker}>- {blocker}</li>)}

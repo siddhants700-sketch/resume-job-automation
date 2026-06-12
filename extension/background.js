@@ -269,6 +269,17 @@ async function isStopRequested(runId) {
   return requestedRunId === "any" || (Boolean(runId) && requestedRunId === runId);
 }
 
+async function isJobExcluded(jobId) {
+  if (!jobId) return false;
+  const state = await getState();
+  return Array.isArray(state.excludedJobIds) && state.excludedJobIds.includes(jobId);
+}
+
+async function stopActiveLinkedInApply(tabId) {
+  if (!tabId) return;
+  await chrome.tabs.sendMessage(tabId, { type: "STOP_LINKEDIN_APPLY" }).catch(() => null);
+}
+
 async function broadcastStopped(runId, counts = {}) {
   const state = await getState();
   const total = Number.isFinite(counts.total) ? counts.total : Number(state.currentTotal || 0);
@@ -281,8 +292,11 @@ async function broadcastStopped(runId, counts = {}) {
   await setState({
     active: false,
     currentRunId: "",
+    currentJobId: "",
+    currentTabId: null,
     lastRunId: targetRunId,
     stopRequestedRunId: "",
+    excludedJobIds: [],
     currentTotal: total,
     currentCompleted: completed,
     currentSubmitted: submitted,
@@ -310,6 +324,7 @@ async function requestStopBatch(runId) {
     stopRequestedRunId: targetRunId || "any",
     stopRequestedAt: new Date().toISOString()
   });
+  await stopActiveLinkedInApply(state.currentTabId);
   const total = Number(nextState.currentTotal || 0);
   const completed = Number(nextState.currentCompleted || 0);
   const submitted = Number(nextState.currentSubmitted || 0);
@@ -326,6 +341,15 @@ async function requestStopBatch(runId) {
     message: "Batch stopped. CareerPilot will not start another job from this run."
   }));
   return { ok: true, stopped: true, runId: targetRunId };
+}
+
+async function removeQueuedJob(jobId) {
+  if (!jobId) return { ok: false, error: "Missing job id." };
+  const state = await getState();
+  const excludedJobIds = Array.from(new Set([...(Array.isArray(state.excludedJobIds) ? state.excludedJobIds : []), jobId]));
+  await setState({ excludedJobIds });
+  if (state.currentJobId === jobId) await stopActiveLinkedInApply(state.currentTabId);
+  return { ok: true, removed: true, jobId };
 }
 
 function batchMessageForResult(result, completed, total) {
@@ -815,16 +839,19 @@ async function applyJob(job) {
 
   if (directPortalUrl && job.method !== "easy_apply") {
     const tab = await chrome.tabs.create({ url: directPortalUrl, active: true });
+    await setState({ currentTabId: tab.id || null });
     return applyExternalPortal(tab, job, directPortalUrl);
   }
 
   if (!job.url || !job.url.includes("linkedin.com/jobs/")) {
     const tab = await chrome.tabs.create({ url: job.url || APP_URL_DEFAULT, active: true });
+    await setState({ currentTabId: tab.id || null });
     return applyExternalPortal(tab, job, job.url);
   }
 
   const tab = await focusOrCreate(job.url, { reuse: false });
   if (!tab.id) throw new Error("Could not open LinkedIn tab.");
+  await setState({ currentTabId: tab.id });
   await waitForTab(tab.id);
   const externalTabPromise = waitForExternalApplicationTab(tab.id);
   const result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
@@ -879,6 +906,9 @@ async function startBatch(payload = {}) {
     token: payload.token || (await getState()).token,
     active: true,
     currentRunId: runId,
+    currentJobId: "",
+    currentTabId: null,
+    excludedJobIds: [],
     stopRequestedRunId: "",
     currentTotal: Number(payload.total || 1),
     currentCompleted: 0,
@@ -941,6 +971,23 @@ async function startBatch(payload = {}) {
     if (await isStopRequested(runId)) {
       return broadcastStopped(runId, { total, completed, submitted, needsInfo, failed });
     }
+    if (await isJobExcluded(job.id)) {
+      completed += 1;
+      await setState({ currentCompleted: completed });
+      await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+        runId,
+        total,
+        completed,
+        submitted,
+        needsInfo,
+        failed,
+        status: completed === total ? "complete" : "running",
+        message: `Removed ${job.title || "a job"} from this batch.`
+      }));
+      continue;
+    }
+
+    await setState({ currentJobId: job.id, currentTabId: null });
 
     await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
       runId,
@@ -956,7 +1003,26 @@ async function startBatch(payload = {}) {
     let result;
     try {
       await hydrateResumePdf(job, appUrl);
-      result = normalizeJobResult(await applyJob(job), job);
+      const rawResult = await applyJob(job);
+      if (await isJobExcluded(job.id)) {
+        completed += 1;
+        await setState({ currentCompleted: completed, currentJobId: "", currentTabId: null });
+        await broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
+          runId,
+          total,
+          completed,
+          submitted,
+          needsInfo,
+          failed,
+          status: completed === total ? "complete" : "running",
+          message: `Removed ${job.title || "a job"} from this batch.`
+        }));
+        continue;
+      }
+      if (rawResult?.status === "cancelled" || await isStopRequested(runId)) {
+        return broadcastStopped(runId, { total, completed, submitted, needsInfo, failed });
+      }
+      result = normalizeJobResult(rawResult, job);
     } catch (error) {
       result = {
         status: "failed",
@@ -971,6 +1037,8 @@ async function startBatch(payload = {}) {
     else failed += 1;
 
     await setState({
+      currentJobId: "",
+      currentTabId: null,
       currentTotal: total,
       currentCompleted: completed,
       currentSubmitted: submitted,
@@ -1006,7 +1074,7 @@ async function startBatch(payload = {}) {
     }));
   }
 
-  await setState({ active: false, currentRunId: "", stopRequestedRunId: "", lastRunId: runId });
+  await setState({ active: false, currentRunId: "", currentJobId: "", currentTabId: null, stopRequestedRunId: "", excludedJobIds: [], lastRunId: runId });
   return { ok: true, runId, jobCount: jobs.length };
 }
 
@@ -1054,6 +1122,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message?.type === "STOP_BATCH") {
     requestStopBatch(message.runId || message.payload?.runId || "")
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, error: String(error) }));
+    return true;
+  }
+
+  if (message?.type === "REMOVE_JOB") {
+    removeQueuedJob(message.jobId || message.payload?.jobId || "")
       .then((result) => sendResponse(result))
       .catch((error) => sendResponse({ ok: false, error: String(error) }));
     return true;

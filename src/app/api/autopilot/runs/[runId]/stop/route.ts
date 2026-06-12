@@ -1,8 +1,13 @@
 import { NextRequest } from "next/server";
 import { apiError, ok, requireRouteUser } from "@/lib/api";
+import { prisma } from "@/lib/prisma";
 
 function isLocalCompanionRun(runId: string) {
   return runId.startsWith("companion-") || runId.startsWith("chrome-");
+}
+
+function appendNote(existing: string | null, message: string) {
+  return [existing, `[Companion ${new Date().toISOString()}] ${message}`].filter(Boolean).join("\n");
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ runId: string }> }) {
@@ -13,9 +18,33 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { runId } = await params;
 
     if (isLocalCompanionRun(runId)) {
+      const applications = await prisma.application.findMany({
+        where: {
+          user_id: auth.user.id,
+          application_status: { in: ["draft", "ready_for_review"] },
+          notes: { contains: `Local companion run: ${runId}` },
+          job_listing: { status: { notIn: ["saved", "applied"] } }
+        },
+        select: { id: true, job_listing_id: true, notes: true }
+      });
+      const stoppedMessage = `Batch stopped for run ${runId}.`;
+      await prisma.$transaction([
+        ...applications.map((application) => prisma.application.update({
+          where: { id: application.id },
+          data: {
+            application_status: "ready_for_review",
+            notes: appendNote(application.notes, stoppedMessage)
+          }
+        })),
+        ...applications.map((application) => prisma.jobListing.updateMany({
+          where: { id: application.job_listing_id, user_id: auth.user.id, status: { not: "applied" } },
+          data: { status: "selected" }
+        }))
+      ]);
       return ok({
         status: "stopped",
         runId,
+        restoredJobs: applications.length,
         message: "Stop request sent to the CareerPilot Chrome companion on this computer."
       });
     }

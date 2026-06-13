@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.0";
+const EXTENSION_VERSION = "0.5.1";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -95,6 +95,21 @@ function isExternalApplyUrl(url) {
     return !/(^|\.)linkedin\.com$|(^|\.)resumebuild\.store$|localhost$|^127\.0\.0\.1$/.test(hostname);
   } catch {
     return false;
+  }
+}
+
+function externalPortalUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (isExternalApplyUrl(parsed.href)) return parsed.href;
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (!/(^|\.)linkedin\.com$/.test(hostname)) return "";
+    const destination = parsed.searchParams.get("url") || parsed.searchParams.get("destination");
+    if (!destination) return "";
+    const target = new URL(destination);
+    return isExternalApplyUrl(target.href) ? target.href : "";
+  } catch {
+    return "";
   }
 }
 
@@ -1082,7 +1097,7 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
 }
 
 async function applyJob(job) {
-  const directPortalUrl = isExternalApplyUrl(job.externalApplyUrl || "") ? job.externalApplyUrl : "";
+  const directPortalUrl = externalPortalUrl(job.externalApplyUrl || "");
   job.url = canonicalLinkedInJobUrl(job.url);
 
   if (directPortalUrl && job.method !== "easy_apply") {
@@ -1160,7 +1175,9 @@ async function applyJob(job) {
     }
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
     const externalTab = (await externalTabPromise) || (await findExternalTabByOpener(tab.id));
-    const externalUrl = [result.externalUrl, directPortalUrl].find((url) => isExternalApplyUrl(url || "")) || "";
+    const externalUrl = [result.externalUrl, result?.evidence?.externalUrl, directPortalUrl]
+      .map((url) => externalPortalUrl(url || ""))
+      .find(Boolean) || "";
     const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
     if (targetTab || externalUrl) {
       return applyExternalPortal(targetTab, job, externalUrl || targetTab?.url || "");

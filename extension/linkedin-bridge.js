@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.0";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.1";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -611,10 +611,45 @@ function findEasyApplyButton() {
   return apply?.kind === "easy" ? apply.control : null;
 }
 
+function externalDestinationFromUrl(value) {
+  try {
+    const parsed = new URL(String(value || ""), window.location.href);
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (!/(^|\.)linkedin\.com$/.test(hostname)) return parsed.href;
+    const destination = parsed.searchParams.get("url") || parsed.searchParams.get("destination");
+    if (!destination) return "";
+    const target = new URL(destination);
+    const targetHostname = target.hostname.replace(/^www\./, "").toLowerCase();
+    return /(^|\.)linkedin\.com$/.test(targetHostname) ? "" : target.href;
+  } catch {
+    return "";
+  }
+}
+
 async function clickApplyAndObserve(job, control, applyKind) {
   const beforeUrl = window.location.href;
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
-  const anchorUrl = anchor?.href || "";
+  const rawAnchorUrl = anchor?.href || "";
+  const directExternalUrl = externalDestinationFromUrl(rawAnchorUrl);
+
+  if (applyKind === "external" && directExternalUrl) {
+    return {
+      status: "continue_external_apply",
+      message: "CareerPilot found the employer application portal for this LinkedIn job.",
+      externalUrl: directExternalUrl,
+      evidence: {
+        portal: "linkedin",
+        url: beforeUrl,
+        reachedUrl: beforeUrl,
+        externalUrl: directExternalUrl,
+        applyKind,
+        companion: "chrome_extension",
+        externalApplyAttempted: false,
+        jobId: job.id
+      }
+    };
+  }
+
   safeClick(control);
 
   const outcome = await waitUntil(() => {
@@ -653,7 +688,7 @@ async function clickApplyAndObserve(job, control, applyKind) {
   }
 
   const reachedUrl = window.location.href;
-  const externalUrl = anchorUrl || (reachedUrl !== beforeUrl ? reachedUrl : "");
+  const externalUrl = directExternalUrl || rawAnchorUrl || (reachedUrl !== beforeUrl ? reachedUrl : "");
   const evidence = {
     portal: "linkedin",
     url: beforeUrl,

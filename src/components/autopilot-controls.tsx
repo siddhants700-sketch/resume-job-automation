@@ -402,58 +402,6 @@ export function AutopilotAuthorizeForm({
     publishBatchProgress(nextProgress);
   }
 
-  async function pollRun(runId: string, total: number) {
-    for (let attempt = 0; attempt < 90; attempt += 1) {
-      await new Promise((resolve) => window.setTimeout(resolve, 2000));
-      const response = await fetch(`/api/autopilot/runs/${runId}`, { cache: "no-store" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setProgress((current) => {
-          if (!current) return current;
-          const nextProgress = { ...current, status: "check_failed", message: data.error ?? "Could not read run progress." };
-          publishBatchProgress(nextProgress);
-          return nextProgress;
-        });
-        return;
-      }
-
-      const results = Array.isArray(data.results) ? data.results : [];
-      const completed = results.length;
-      const submitted = results.filter((item: { status?: string }) => item.status === "submitted").length;
-      const needsInfo = results.filter((item: { status?: string }) => item.status === "needs_user_info").length;
-      const failed = results.filter((item: { status?: string }) => item.status === "failed").length;
-      const percent = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-      const firstResult = results.find((item: { message?: unknown }) => typeof item.message === "string") as { message?: string } | undefined;
-      const status = typeof data.status === "string" ? data.status : "running";
-      const finalMessage =
-        status === "complete" && firstResult?.message
-          ? firstResult.message
-          : status === "complete" && needsInfo
-            ? `${needsInfo} job${needsInfo === 1 ? "" : "s"} need input. Open the dashboard to see what stopped.`
-            : status === "complete" && failed
-              ? `${failed} job${failed === 1 ? "" : "s"} could not be completed. Open the dashboard for the reason.`
-              : status === "complete" && submitted
-                ? `${submitted} job${submitted === 1 ? "" : "s"} applied successfully.`
-                : undefined;
-      updateProgress({
-        total,
-        completed,
-        submitted,
-        needsInfo,
-        failed,
-        percent,
-        status,
-        message: finalMessage ?? (status === "complete" ? "Batch finished." : "CareerPilot is working through the queue."),
-        runId
-      });
-
-      if (terminalProgressStatuses.has(data.status)) {
-        router.refresh();
-        return;
-      }
-    }
-  }
-
   async function authorize(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (batchRunning) {
@@ -499,7 +447,6 @@ export function AutopilotAuthorizeForm({
         message: waitingForCompanion ? "Batch approved. Starting the Chrome companion on this computer." : runId ? "Batch sent to automation runner." : data.runner?.message ?? "Batch approved. Starting the Chrome companion.",
         runId
       });
-      if (runId) void pollRun(runId, total);
       if (waitingForCompanion) {
         setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
         void startChromeCompanion(total, runId).catch((error) => {

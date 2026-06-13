@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleStop, X } from "lucide-react";
 
 export type BatchProgress = {
@@ -181,6 +181,7 @@ function progressFromRun(data: { status?: unknown; results?: unknown; total?: un
 export function BatchProgressTracker() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [stopping, setStopping] = useState(false);
+  const progressRef = useRef<BatchProgress | null>(null);
 
   useEffect(() => {
     setProgress(readStoredBatchProgress());
@@ -208,32 +209,40 @@ export function BatchProgressTracker() {
   }, []);
 
   useEffect(() => {
-    if (!progress?.runId || terminalStatuses.has(progress.status)) return;
+    progressRef.current = progress;
+  }, [progress]);
+
+  const activeRunId = progress?.runId && !terminalStatuses.has(progress.status) ? progress.runId : "";
+
+  useEffect(() => {
+    const runId = activeRunId;
+    if (!runId) return;
     let cancelled = false;
 
     async function poll() {
-      if (!progress?.runId) return;
-      const response = await fetch(`/api/autopilot/runs/${progress.runId}`, { cache: "no-store" });
+      const current = progressRef.current;
+      if (!current || current.runId !== runId || terminalStatuses.has(current.status)) return;
+      const response = await fetch(`/api/autopilot/runs/${encodeURIComponent(runId)}`, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (cancelled) return;
       if (!response.ok) {
         publishBatchProgress({
-          ...progress,
+          ...current,
           status: "check_failed",
           message: typeof data.error === "string" ? data.error : "Could not read run progress."
         });
         return;
       }
-      publishBatchProgress(progressFromRun(data, progress.runId, progress.total));
+      publishBatchProgress(progressFromRun(data, runId, current.total));
     }
 
     void poll();
-    const interval = window.setInterval(() => void poll(), 2500);
+    const interval = window.setInterval(() => void poll(), runId.startsWith("companion-") ? 6000 : 4000);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [progress?.runId, progress?.status, progress?.total]);
+  }, [activeRunId]);
 
   if (!progress) return null;
 

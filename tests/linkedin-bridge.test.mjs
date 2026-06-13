@@ -506,7 +506,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.5.0");
+  assert.equal(state.version, "0.5.1");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -603,5 +603,48 @@ test("LinkedIn bridge uses AI form planning and uploads the tailored resume befo
   assert.equal(await page.evaluate(() => globalThis.__careerPilotUploadedFile), "staff-auditor-tailored-resume.pdf");
   assert.ok((await page.evaluate(() => globalThis.__careerPilotAiRequests)).some((questions) => questions.some((question) => question.id === "__careerpilot_step_action")));
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
+  await browser.close();
+});
+
+test("LinkedIn bridge unwraps company portal links before LinkedIn safety redirects", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  const employerUrl = "https://jobs.colgate.com/job/Mumbai-Expert-IT-Audit-Compliance/1398363600/";
+  const redirectUrl = `https://www.linkedin.com/safety/go/?url=${encodeURIComponent(employerUrl)}`;
+  await page.setContent(`
+    <style>body, main, a { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <h1>Expert, IT Audit Compliance</h1>
+      <a id="company-apply" href="${redirectUrl}">Apply on company website</a>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.__companyApplyClicks = 0;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("company-apply").addEventListener("click", (event) => {
+      event.preventDefault();
+      globalThis.__companyApplyClicks += 1;
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "colgate-external", title: "Expert, IT Audit Compliance", company: "Colgate-Palmolive" }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "continue_external_apply", JSON.stringify(result));
+  assert.equal(result.externalUrl, employerUrl);
+  assert.equal(await page.evaluate(() => globalThis.__companyApplyClicks), 0);
   await browser.close();
 });

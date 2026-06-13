@@ -18,6 +18,11 @@ test("Chrome companion refreshes stale LinkedIn bridges and recovers the officia
   assert.match(background, /verifyLinkedInAppliedHistory/);
   assert.match(background, /linkedin_applied_history/);
   assert.match(background, /reconcileLinkedInAppliedJobs/);
+  assert.match(background, /target: \{ tabId, allFrames: true \}/);
+  assert.match(background, /CONTINUE_LINKEDIN_EASY_APPLY/);
+  const manifest = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
+  const linkedInScript = manifest.content_scripts.find((script) => script.js.includes("linkedin-bridge.js"));
+  assert.equal(linkedInScript?.all_frames, true);
 });
 
 test("LinkedIn bridge answers custom questions and advances every Easy Apply step", { skip: !chromium }, async () => {
@@ -501,7 +506,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.4.9");
+  assert.equal(state.version, "0.5.0");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 

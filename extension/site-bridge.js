@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.4.9";
+const EXTENSION_VERSION = "0.5.0";
 
 function sendToPage(type, payload = {}) {
   window.postMessage(
@@ -14,7 +14,7 @@ function sendToPage(type, payload = {}) {
   );
 }
 
-function sendRuntimeMessage(message, responseType) {
+function sendRuntimeMessage(message, responseType, attempt = 0) {
   try {
     if (!chrome?.runtime?.sendMessage) {
       sendToPage(responseType, {
@@ -27,6 +27,10 @@ function sendRuntimeMessage(message, responseType) {
     chrome.runtime.sendMessage(message, (response) => {
       const lastError = chrome.runtime.lastError;
       if (lastError) {
+        if (attempt < 2 && /receiving end does not exist|message port closed/i.test(lastError.message || "")) {
+          window.setTimeout(() => sendRuntimeMessage(message, responseType, attempt + 1), 350 * (attempt + 1));
+          return;
+        }
         sendToPage(responseType, {
           ok: false,
           installed: true,

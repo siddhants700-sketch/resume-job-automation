@@ -33,6 +33,8 @@ type Applicant = {
   githubUrl: string;
   openToRelocation: boolean;
   skills: string[];
+  summary: string;
+  experienceHighlights: string[];
 };
 
 function buildApplicant(profile: ProfileBundle): Applicant {
@@ -55,7 +57,12 @@ function buildApplicant(profile: ProfileBundle): Applicant {
     portfolioUrl: p?.portfolio_url ?? "",
     githubUrl: p?.github_url ?? "",
     openToRelocation: Boolean(p?.open_to_relocation),
-    skills: profile.skills.map((skill) => skill.name)
+    skills: profile.skills.map((skill) => skill.name),
+    summary: p?.summary ?? "",
+    experienceHighlights: profile.workExperience
+      .flatMap((experience) => [...experience.achievements, ...experience.responsibilities])
+      .filter(Boolean)
+      .slice(0, 12)
   };
 }
 
@@ -113,7 +120,7 @@ function authoritativeAuth(applicant: Applicant) {
   return { positive, needsSponsor };
 }
 
-function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant): string {
+function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant, job: { title?: string; company?: string }): string {
   const label = norm(question.label);
   const options = question.options ?? [];
   const choices = realOptions(options);
@@ -152,6 +159,14 @@ function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant
   }
   if (/current.*title|current.*role|job title|headline|position/.test(label)) return applicant.currentTitle;
   if (/company|employer/.test(label)) return "";
+  if (/why.*(interest|apply|role|company)|motivat/.test(label)) {
+    const focus = applicant.skills.slice(0, 4).join(", ") || applicant.currentTitle || "the role requirements";
+    return `I am interested in ${job.title || "this role"}${job.company ? ` at ${job.company}` : ""} because it aligns with my experience in ${focus}.`;
+  }
+  if (/describe|explain|tell us|provide an example|relevant experience|additional information/.test(label)) {
+    return applicant.experienceHighlights[0] || applicant.summary;
+  }
+  if (question.type === "textarea") return applicant.summary || applicant.experienceHighlights[0] || "Not applicable";
   return "";
 }
 
@@ -172,7 +187,7 @@ async function aiAnswers(
       {
         role: "system",
         content:
-          "You fill job-application form fields for a candidate using ONLY the provided profile facts. For each question, return the single best answer. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Keep free-text answers short and professional. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
+          "You fill job-application form fields for a candidate using ONLY the provided profile facts. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Use the summary and experience highlights for short professional free-text answers. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
       },
       {
         role: "user",
@@ -189,6 +204,8 @@ async function aiAnswers(
             noticePeriod: applicant.noticePeriod,
             openToRelocation: applicant.openToRelocation,
             skills: applicant.skills.slice(0, 40),
+            summary: applicant.summary,
+            experienceHighlights: applicant.experienceHighlights,
             education: profile.education.map((entry) => ({ degree: entry.degree, school: entry.school_name, field: entry.field_of_study }))
           },
           questions
@@ -226,7 +243,7 @@ export async function resolveApplicationAnswers(input: {
 
   const deterministic: Record<string, string> = {};
   for (const question of questions) {
-    const value = deterministicAnswer(question, applicant);
+    const value = deterministicAnswer(question, applicant, job);
     if (value) deterministic[question.id] = value;
   }
 

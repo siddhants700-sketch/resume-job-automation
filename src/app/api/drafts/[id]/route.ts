@@ -66,3 +66,39 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     return apiError("Draft update failed", 400, error instanceof Error ? error.message : error);
   }
 }
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireRouteUser(request);
+  if (auth.response) return auth.response;
+  const { id } = await params;
+
+  const draft = await prisma.applicationDraft.findUnique({
+    where: { id },
+    include: { job_listing: { include: { applications: { select: { application_status: true } } } } }
+  });
+  if (!draft) return apiError("Draft not found", 404);
+  if (!canMutateUserResource(auth.user, draft.user_id)) return apiError("Forbidden", 403);
+  if (draft.job_listing.applications.some((application) => application.application_status === "submitted")) {
+    return apiError("Applied jobs cannot be removed from Drafts.", 409);
+  }
+
+  try {
+    await prisma.$transaction([
+      prisma.applicationDraft.deleteMany({ where: { user_id: draft.user_id, job_listing_id: draft.job_listing_id } }),
+      prisma.application.deleteMany({
+        where: { user_id: draft.user_id, job_listing_id: draft.job_listing_id, application_status: { not: "submitted" } }
+      }),
+      prisma.jobListing.update({ where: { id: draft.job_listing_id }, data: { status: "saved" } })
+    ]);
+    await logAudit({
+      userId: auth.user.id,
+      action: "draft.remove",
+      entityType: "application_draft",
+      entityId: id,
+      metadata: { jobId: draft.job_listing_id }
+    });
+    return ok({ removed: true, draftId: id, jobId: draft.job_listing_id });
+  } catch (error) {
+    return apiError("Draft removal failed", 400, error instanceof Error ? error.message : error);
+  }
+}

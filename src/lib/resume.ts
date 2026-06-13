@@ -109,12 +109,12 @@ const weakResumeKeywords = new Set([
 ]);
 
 function targetPageCount(profile: ProfileBundle): 1 | 2 {
-  return (profile.profile?.years_of_experience ?? 0) > 7 ? 2 : 1;
+  return (profile.profile?.years_of_experience ?? 0) >= 10 ? 2 : 1;
 }
 
 function formatReason(profile: ProfileBundle) {
   const years = profile.profile?.years_of_experience ?? 0;
-  return years > 7 ? "More than 7 years of experience, targeting a 2-page resume." : "7 or fewer years of experience, targeting a 1-page resume.";
+  return years >= 10 ? "10 or more years of experience, targeting a 2-page resume." : "Fewer than 10 years of experience, targeting a 1-page resume.";
 }
 
 function pageLimits(pages: 1 | 2) {
@@ -461,7 +461,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
             strictFormatReference:
-              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using pipe separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Below 7 years must target 1 page; above 7 years must target 2 pages. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
+              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using pipe separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Fewer than 10 years must target 1 page; 10 or more years must target 2 pages. Use the one-page space evenly without inventing facts. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
@@ -664,6 +664,28 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
   }
 };
 
+function expandedOnePageStyle(style: ResumePdfStyle, factor: number): ResumePdfStyle {
+  const fontFactor = 1 + Math.max(0, factor - 1) * 0.22;
+  return {
+    ...style,
+    small: Math.min(12.1, style.small * fontFactor),
+    bodyGap: style.bodyGap * factor,
+    paragraphAfter: style.paragraphAfter * factor,
+    sectionSize: Math.min(14.6, style.sectionSize * fontFactor),
+    sectionGap: style.sectionGap * factor,
+    sectionAfter: style.sectionAfter * factor,
+    headerName: Math.min(17.2, style.headerName * fontFactor),
+    headerTitle: Math.min(12.8, style.headerTitle * fontFactor),
+    headerContact: Math.min(11, style.headerContact * fontFactor),
+    headerNameGap: style.headerNameGap * factor,
+    headerTitleGap: style.headerTitleGap * factor,
+    headerContactGap: style.headerContactGap * factor,
+    titleGap: style.titleGap * factor,
+    bulletGap: style.bulletGap * factor,
+    experienceAfter: style.experienceAfter * factor
+  };
+}
+
 function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
   const pages = content.format?.targetPages ?? 1;
   const runsByPage: PdfRun[][] = Array.from({ length: pages }, () => []);
@@ -762,12 +784,24 @@ function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
 export function renderResumePdfBuffer(content: ResumeContent) {
   const pages = content.format?.targetPages ?? 1;
   if (pages === 1) {
-    const candidates = [resumeStyles.full, resumeStyles.balanced, resumeStyles.compact].map((style) => ({
+    const initial = composeResumeRuns(content, resumeStyles.full);
+    const usedHeight = Math.max(1, resumeStyles.full.pageTop - initial.endY);
+    const desiredHeight = resumeStyles.full.pageTop - (resumeStyles.full.pageBottom + 14);
+    const expansionFactor = Math.min(1.22, Math.max(1, desiredHeight / usedHeight));
+    const styles = [
+      expandedOnePageStyle(resumeStyles.full, expansionFactor),
+      resumeStyles.full,
+      resumeStyles.balanced,
+      resumeStyles.compact
+    ];
+    const candidates = styles.map((style) => ({
       style,
       ...composeResumeRuns(content, style)
     }));
-    const valid = candidates.find((candidate) => candidate.endY >= candidate.style.pageBottom - 4 && candidate.lowestY >= candidate.style.pageBottom - 6);
-    return renderPdf((valid ?? candidates[candidates.length - 1]).runsByPage);
+    const valid = candidates
+      .filter((candidate) => candidate.endY >= candidate.style.pageBottom - 4 && candidate.lowestY >= candidate.style.pageBottom - 6)
+      .sort((left, right) => Math.abs(left.endY - (left.style.pageBottom + 14)) - Math.abs(right.endY - (right.style.pageBottom + 14)));
+    return renderPdf((valid[0] ?? candidates[candidates.length - 1]).runsByPage);
   }
 
   return renderPdf(composeResumeRuns(content, resumeStyles.twoPage).runsByPage);

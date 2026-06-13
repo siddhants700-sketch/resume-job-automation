@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DraftAnswerForm } from "@/components/draft-answer-form";
+import { DraftRemoveButton } from "@/components/draft-remove-button";
 import { EmptyState } from "@/components/empty-state";
 import { PortalLoginHandoff } from "@/components/portal-login-handoff";
 import { StatusBadge } from "@/components/status-badge";
@@ -58,9 +59,12 @@ export default async function DraftsPage() {
                   </div>
                   <p className="mt-3 text-sm text-slate-600">Needs: {draft.missing_fields.map(friendlyFieldLabel).join(", ") || "None"}</p>
                 </div>
-                <Link href={`/jobs/${draft.job_listing_id}`} className="text-sm font-semibold text-brand">
-                  View job
-                </Link>
+                <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                  <Link href={`/jobs/${draft.job_listing_id}`} className="rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-brand hover:bg-field">
+                    View job
+                  </Link>
+                  <DraftRemoveButton draftId={draft.id} jobTitle={draft.job_listing.job_title} />
+                </div>
               </div>
               {(() => {
                 const handoff = handoffFromDraft(draft.required_questions, draft.job_listing.job_url);

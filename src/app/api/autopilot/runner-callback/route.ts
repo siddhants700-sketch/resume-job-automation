@@ -97,6 +97,16 @@ function handoffFromEvidence(evidence: unknown) {
   };
 }
 
+function hasActionableUserInput(body: RunnerCallbackBody) {
+  const message = String(body.message || "");
+  if (/captcha|otp|one-time|verification|verify your|sign[ -]?in|log[ -]?in|security check/i.test(message)) return true;
+  if (!body.evidence || typeof body.evidence !== "object") return false;
+  const evidence = body.evidence as { blockers?: unknown; unresolvedQuestions?: unknown };
+  if (Array.isArray(evidence.blockers) && evidence.blockers.some((item) => String(item || "").trim())) return true;
+  if (Array.isArray(evidence.unresolvedQuestions) && evidence.unresolvedQuestions.some((item) => String(item || "").trim())) return true;
+  return Boolean(handoffFromEvidence(body.evidence));
+}
+
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
   const handoff = handoffFromEvidence(body.evidence);
   const missingField = handoff ? "login_handoff" : "application_review";
@@ -163,11 +173,12 @@ export async function POST(request: NextRequest) {
       return ok({ ignored: true, reason: "job_removed_from_queue" });
     }
 
-    const message = friendlyRunnerMessage(body.message || `Runner reported ${body.status}.`);
+    const effectiveStatus: RunnerCallbackStatus = body.status === "needs_user_info" && !hasActionableUserInput(body) ? "failed" : body.status;
+    const message = friendlyRunnerMessage(body.message || `Runner reported ${effectiveStatus}.`);
     const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;
     const snapshot = jsonSnapshot(body);
 
-    if (body.status === "submitted") {
+    if (effectiveStatus === "submitted") {
       const submittedAt = new Date();
       const confirmationNumber = body.confirmationNumber || `CP-RUN-${submittedAt.getFullYear()}-${Date.now()}`;
       const updated = await prisma.application.update({
@@ -210,7 +221,7 @@ export async function POST(request: NextRequest) {
       return ok({ application: updated, emailDelivery });
     }
 
-    if (body.status === "needs_user_info") {
+    if (effectiveStatus === "needs_user_info") {
       const emailDelivery = { status: "dashboard_only" as const };
       await upsertRunnerDraft(application, body);
       const updated = await prisma.application.update({

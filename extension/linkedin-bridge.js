@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.4.9";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.0";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -1312,8 +1312,8 @@ async function completeLinkedInEasyApply(job) {
     }
     if (!dialog || !activeApplicationRoot()) {
       return {
-        status: "needs_user_info",
-        message: "CareerPilot lost track of the LinkedIn application form while moving to the next step.",
+      status: "linkedin_easy_apply_not_found",
+      message: "CareerPilot lost track of the LinkedIn application form while moving to the next step.",
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "easy_apply_form_lost", attachedResume, filledFields, actionTrace }
       };
     }
@@ -1391,7 +1391,7 @@ async function completeLinkedInEasyApply(job) {
     }
     if (!result.changed) {
       return {
-        status: "needs_user_info",
+        status: "failed",
         message: `CareerPilot clicked ${action.kind === "next" ? "Next" : action.kind === "review" ? "Review" : "Submit"}, but LinkedIn did not advance the form.`,
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, actionTrace, reason: result.reason, actionDiagnostics: result }
       };
@@ -1440,7 +1440,7 @@ async function applyLinkedInJob(job) {
   if (action?.kind === "dialog_open") return completeLinkedInEasyApply(job);
   if (!action || action.kind !== "apply") {
     return {
-      status: "needs_user_info",
+      status: "failed",
       message: "CareerPilot opened LinkedIn, but could not find an Apply button on this job page.",
       evidence: {
         portal: "linkedin",

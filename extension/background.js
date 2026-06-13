@@ -1,7 +1,8 @@
-const EXTENSION_VERSION = "0.4.9";
+const EXTENSION_VERSION = "0.5.0";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
+let activeBatchPromise = null;
 
 function cleanAppUrl(value) {
   const text = typeof value === "string" && value ? value : APP_URL_DEFAULT;
@@ -150,15 +151,68 @@ async function waitForExternalUrlInTab(tabId, timeoutMs = 12000) {
   return latest;
 }
 
+async function linkedInFrameIds(tabId) {
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => ({ href: window.location.href })
+    });
+    return Array.from(new Set(frames.map((frame) => frame.frameId).filter((frameId) => Number.isInteger(frameId))));
+  } catch {
+    return [0];
+  }
+}
+
+function usefulLinkedInResponse(response) {
+  if (!response || typeof response !== "object") return false;
+  if (response.open) return true;
+  if (["submitted", "failed", "needs_user_info", "continue_external_apply", "apply_click_no_effect", "cancelled"].includes(response.status)) return true;
+  return Boolean(response.version || response.signedIn !== undefined);
+}
+
+async function messageLinkedInFrames(tabId, message) {
+  const frameIds = await linkedInFrameIds(tabId);
+  const stateResponses = await Promise.all(
+    frameIds.map(async (frameId) => ({
+      frameId,
+      response: await chrome.tabs.sendMessage(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }, { frameId }).catch(() => null)
+    }))
+  );
+  const openFrame = stateResponses.find((item) => item.response?.open);
+  const targetFrames = openFrame
+    ? [openFrame.frameId]
+    : message.type === "APPLY_LINKEDIN_JOB"
+      ? [0]
+      : frameIds;
+  const nextMessage = openFrame && message.type === "APPLY_LINKEDIN_JOB"
+    ? { ...message, type: "CONTINUE_LINKEDIN_EASY_APPLY" }
+    : message;
+  const responses = await Promise.all(
+    targetFrames.map(async (frameId) => ({
+      frameId,
+      response: await chrome.tabs.sendMessage(tabId, nextMessage, { frameId }).catch(() => null)
+    }))
+  );
+  const preferred = responses.find((item) => item.response?.status === "submitted")
+    || responses.find((item) => item.response?.status === "needs_user_info" && item.response?.evidence?.reason !== "easy_apply_form_lost")
+    || responses.find((item) => item.response?.status === "failed" && item.response?.evidence?.reason !== "apply_control_not_found")
+    || responses.find((item) => usefulLinkedInResponse(item.response));
+  if (message.type === "LINKEDIN_EASY_APPLY_STATE") {
+    return openFrame?.response || stateResponses.find((item) => usefulLinkedInResponse(item.response))?.response || null;
+  }
+  return preferred?.response || null;
+}
+
 async function sendTabMessageWithRetry(tabId, message) {
   let lastError = null;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     try {
-      return await chrome.tabs.sendMessage(tabId, message);
+      const response = await messageLinkedInFrames(tabId, message);
+      if (response) return response;
     } catch (error) {
       lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 650));
     }
+    await new Promise((resolve) => setTimeout(resolve, 650));
   }
   throw lastError || new Error("Could not reach CareerPilot content script.");
 }
@@ -526,7 +580,7 @@ async function runGenericPortalApply(job) {
   };
   const pageText = () => clean(document.body?.innerText || "");
   const portal = window.location.hostname.replace(/^www\./, "");
-  const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|authenticator|single sign-on|sso/i.test(pageText());
+  const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|verify your email|check your email|authenticator|single sign-on|sso/i.test(pageText());
   const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
   const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
   const hasValidationError = () => /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i.test(pageText());
@@ -844,6 +898,7 @@ async function runGenericPortalApply(job) {
 
   const filledFields = [];
   let resumeUpload = { uploaded: false, reason: "Resume upload was not attempted." };
+  let submitAttempts = 0;
 
   try {
     await delay(1000);
@@ -895,6 +950,7 @@ async function runGenericPortalApply(job) {
             evidence: { portal, reachedUrl: window.location.href, blockers, filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Required fields still need review.", actionLabel: "Open employer portal" } }
           };
         }
+        submitAttempts += 1;
         submit.click();
         await delay(2500);
         if (hasSubmittedSignal()) {
@@ -905,10 +961,19 @@ async function runGenericPortalApply(job) {
             evidence: { portal, reachedUrl: window.location.href, confirmationText: pageText().slice(0, 500), filledFields, resumeUpload, companion: "chrome_extension" }
           };
         }
+        if (hasValidationError() && submitAttempts < 2) continue;
+        const remaining = requiredBlockers();
+        if (remaining.length) {
+          return {
+            status: "needs_user_info",
+            message: `The employer portal still needs: ${remaining.join("; ")}.`,
+            evidence: { portal, reachedUrl: window.location.href, blockers: remaining, filledFields, resumeUpload, companion: "chrome_extension" }
+          };
+        }
         return {
-          status: "needs_user_info",
+          status: "failed",
           message: hasValidationError() ? "The employer portal showed validation errors after submit." : "CareerPilot clicked submit but could not verify a confirmation page.",
-          evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Submission confirmation was not visible.", actionLabel: "Open employer portal" } }
+          evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", reason: "submission_not_verified" }
         };
       }
 
@@ -919,13 +984,13 @@ async function runGenericPortalApply(job) {
     }
 
     return {
-      status: "needs_user_info",
+      status: "failed",
       message: "CareerPilot opened the employer portal and filled what it could, but could not reach a verified submit step.",
-      evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "CareerPilot needs review on this employer portal.", actionLabel: "Open employer portal" } }
+      evidence: { portal, reachedUrl: window.location.href, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", reason: "submit_step_not_found" }
     };
   } catch (error) {
     return {
-      status: "needs_user_info",
+      status: "failed",
       message: error instanceof Error ? error.message : "CareerPilot could not finish the employer portal form.",
       evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension" }
     };
@@ -997,26 +1062,20 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
 
   if (lastExecutionError) {
     return {
-      status: "needs_user_info",
+      status: "failed",
       message: "CareerPilot opened the employer portal, but Chrome could not continue assisting on this page.",
       evidence: {
         portal: "external",
         url: targetTab.url || fallbackUrl,
         companion: "chrome_extension",
         error: lastExecutionError instanceof Error ? lastExecutionError.message : String(lastExecutionError),
-        handoff: {
-          kind: "portal_login",
-          portal: "external",
-          url: targetTab.url || fallbackUrl || "",
-          reason: "The employer page changed before CareerPilot could finish the next form step.",
-          actionLabel: "Open employer portal"
-        }
+        reason: "portal_page_connection_lost"
       }
     };
   }
 
   return {
-    status: "needs_user_info",
+    status: "failed",
     message: "CareerPilot opened the employer portal, but could not read the result from the page.",
     evidence: { portal: "external", url: targetTab.url || fallbackUrl, companion: "chrome_extension" }
   };
@@ -1368,7 +1427,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "START_BATCH") {
-    startBatch(message.payload || {}).then((result) => sendResponse(result)).catch((error) => {
+    if (activeBatchPromise) {
+      sendResponse({ ok: true, alreadyRunning: true, message: "CareerPilot is already working through this batch." });
+      return undefined;
+    }
+    activeBatchPromise = startBatch(message.payload || {}).finally(() => {
+      activeBatchPromise = null;
+    });
+    activeBatchPromise.then((result) => sendResponse(result)).catch((error) => {
       broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
         runId: message.payload?.runId || `chrome-${Date.now()}`,
         total: 1,

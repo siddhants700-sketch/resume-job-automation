@@ -150,3 +150,111 @@ test("SuccessFactors adapter fills account fields, accepts privacy, and creates 
     created: 1
   });
 });
+
+test("SuccessFactors application fills profile fields, uploads the generated resume, and clicks Apply", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({
+      contentType: "text/html",
+      body: `
+        <style>
+          body, main, section, label, input:not([type=file]), select, button { display:block; width:500px; min-height:24px; }
+          input[type=file] { display:none; }
+        </style>
+        <main>
+          <h1>Career Opportunities: Apply for Expert, IT Audit Compliance</h1>
+          <button id="expand" type="button">Expand all sections</button>
+          <section><h2>My Documents</h2>
+            <label for="resumeFile">* Resume or CV</label>
+            <input id="resumeFile" name="resumeUpload" type="file" accept=".pdf,.docx">
+            <button type="button">Upload a Resume</button>
+          </section>
+          <section><h2>Profile Information</h2>
+            <label for="firstName">* Preferred First Name</label><input id="firstName">
+            <label for="lastName">* Preferred Last Name</label><input id="lastName">
+            <label for="phone">* Phone</label><input id="phone">
+            <label for="email">* Email</label><input id="email">
+            <label for="country">* Country</label><select id="country"><option value="">No Selection</option><option value="SG">Singapore</option></select>
+            <label for="language">* Preferred Language</label><select id="language"><option value="">No Selection</option><option value="en_US">English</option></select>
+            <label for="previousEmployee">If you have been previously employed by our company, please select.</label><select id="previousEmployee"><option value="">No Selection</option><option value="yes">Yes</option><option value="no">No</option></select>
+            <label for="currentEmployer">* Company Name of Current or Last Employer</label><input id="currentEmployer">
+            <label for="currentTitle">* Title of Current or Last Job</label><input id="currentTitle">
+          </section>
+          <div id="errors" role="alert"></div>
+          <button id="apply" type="button">Apply</button>
+        </main>`
+    });
+  });
+  await page.goto("https://career4.successfactors.com/portalcareer?_s.crb=test");
+  await page.evaluate(() => {
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    globalThis.__applicationValues = null;
+    document.getElementById("apply").addEventListener("click", () => {
+      const values = {
+        firstName: document.getElementById("firstName").value,
+        lastName: document.getElementById("lastName").value,
+        phone: document.getElementById("phone").value,
+        email: document.getElementById("email").value,
+        country: document.getElementById("country").value,
+        language: document.getElementById("language").value,
+        previousEmployee: document.getElementById("previousEmployee").value,
+        currentEmployer: document.getElementById("currentEmployer").value,
+        currentTitle: document.getElementById("currentTitle").value,
+        resumeCount: document.getElementById("resumeFile").files.length
+      };
+      globalThis.__applicationValues = values;
+      if (Object.values(values).every(Boolean)) {
+        document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you. We received your application.</p>";
+      } else {
+        document.getElementById("errors").textContent = "Please correct the following errors.";
+      }
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: {
+      fullName: "Siddhant Singh",
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhants700@gmail.com",
+      phone: "",
+      country: "Singapore",
+      currentEmployer: "PwC Singapore",
+      currentTitle: "Manager, Technology Risk",
+      employmentCompanies: ["PwC Singapore", "EY India"],
+      preferredLanguage: "English"
+    },
+    resume: {
+      fileName: "siddhant-singh-colgate.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK",
+      contact: { phone: "+1 3129346310" },
+      currentEmployer: "PwC Singapore",
+      currentTitle: "Manager, Technology Risk"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__applicationValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(values, {
+    firstName: "Siddhant",
+    lastName: "Singh",
+    phone: "+1 3129346310",
+    email: "siddhants700@gmail.com",
+    country: "SG",
+    language: "en_US",
+    previousEmployee: "no",
+    currentEmployer: "PwC Singapore",
+    currentTitle: "Manager, Technology Risk",
+    resumeCount: 1
+  });
+});

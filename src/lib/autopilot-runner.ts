@@ -130,6 +130,9 @@ export async function resumePayload(userId: string, resumeId: string | null, inc
     fileName: `${safeFileName(resume.resume_title) || "careerpilot-resume"}.pdf`,
     mimeType: "application/pdf",
     downloadPath: `/api/resume/${resume.id}/download`,
+    contact: content.contact,
+    currentEmployer: content.workExperience[0]?.company_name ?? "",
+    currentTitle: content.workExperience[0]?.job_title ?? "",
     pdfBase64: includePdf ? Buffer.from(renderResumePdfBuffer(content)).toString("base64") : ""
   };
 }
@@ -146,6 +149,13 @@ export async function buildRunnerContext(user: { id: string; email: string; full
     portalCredentials = { email: user.email, password: generatePortalPassword() };
   }
   const names = splitName(user.full_name);
+  const currentExperience = profile?.workExperience.find((experience) => experience.is_current) ?? profile?.workExperience[0];
+  const reusable = profile?.profile?.reusable_answers && typeof profile.profile.reusable_answers === "object" && !Array.isArray(profile.profile.reusable_answers)
+    ? profile.profile.reusable_answers as Record<string, unknown>
+    : {};
+  const preferredLanguage = typeof reusable.preferredLanguage === "string" && reusable.preferredLanguage.trim()
+    ? reusable.preferredLanguage.trim()
+    : "English";
   return {
     profile,
     connectedAccounts,
@@ -158,7 +168,10 @@ export async function buildRunnerContext(user: { id: string; email: string; full
       phone: profile?.profile?.phone ?? "",
       location: profile?.profile?.location ?? "",
       country: inferCountry(profile?.profile?.location, profile?.profile?.phone),
-      currentTitle: profile?.profile?.current_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
+      currentTitle: profile?.profile?.current_title ?? currentExperience?.job_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
+      currentEmployer: currentExperience?.company_name ?? "",
+      employmentCompanies: profile?.workExperience.map((experience) => experience.company_name).filter(Boolean) ?? [],
+      preferredLanguage,
       linkedinUrl: profile?.profile?.linkedin_url ?? "",
       portfolioUrl: profile?.profile?.portfolio_url ?? "",
       githubUrl: profile?.profile?.github_url ?? "",

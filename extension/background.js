@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.2";
+const EXTENSION_VERSION = "0.5.3";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -596,10 +596,21 @@ async function runGenericPortalApply(job) {
   const pageText = () => clean(document.body?.innerText || "");
   const portal = window.location.hostname.replace(/^www\./, "");
   const successFactorsPortal = /(^|\.)successfactors\.com$/i.test(portal);
+  const isSuccessFactorsApplicationPage = () => successFactorsPortal && (
+    /portalcareer/i.test(window.location.pathname)
+    || /career opportunities:\s*apply|apply for|my documents|profile information/i.test(pageText())
+  );
   const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|verify your email|check your email|authenticator|single sign-on|sso/i.test(pageText());
   const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
   const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
-  const hasValidationError = () => /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i.test(pageText());
+  const hasValidationError = () => {
+    const errorText = clean(Array.from(document.querySelectorAll("[role='alert'], [aria-invalid='true'], .error, .field-error, .form-error, .validation-error"))
+      .filter(visible)
+      .map((element) => element.innerText || element.getAttribute("aria-label"))
+      .join(" "));
+    if (errorText) return /can't be blank|cannot be blank|must be filled|please fill|please complete|please correct|is required|invalid|missing/i.test(errorText);
+    return /please correct (?:the )?(?:following )?errors|there (?:is|are) .*error|this field is required|missing required/i.test(pageText());
+  };
   const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
   const sharedPortalPassword =
     (typeof job.portalAccountPassword === "string" && job.portalAccountPassword) ||
@@ -642,24 +653,26 @@ async function runGenericPortalApply(job) {
   function fieldLabel(input) {
     const id = input.id;
     const labelledBy = input.getAttribute("aria-labelledby");
+    const direct = clean([
+      input.getAttribute("aria-label"),
+      input.getAttribute("placeholder"),
+      input.name,
+      id,
+      id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.innerText : "",
+      labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "",
+      input.closest("label")?.innerText
+    ].filter(Boolean).join(" "));
+    if (direct) return direct.toLowerCase();
     return clean(
-      [
-        input.getAttribute("aria-label"),
-        input.getAttribute("placeholder"),
-        input.name,
-        id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.innerText : "",
-        labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "",
-        input.closest("label")?.innerText,
-        input.closest("[data-automation-id]")?.innerText,
-        input.closest(".form-field, .field, .application-question, .jobs-easy-apply-form-section__grouping")?.innerText
-      ]
-        .filter(Boolean)
-        .join(" ")
+      input.closest("[data-automation-id], .form-field, .field, .application-question, .jobs-easy-apply-form-section__grouping")?.innerText
     ).toLowerCase();
   }
 
   function valueForInput(input, label) {
     const applicant = job.applicant || {};
+    const resumeContact = job.resume?.contact || {};
+    const resumeEmployer = job.resume?.currentEmployer || "";
+    const resumeTitle = job.resume?.currentTitle || "";
     const type = (input.getAttribute("type") || "").toLowerCase();
     const autocomplete = (input.getAttribute("autocomplete") || "").toLowerCase();
     if (type === "password" || /password/.test(label)) {
@@ -668,21 +681,31 @@ async function runGenericPortalApply(job) {
       return generatedPassword;
     }
     if (/confirm.*password|repeat.*password|re-enter.*password|verify.*password/.test(label)) return isAccountCreationPage() ? generatedPassword : "";
-    if (/email/.test(label) || /username/.test(label)) return applicant.email || "";
+    if (/email/.test(label) || /username/.test(label)) return applicant.email || resumeContact.email || "";
     if (/first name/.test(label)) return applicant.firstName || applicant.fullName?.split(/\s+/)[0] || "";
     if (/last name/.test(label)) return applicant.lastName || applicant.fullName?.split(/\s+/).slice(1).join(" ") || "";
-    if (/full name|legal name|name/.test(label)) return applicant.fullName || "";
+    if (/full name|legal name|your name|^name$/.test(label)) return applicant.fullName || "";
     if (/country|region of residence/.test(label)) return applicant.country || "";
-    if (/phone|mobile|telephone/.test(label)) return applicant.phone || "";
-    if (/city|location|address/.test(label)) return applicant.location || "";
-    if (/linkedin/.test(label)) return applicant.linkedinUrl || "";
+    if (/phone|mobile|telephone/.test(label)) return applicant.phone || resumeContact.phone || "";
+    if (/city|location|address/.test(label)) return applicant.location || resumeContact.location || "";
+    if (/linkedin/.test(label)) return applicant.linkedinUrl || resumeContact.linkedin_url || "";
     if (/portfolio|website/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl || "";
     if (/github/.test(label)) return applicant.githubUrl || "";
     if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || job.unknownQuestionFallback || "*";
     if (/notice/.test(label)) return applicant.noticePeriod || job.unknownQuestionFallback || "*";
     if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || job.unknownQuestionFallback || "*";
-    if (/current title|job title|headline/.test(label)) return applicant.currentTitle || "";
-    if (/company/.test(label)) return job.company || "";
+    if (/preferred language|language preference/.test(label)) return applicant.preferredLanguage || "English";
+    if (/previously employed|previous employee|former employee|worked.*(?:for|at).*company/.test(label)) {
+      const target = clean(job.company).toLowerCase().replace(/[^a-z0-9]+/g, " ");
+      const workedThere = (applicant.employmentCompanies || []).some((company) => {
+        const candidate = clean(company).toLowerCase().replace(/[^a-z0-9]+/g, " ");
+        return candidate && target && (candidate.includes(target) || target.includes(candidate));
+      });
+      return workedThere ? "Yes" : "No";
+    }
+    if (/company name of current or last employer|current.*employer|last.*employer|employer name/.test(label)) return applicant.currentEmployer || resumeEmployer;
+    if (/current title|current.*job|last.*job|job title|headline/.test(label)) return applicant.currentTitle || resumeTitle;
+    if (/target company|company.*applying/.test(label)) return job.company || "";
     if (sensitive.test(label)) return "";
     return job.unknownQuestionFallback || "*";
   }
@@ -736,7 +759,14 @@ async function runGenericPortalApply(job) {
     if (!job.resume?.pdfBase64) return { uploaded: false, reason: "No generated resume was available." };
     const inputs = Array.from(document.querySelectorAll("input[type='file']"));
     for (const input of inputs) {
-      const meta = fieldLabel(input);
+      const meta = clean([
+        fieldLabel(input),
+        input.id,
+        input.name,
+        input.getAttribute("accept"),
+        input.parentElement?.innerText,
+        input.closest("section, fieldset, [data-automation-id], .form-field, .field")?.innerText
+      ].filter(Boolean).join(" ")).toLowerCase();
       if (meta && !/resume|cv|file|upload|attach|pdf/.test(meta)) continue;
       try {
         const binary = atob(job.resume.pdfBase64);
@@ -936,7 +966,14 @@ async function runGenericPortalApply(job) {
   }
 
   function requiredBlockers() {
-    return Array.from(document.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"))
+    const nativeRequired = Array.from(document.querySelectorAll("input[required], textarea[required], select[required], [aria-required='true']"));
+    const successFactorsRequired = successFactorsPortal
+      ? Array.from(document.querySelectorAll("label[for]"))
+          .filter((label) => /\*/.test(label.innerText || "") || /required/i.test(label.className || ""))
+          .map((label) => document.getElementById(label.getAttribute("for") || ""))
+          .filter(Boolean)
+      : [];
+    return Array.from(new Set([...nativeRequired, ...successFactorsRequired]))
       .filter(visible)
       .map((input) => {
         const tag = input.tagName.toLowerCase();
@@ -958,7 +995,7 @@ async function runGenericPortalApply(job) {
 
   try {
     await delay(1000);
-    const entry = findControl(/apply now|start application|apply manually|continue application|apply/i);
+    const entry = isSuccessFactorsApplicationPage() ? null : findControl(/apply now|start application|apply manually|continue application|apply/i);
     if (entry && !/submit/i.test(controlText(entry))) {
       entry.click();
       await delay(1800);
@@ -1000,6 +1037,14 @@ async function runGenericPortalApply(job) {
       const openedAccountCreation = await enterAccountCreationIfNeeded();
       if (openedAccountCreation) return { continueNavigation: true, reason: "successfactors_create_account" };
 
+      if (isSuccessFactorsApplicationPage()) {
+        const expandAll = findControl(/^expand all sections$/i);
+        if (expandAll) {
+          expandAll.click();
+          await delay(500);
+        }
+      }
+
       filledFields.push(...(await fillFields()));
       const upload = await attachResume();
       if (upload.uploaded) resumeUpload = upload;
@@ -1030,7 +1075,9 @@ async function runGenericPortalApply(job) {
         }
       }
 
-      const submit = findControl(/submit application|submit|send application/i);
+      const submit = findControl(isSuccessFactorsApplicationPage()
+        ? /^apply$|^submit application$|^submit$|^send application$/i
+        : /submit application|submit|send application/i);
       if (submit) {
         const blockers = requiredBlockers();
         if (blockers.length) {

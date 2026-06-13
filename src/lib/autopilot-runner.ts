@@ -60,6 +60,22 @@ function splitName(fullName: string) {
   };
 }
 
+function inferCountry(location: string | null | undefined, phone: string | null | undefined) {
+  const value = String(location || "").toLowerCase();
+  const mappings: Array<[RegExp, string]> = [
+    [/\b(singapore)\b/, "Singapore"],
+    [/\b(india|mumbai|delhi|bengaluru|bangalore|hyderabad|pune|chennai|kolkata)\b/, "India"],
+    [/\b(canada|toronto|vancouver|montreal|calgary|ottawa)\b/, "Canada"],
+    [/\b(united kingdom|uk|london|england|scotland|wales)\b/, "United Kingdom"],
+    [/\b(united states|usa|u\.s\.|chicago|new york|san francisco|seattle|boston|austin|dallas|washington)\b/, "United States"]
+  ];
+  for (const [pattern, country] of mappings) {
+    if (pattern.test(value)) return country;
+  }
+  if (/^\+1\b/.test(String(phone || "").trim())) return "United States";
+  return "";
+}
+
 // Guest-API job urls come with regional hosts (sg.linkedin.com) and tracking
 // params, and sometimes point at search pages. The companion's content script
 // and apply-button detection expect the canonical job view page.
@@ -141,6 +157,7 @@ export async function buildRunnerContext(user: { id: string; email: string; full
       email: user.email,
       phone: profile?.profile?.phone ?? "",
       location: profile?.profile?.location ?? "",
+      country: inferCountry(profile?.profile?.location, profile?.profile?.phone),
       currentTitle: profile?.profile?.current_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
       linkedinUrl: profile?.profile?.linkedin_url ?? "",
       portfolioUrl: profile?.profile?.portfolio_url ?? "",

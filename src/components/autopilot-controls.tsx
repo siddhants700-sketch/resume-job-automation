@@ -390,7 +390,7 @@ export function AutopilotAuthorizeForm({
   const batchRunning = isActiveBatchProgress(visibleProgress);
   const authorization =
     defaultAuthorization?.trim() ||
-    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot should fill best-guess non-sensitive answers when needed, record issues in the dashboard, send email only for successful submissions, and pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.`;
+    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot may create employer career-site accounts with my email, generated portal password, and saved identity details, and may accept the career site's required privacy notice for account creation. CareerPilot should fill best-guess non-sensitive answers when needed, record issues in the dashboard, send email only for successful submissions, and pause for OTP, CAPTCHA, identity verification, or sensitive missing information.`;
   const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
   const selectedJobIds = (searchParams.get("jobIds") ?? "")
     .split(",")

@@ -61,7 +61,92 @@ test("employer portal adapter creates an account with consent and generated cred
 
 test("employer portal adapter reinjects after multi-page navigation", async () => {
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
-  assert.match(background, /for \(let navigationPass = 0; navigationPass < 8; navigationPass \+= 1\)/);
+  assert.match(background, /for \(let navigationPass = 0; navigationPass < 14; navigationPass \+= 1\)/);
   assert.match(background, /await waitForTab\(targetTab\.id\)/);
   assert.match(background, /if \(afterUrl !== beforeUrl \|\| navigationPass < 2\) continue/);
+});
+
+test("SuccessFactors adapter fills account fields, accepts privacy, and creates the account", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({
+      contentType: "text/html",
+      body: `
+        <style>body, main, label, input, select, button, a, [role=dialog] { display:block; width:500px; min-height:24px; }</style>
+        <main>
+          <h1>Career Opportunities: Create an Account</h1>
+          <label for="fbclc_userName">Email Address: *</label><input id="fbclc_userName" name="fbclc_userName">
+          <label for="fbclc_emailConf">Retype Email Address: *</label><input id="fbclc_emailConf" name="fbclc_emailConf">
+          <label for="fbclc_pwd">Choose Password: *</label><input id="fbclc_pwd" name="fbclc_pwd" type="password">
+          <label for="fbclc_pwdConf">Retype Password: *</label><input id="fbclc_pwdConf" name="fbclc_pwdConf" type="password">
+          <label for="fbclc_fName">First Name: *</label><input id="fbclc_fName" name="fbclc_fName">
+          <label for="fbclc_lName">Last Name: *</label><input id="fbclc_lName" name="fbclc_lName">
+          <label for="fbclc_country">Country/Region of Residence: *</label>
+          <select id="fbclc_country" name="fbclc_country" aria-label="Country/Region of Residence">
+            <option value="">- Select -</option><option value="US">United States</option><option value="SG">Singapore</option>
+          </select>
+          <input id="fbclc_dpcsId" type="hidden" value="">
+          <a id="dataPrivacyId" role="button">I acknowledge that I have received, reviewed and understood this Career Site Privacy Policy.</a>
+          <div id="privacy-dialog" role="dialog" style="display:none"><button id="privacy-accept">Accept</button></div>
+          <button id="fbclc_createAccountButton">Create Account</button>
+        </main>`
+    });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&login_ns=register");
+  await page.evaluate(() => {
+    globalThis.__createdAccount = 0;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("dataPrivacyId").addEventListener("click", () => {
+      document.getElementById("privacy-dialog").style.display = "block";
+    });
+    document.getElementById("privacy-accept").addEventListener("click", () => {
+      document.getElementById("fbclc_dpcsId").value = "accepted";
+      document.getElementById("privacy-dialog").style.display = "none";
+    });
+    document.getElementById("fbclc_createAccountButton").addEventListener("click", (event) => {
+      event.preventDefault();
+      globalThis.__createdAccount += 1;
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: {
+      fullName: "Siddhant Singh",
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhants700@gmail.com",
+      country: "United States"
+    },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+
+  const values = await page.evaluate(() => ({
+    email: document.getElementById("fbclc_userName").value,
+    emailConfirmation: document.getElementById("fbclc_emailConf").value,
+    firstName: document.getElementById("fbclc_fName").value,
+    lastName: document.getElementById("fbclc_lName").value,
+    country: document.getElementById("fbclc_country").value,
+    privacy: document.getElementById("fbclc_dpcsId").value,
+    created: globalThis.__createdAccount
+  }));
+  await browser.close();
+
+  assert.equal(result.continueNavigation, true, JSON.stringify(result));
+  assert.deepEqual(values, {
+    email: "siddhants700@gmail.com",
+    emailConfirmation: "siddhants700@gmail.com",
+    firstName: "Siddhant",
+    lastName: "Singh",
+    country: "US",
+    privacy: "accepted",
+    created: 1
+  });
 });

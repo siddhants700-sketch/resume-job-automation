@@ -87,6 +87,7 @@ test("SuccessFactors adapter fills account fields, accepts privacy, and creates 
             <option value="">- Select -</option><option value="US">United States</option><option value="SG">Singapore</option>
           </select>
           <input id="fbclc_dpcsId" type="hidden" value="">
+          <a href="/career?company=colgate">Already have an account? Sign in</a>
           <a id="dataPrivacyId" role="button">I acknowledge that I have received, reviewed and understood this Career Site Privacy Policy.</a>
           <div id="privacy-dialog" role="dialog" style="display:none"><button id="privacy-accept">Accept</button></div>
           <button id="fbclc_createAccountButton">Create Account</button>
@@ -149,6 +150,125 @@ test("SuccessFactors adapter fills account fields, accepts privacy, and creates 
     privacy: "accepted",
     created: 1
   });
+});
+
+test("SuccessFactors adapter recovers when the portal account already exists", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({ contentType: "text/html", body: "<main></main>" });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&login_ns=register");
+  await page.setContent(`
+    <style>body, main, label, input, button, a { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Career Opportunities: Create an Account</h1>
+      <p role="alert">An account already exists for this email address. Please sign in.</p>
+      <label for="fbclc_userName">Email Address: *</label><input id="fbclc_userName" name="fbclc_userName" value="siddhants700@gmail.com">
+      <button id="sign-in" type="button">Please sign in</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__signInClicked = 0;
+    globalThis.__loginClicked = 0;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("sign-in").addEventListener("click", () => {
+      globalThis.__signInClicked += 1;
+      document.querySelector("main").innerHTML = `
+        <h1>Career Opportunities: Sign In</h1>
+        <label for="login-email">Email Address</label><input id="login-email">
+        <label for="login-password">Password</label><input id="login-password" type="password">
+        <button id="login-button" type="button">Sign In</button>`;
+      document.getElementById("login-button").addEventListener("click", () => {
+        globalThis.__loginClicked += 1;
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: { email: "siddhants700@gmail.com" },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+  const loginResult = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: { email: "siddhants700@gmail.com" },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+  const state = await page.evaluate(() => ({
+    signInClicked: globalThis.__signInClicked,
+    loginClicked: globalThis.__loginClicked,
+    email: document.getElementById("login-email").value,
+    password: document.getElementById("login-password").value
+  }));
+  await browser.close();
+
+  assert.equal(result.continueNavigation, true, JSON.stringify(result));
+  assert.equal(result.reason, "successfactors_existing_account");
+  assert.equal(loginResult.continueNavigation, true, JSON.stringify(loginResult));
+  assert.equal(loginResult.reason, "successfactors_login_submitted");
+  assert.deepEqual(state, {
+    signInClicked: 1,
+    loginClicked: 1,
+    email: "siddhants700@gmail.com",
+    password: "Cp!TemporaryPass4"
+  });
+});
+
+test("SuccessFactors adapter requests one-time sign-in when an existing password differs", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({
+      contentType: "text/html",
+      body: `
+        <style>body, main, label, input, button { display:block; width:500px; min-height:24px; }</style>
+        <main>
+          <h1>Career Opportunities: Sign In</h1>
+          <p role="alert">Invalid username or password. We could not sign you in.</p>
+          <label for="username">Email Address</label><input id="username">
+          <label for="password">Password</label><input id="password" type="password">
+          <button type="button">Sign In</button>
+        </main>`
+    });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&loginFlowRequired=true");
+  await page.evaluate(() => {
+    sessionStorage.setItem("careerpilot:successfactors:mode", "login");
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: { email: "siddhants700@gmail.com" },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+  await browser.close();
+
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(result.evidence?.reason, "existing_portal_password_not_accepted");
+  assert.match(result.message, /sign in once/i);
+});
+
+test("external portal adapter has a semantic planner for unknown pages", async () => {
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  assert.match(background, /function portalAgentSnapshot\(\)/);
+  assert.match(background, /id: "__portal_action__"/);
+  assert.match(background, /planPortalAction\("after_fill"\)/);
 });
 
 test("SuccessFactors application fills profile fields, uploads the generated resume, and clicks Apply", { skip: !chromium }, async () => {

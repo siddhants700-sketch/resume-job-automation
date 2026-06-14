@@ -126,6 +126,8 @@ function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant
   const choices = realOptions(options);
   const isChoice = question.type === "select" || question.type === "radio";
 
+  if (question.id === "__portal_action__" || /portal action planner/.test(label)) return "";
+
   if (isChoice) {
     const { positive, needsSponsor } = authoritativeAuth(applicant);
     if (/sponsor|sponsorship/.test(label)) return yesNo(options, needsSponsor) || matchOption(options, needsSponsor ? "yes" : "no");
@@ -187,7 +189,7 @@ async function aiAnswers(
       {
         role: "system",
         content:
-          "You fill job-application form fields for a candidate using ONLY the provided profile facts. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Use the summary and experience highlights for short professional free-text answers. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
+          "You fill job-application form fields for a candidate using ONLY the provided profile facts. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Use the summary and experience highlights for short professional free-text answers. Special case: if the question id is __portal_action__, choose the safest next browser action from the options based only on the provided page state; prefer pause_needs_review over risky final submission when the page state is unclear. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
       },
       {
         role: "user",

@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.5";
+const EXTENSION_VERSION = "0.5.6";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -760,6 +760,26 @@ async function runGenericPortalApply(job) {
     };
   }
 
+  function continuationResult(reason) {
+    const snapshot = portalAgentSnapshot();
+    return {
+      continueNavigation: true,
+      reason,
+      pageState: JSON.stringify({
+        url: snapshot.url,
+        title: snapshot.title,
+        heading: snapshot.heading,
+        controls: snapshot.controls,
+        fields: snapshot.fields.map((field) => ({
+          label: field.label,
+          type: field.type,
+          required: field.required,
+          filled: field.filled
+        }))
+      }).slice(0, 5000)
+    };
+  }
+
   function valueForInput(input, label) {
     const applicant = job.applicant || {};
     const resumeContact = job.resume?.contact || {};
@@ -826,7 +846,7 @@ async function runGenericPortalApply(job) {
     if (signIn) {
       signIn.click();
       await delay(1200);
-      return { continueNavigation: true, reason };
+      return continuationResult(reason);
     }
     if (successFactorsPortal) {
       const url = new URL(window.location.href);
@@ -834,7 +854,7 @@ async function runGenericPortalApply(job) {
       url.searchParams.set("loginFlowRequired", "true");
       window.location.href = url.toString();
       await delay(500);
-      return { continueNavigation: true, reason: `${reason}_login_url` };
+      return continuationResult(`${reason}_login_url`);
     }
     return {
       status: "needs_user_info",
@@ -875,9 +895,13 @@ async function runGenericPortalApply(job) {
       if (/email|username|password/.test(label)) setNativeValue(input, "");
     });
     Array.from(document.querySelectorAll("[role='alert'], .error, .field-error, .form-error, .validation-error"))
-      .filter(visible)
-      .forEach((element) => { element.hidden = true; });
-    return { continueNavigation: true, reason: "successfactors_alternate_account_ready" };
+      .filter((element) => /already (?:used|registered|associated|exists)|account.*exists/i.test(clean(element.innerText || element.textContent)))
+      .forEach((element) => {
+        element.hidden = true;
+        element.setAttribute("aria-hidden", "true");
+        element.style.display = "none";
+      });
+    return { alternateReady: true };
   }
 
   async function acceptSuccessFactorsPrivacy() {
@@ -1250,15 +1274,20 @@ async function runGenericPortalApply(job) {
       }
 
       const beforeFillPlan = await planPortalAction("before_fill");
+      let alternatePreparedThisPass = false;
       if (beforeFillPlan.action === "create_alternate_account") {
-        return switchToAlternatePortalAccount();
+        const alternate = await switchToAlternatePortalAccount();
+        if (!alternate?.alternateReady) return alternate;
+        alternatePreparedThisPass = true;
       }
-      if (beforeFillPlan.action === "sign_in_existing_account") {
+      if (beforeFillPlan.action === "sign_in_existing_account" && !alternatePreparedThisPass) {
         return switchToExistingPortalAccount("successfactors_existing_account");
       }
 
       const openedAccountCreation = await enterAccountCreationIfNeeded();
-      if (openedAccountCreation) return { continueNavigation: true, reason: "successfactors_create_account" };
+      if (openedAccountCreation && !isAccountCreationPage()) {
+        return continuationResult("successfactors_create_account");
+      }
 
       if (isSuccessFactorsApplicationPage()) {
         const expandAll = findControl(/^expand all sections$/i);
@@ -1286,7 +1315,30 @@ async function runGenericPortalApply(job) {
         if (createAccount) {
           sessionSet("careerpilot:successfactors:mode", isAlternateMode() ? "alternate_login" : "login");
           createAccount.click();
-          return { continueNavigation: true, reason: "successfactors_account_submitted" };
+          await delay(2500);
+          if (accountAlreadyExists()) {
+            return switchToExistingPortalAccount(isAlternateMode()
+              ? "successfactors_alias_account_exists"
+              : "successfactors_existing_account");
+          }
+          if (hasSecurityBlock()) {
+            return {
+              status: "needs_user_info",
+              message: "The employer created the portal account and sent a verification step to your email. Complete that verification in the opened tab, then rerun this job.",
+              evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension", reason: "portal_account_verification" }
+            };
+          }
+          if (hasValidationError()) {
+            const blockers = requiredBlockers();
+            return {
+              status: "needs_user_info",
+              message: blockers.length
+                ? `The employer account form still needs: ${blockers.join("; ")}.`
+                : "The employer rejected part of the account form. Review the highlighted field in the opened tab.",
+              evidence: { portal, reachedUrl: window.location.href, blockers, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", reason: "portal_account_validation" }
+            };
+          }
+          return continuationResult("successfactors_account_submitted");
         }
       }
 
@@ -1294,7 +1346,15 @@ async function runGenericPortalApply(job) {
         const signIn = findControl(/^sign in$/i);
         if (signIn) {
           signIn.click();
-          return { continueNavigation: true, reason: "successfactors_login_submitted" };
+          await delay(2500);
+          if (hasLoginFailure()) {
+            return {
+              status: "needs_user_info",
+              message: "The employer portal did not accept the saved account password. Use Forgot password on the opened page, then rerun this job.",
+              evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension", reason: "existing_portal_password_not_accepted" }
+            };
+          }
+          return continuationResult("successfactors_login_submitted");
         }
       }
 
@@ -1403,6 +1463,7 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
   }
   let lastExecutionError = null;
   let lastContinuation = null;
+  const continuationCounts = new Map();
   for (let navigationPass = 0; navigationPass < 14; navigationPass += 1) {
     const beforeUrl = targetTab.url || fallbackUrl || "";
     let shouldContinue = false;
@@ -1416,6 +1477,27 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
       if (execution?.result?.continueNavigation) {
         lastContinuation = execution.result;
         shouldContinue = true;
+        const continuationKey = `${execution.result.reason || "continue"}|${execution.result.pageState || "unknown"}`;
+        const continuationCount = (continuationCounts.get(continuationKey) || 0) + 1;
+        continuationCounts.set(continuationKey, continuationCount);
+        if (continuationCount >= 3) {
+          const action = execution.result.reason === "successfactors_account_submitted"
+            ? "account creation"
+            : execution.result.reason === "successfactors_login_submitted"
+              ? "sign-in"
+              : "the last action";
+          return {
+            status: "needs_user_info",
+            message: `The employer portal did not respond after CareerPilot attempted ${action}. Review the message shown in the opened tab.`,
+            evidence: {
+              portal: "external",
+              url: targetTab.url || fallbackUrl,
+              companion: "chrome_extension",
+              reason: "portal_action_not_acknowledged",
+              lastContinuation
+            }
+          };
+        }
       }
     } catch (error) {
       lastExecutionError = error;

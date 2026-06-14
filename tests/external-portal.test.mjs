@@ -283,20 +283,12 @@ test("SuccessFactors adapter retries registration with a user-owned portal alias
     portalCredentials: { password: "Cp!PrimaryPassword4" },
     unknownQuestionFallback: "*"
   }));
-  const second = await page.evaluate(() => globalThis.runGenericPortalApply({
-    title: "Expert, IT Audit Compliance",
-    company: "Colgate-Palmolive",
-    applicant: { email: "siddhants700@gmail.com" },
-    portalCredentials: { password: "Cp!PrimaryPassword4" },
-    unknownQuestionFallback: "*"
-  }));
   const created = await page.evaluate(() => globalThis.__createdAlias);
   await browser.close();
 
   assert.equal(first.continueNavigation, true, JSON.stringify(first));
-  assert.equal(first.reason, "successfactors_alternate_account_ready");
-  assert.equal(second.continueNavigation, true, JSON.stringify(second));
-  assert.equal(second.reason, "successfactors_account_submitted");
+  assert.equal(first.reason, "successfactors_account_submitted");
+  assert.ok(first.pageState, JSON.stringify(first));
   assert.deepEqual(created, {
     email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
     emailConfirmation: "siddhants700+careerpilot-colgate-123abc@gmail.com",

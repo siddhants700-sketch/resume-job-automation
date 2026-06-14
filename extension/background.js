@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.8";
+const EXTENSION_VERSION = "0.5.9";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -111,6 +111,21 @@ function externalPortalUrl(url) {
   } catch {
     return "";
   }
+}
+
+function isEphemeralSuccessFactorsUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    return /(^|\.)successfactors\.com$/.test(hostname) && parsed.searchParams.has("_s.crb");
+  } catch {
+    return false;
+  }
+}
+
+function reusableExternalPortalUrl(url) {
+  const target = externalPortalUrl(url);
+  return target && !isEphemeralSuccessFactorsUrl(target) ? target : "";
 }
 
 function waitForExternalApplicationTab(openerTabId, timeoutMs = 9000) {
@@ -481,7 +496,7 @@ function canonicalLinkedInJobUrl(url) {
 
 function jobDestinationMessage(job) {
   const isLinkedIn = Boolean(job.url && job.url.includes("linkedin.com/jobs/"));
-  const hasDirectPortal = isExternalApplyUrl(job.externalApplyUrl || "") && job.method !== "easy_apply";
+  const hasDirectPortal = Boolean(reusableExternalPortalUrl(job.externalApplyUrl || "")) && job.method !== "easy_apply";
   const where = hasDirectPortal || !isLinkedIn ? "the employer site" : "LinkedIn";
   return `Opening ${where} for ${job.title || "the selected job"}${job.company ? ` at ${job.company}` : ""}.`;
 }
@@ -725,8 +740,14 @@ async function runGenericPortalApply(job) {
     const country = clean(job.applicant?.country || job.location || "").toLowerCase();
     return [portal, ...stableParameters, country].filter(Boolean).join("|").slice(0, 240);
   };
-  const activePortalEmail = () => isAlternateMode() ? storedAlternateCredentials()?.email || job.applicant?.email || "" : job.applicant?.email || "";
-  const activePortalPassword = () => isAlternateMode() ? storedAlternateCredentials()?.password || generatedPassword : generatedPassword;
+  const shouldUseAlternateCredentials = () => isAlternateMode()
+    || (sessionGet("careerpilot:portal:saved-registration-retry") === "true" && isSuccessFactorsCreatePage());
+  const activePortalEmail = () => shouldUseAlternateCredentials()
+    ? storedAlternateCredentials()?.email || job.applicant?.email || ""
+    : job.applicant?.email || "";
+  const activePortalPassword = () => shouldUseAlternateCredentials()
+    ? storedAlternateCredentials()?.password || generatedPassword
+    : generatedPassword;
   const passwordNote = () => isAlternateMode()
     ? "Used the CareerPilot portal alias password emailed to you."
     : sharedPortalPassword
@@ -763,6 +784,17 @@ async function runGenericPortalApply(job) {
     return Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
       .filter(visible)
       .filter((control) => pattern.test(controlText(control)) && !control.disabled);
+  }
+
+  function activateControl(control) {
+    if (!control) return false;
+    const href = control instanceof HTMLAnchorElement ? control.href : "";
+    if (href && !/^javascript:/i.test(href)) {
+      window.location.assign(href);
+      return true;
+    }
+    control.click();
+    return true;
   }
 
   function fieldLabel(input) {
@@ -885,7 +917,7 @@ async function runGenericPortalApply(job) {
     const create = findControl(/^create (?:an? )?account$|register|sign up|new account/i);
     if (!create) return false;
     if (successFactorsPortal) sessionSet("careerpilot:successfactors:mode", "create");
-    create.click();
+    activateControl(create);
     await delay(1600);
     return true;
   }
@@ -899,7 +931,7 @@ async function runGenericPortalApply(job) {
     const signIn = findControls(/already have.*account|please sign in|sign in|log in|login|returning user/i)
       .find((control) => !/create|register|forgot|reset/i.test(controlText(control)));
     if (signIn) {
-      signIn.click();
+      activateControl(signIn);
       await delay(1200);
       return continuationResult(reason);
     }
@@ -952,11 +984,19 @@ async function runGenericPortalApply(job) {
     sessionSet("careerpilot:portal:can-create-scoped", response.canCreateScoped ? "true" : "false");
   }
 
+  function clearPortalCredentialFields() {
+    Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file'])")).forEach((input) => {
+      const label = fieldLabel(input);
+      if (/email|username|password/.test(label)) setNativeValue(input, "");
+    });
+  }
+
   async function openAlternateRegistration(reason) {
     sessionSet("careerpilot:successfactors:mode", "alternate_create");
+    if (isAccountCreationPage()) return continuationResult(reason);
     const create = findControl(/^create (?:an? )?account$|register|sign up|new account/i);
     if (create) {
-      create.click();
+      activateControl(create);
       await delay(1200);
       return continuationResult(reason);
     }
@@ -982,7 +1022,14 @@ async function runGenericPortalApply(job) {
     const response = await requestAlternatePortalAccount(true);
     if (!response?.available || response?.reused || !response?.credentials?.email || !response?.credentials?.password) return null;
     rememberAlternatePortalAccount(response);
+    clearPortalCredentialFields();
     return openAlternateRegistration("successfactors_regional_account_create");
+  }
+
+  async function retrySavedPortalAccountRegistration() {
+    if (!isAlternateMode() || sessionGet("careerpilot:portal:saved-registration-retry") === "true") return null;
+    sessionSet("careerpilot:portal:saved-registration-retry", "true");
+    return openAlternateRegistration("successfactors_saved_account_registration");
   }
 
   async function switchToAlternatePortalAccount() {
@@ -999,10 +1046,7 @@ async function runGenericPortalApply(job) {
         : "successfactors_saved_account");
     }
     sessionSet("careerpilot:successfactors:mode", "alternate_create");
-    Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file'])")).forEach((input) => {
-      const label = fieldLabel(input);
-      if (/email|username|password/.test(label)) setNativeValue(input, "");
-    });
+    clearPortalCredentialFields();
     Array.from(document.querySelectorAll("[role='alert'], .error, .field-error, .form-error, .validation-error"))
       .filter((element) => /already (?:used|registered|associated|exists)|account.*exists/i.test(clean(element.innerText || element.textContent)))
       .forEach((element) => {
@@ -1361,6 +1405,8 @@ async function runGenericPortalApply(job) {
         };
       }
       if (isSuccessFactorsSignInPage() && isLoginMode() && hasLoginFailure()) {
+        const savedRegistration = await retrySavedPortalAccountRegistration();
+        if (savedRegistration) return savedRegistration;
         const scopedAccount = isAlternateMode() ? await switchToScopedPortalAccount() : null;
         if (scopedAccount) return scopedAccount;
         return {
@@ -1425,9 +1471,13 @@ async function runGenericPortalApply(job) {
         const createAccount = findControl(/^create account$/i);
         if (createAccount) {
           sessionSet("careerpilot:successfactors:mode", isAlternateMode() ? "alternate_login" : "login");
-          createAccount.click();
+          activateControl(createAccount);
           await delay(2500);
           if (accountAlreadyExists()) {
+            if (isAlternateMode() && sessionGet("careerpilot:portal:saved-registration-retry") === "true") {
+              const scopedAccount = await switchToScopedPortalAccount();
+              if (scopedAccount) return scopedAccount;
+            }
             return switchToExistingPortalAccount(isAlternateMode()
               ? "successfactors_alias_account_exists"
               : "successfactors_existing_account");
@@ -1456,9 +1506,11 @@ async function runGenericPortalApply(job) {
       if (isSuccessFactorsSignInPage() && isLoginMode()) {
         const signIn = findControl(/^sign in$/i);
         if (signIn) {
-          signIn.click();
+          activateControl(signIn);
           await delay(2500);
           if (hasLoginFailure()) {
+            const savedRegistration = await retrySavedPortalAccountRegistration();
+            if (savedRegistration) return savedRegistration;
             const scopedAccount = isAlternateMode() ? await switchToScopedPortalAccount() : null;
             if (scopedAccount) return scopedAccount;
             return {
@@ -1686,7 +1738,7 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
 }
 
 async function applyJob(job) {
-  const directPortalUrl = externalPortalUrl(job.externalApplyUrl || "");
+  const directPortalUrl = reusableExternalPortalUrl(job.externalApplyUrl || "");
   job.url = canonicalLinkedInJobUrl(job.url);
 
   if (directPortalUrl && job.method !== "easy_apply") {

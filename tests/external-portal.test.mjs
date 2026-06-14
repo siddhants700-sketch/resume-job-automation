@@ -412,7 +412,7 @@ test("SuccessFactors adapter reuses a saved employer login before creating a reg
   });
 });
 
-test("SuccessFactors adapter creates one regional login only after the saved login is rejected", { skip: !chromium }, async () => {
+test("SuccessFactors adapter registers a prepared alias when its saved login was never created", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   await page.route("https://career4.successfactors.com/**", async (route) => {
@@ -507,12 +507,12 @@ test("SuccessFactors adapter creates one regional login only after the saved log
   await browser.close();
 
   assert.equal(first.reason, "successfactors_saved_account");
-  assert.equal(second.reason, "successfactors_regional_account_create");
+  assert.equal(second.reason, "successfactors_saved_account_registration");
   assert.equal(third.reason, "successfactors_account_submitted");
-  assert.deepEqual(state.requests.map((request) => request.forceScoped), [false, true]);
+  assert.deepEqual(state.requests.map((request) => request.forceScoped), [false]);
   assert.deepEqual(state.created, {
-    email: "siddhants700+careerpilot-colgate-sg456@gmail.com",
-    password: "Cp!SingaporePassword4"
+    email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
+    password: "Cp!SavedPassword4"
   });
 });
 
@@ -562,6 +562,23 @@ test("external portal adapter has a semantic planner for unknown pages", async (
   assert.match(background, /function portalAgentSnapshot\(\)/);
   assert.match(background, /id: "__portal_action__"/);
   assert.match(background, /planPortalAction\("after_fill"\)/);
+});
+
+test("extension does not reuse expired SuccessFactors session urls", async () => {
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("function isExternalApplyUrl(url)");
+  const end = background.indexOf("\nfunction waitForExternalApplicationTab", start);
+  assert.ok(start >= 0 && end > start);
+  const helpers = new Function(`${background.slice(start, end)}\nreturn { reusableExternalPortalUrl };`)();
+
+  assert.equal(
+    helpers.reusableExternalPortalUrl("https://career4.successfactors.com/career?_s.crb=expired-session"),
+    ""
+  );
+  assert.equal(
+    helpers.reusableExternalPortalUrl("https://jobs.colgate.com/job/Mumbai-Expert-IT-Audit-Compliance/173877-en_US/"),
+    "https://jobs.colgate.com/job/Mumbai-Expert-IT-Audit-Compliance/173877-en_US/"
+  );
 });
 
 test("SuccessFactors application fills profile fields, uploads the generated resume, and clicks Apply", { skip: !chromium }, async () => {

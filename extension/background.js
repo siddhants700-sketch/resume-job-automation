@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.6";
+const EXTENSION_VERSION = "0.5.7";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -431,7 +431,12 @@ async function resolvePortalAccount(payload = {}) {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ portal: payload.portal || "", company: payload.company || "" })
+      body: JSON.stringify({
+        portal: payload.portal || "",
+        company: payload.company || "",
+        scope: payload.scope || "",
+        forceScoped: payload.forceScoped === true
+      })
     });
     if (!response.ok) return { available: false, reason: "CareerPilot could not prepare an alternate portal login." };
     return response.json().catch(() => ({ available: false }));
@@ -670,6 +675,14 @@ async function runGenericPortalApply(job) {
   const successFactorsSessionMode = () => sessionGet("careerpilot:successfactors:mode");
   const isAlternateMode = () => /^alternate_/.test(successFactorsSessionMode());
   const isLoginMode = () => /(?:^|_)login$/.test(successFactorsSessionMode());
+  const portalAccountScope = () => {
+    const url = new URL(window.location.href);
+    const stableParameters = ["company", "companyId", "tenant", "site", "careerSite"]
+      .map((name) => `${name}=${clean(url.searchParams.get(name) || "")}`)
+      .filter((value) => !value.endsWith("="));
+    const country = clean(job.applicant?.country || job.location || "").toLowerCase();
+    return [portal, ...stableParameters, country].filter(Boolean).join("|").slice(0, 240);
+  };
   const activePortalEmail = () => isAlternateMode() ? storedAlternateCredentials()?.email || job.applicant?.email || "" : job.applicant?.email || "";
   const activePortalPassword = () => isAlternateMode() ? storedAlternateCredentials()?.password || generatedPassword : generatedPassword;
   const passwordNote = () => isAlternateMode()
@@ -827,7 +840,7 @@ async function runGenericPortalApply(job) {
     if (!hasVisiblePasswordInput() || !/sign in|log in|login|password/i.test(text)) return false;
     if (hasAccountCreationForm()) return false;
     if (isSuccessFactorsSignInPage() && isLoginMode()) return false;
-    const create = findControl(/^create an? account$|register|sign up|new account/i);
+    const create = findControl(/^create (?:an? )?account$|register|sign up|new account/i);
     if (!create) return false;
     if (successFactorsPortal) sessionSet("careerpilot:successfactors:mode", "create");
     create.click();
@@ -863,11 +876,19 @@ async function runGenericPortalApply(job) {
     };
   }
 
-  function requestAlternatePortalAccount() {
+  function requestAlternatePortalAccount(forceScoped = false) {
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(
-          { type: "RESOLVE_PORTAL_ACCOUNT", payload: { portal, company: job.company || "" } },
+          {
+            type: "RESOLVE_PORTAL_ACCOUNT",
+            payload: {
+              portal,
+              company: job.company || "",
+              scope: portalAccountScope(),
+              forceScoped
+            }
+          },
           (response) => {
             if (chrome.runtime.lastError || !response) {
               resolve({ available: false });
@@ -882,13 +903,59 @@ async function runGenericPortalApply(job) {
     });
   }
 
+  function rememberAlternatePortalAccount(response) {
+    sessionSet("careerpilot:portal:alternate", JSON.stringify(response.credentials));
+    sessionSet("careerpilot:portal:credential-reused", response.reused ? "true" : "false");
+    sessionSet("careerpilot:portal:scope-matched", response.scopeMatched ? "true" : "false");
+    sessionSet("careerpilot:portal:can-create-scoped", response.canCreateScoped ? "true" : "false");
+  }
+
+  async function openAlternateRegistration(reason) {
+    sessionSet("careerpilot:successfactors:mode", "alternate_create");
+    const create = findControl(/^create (?:an? )?account$|register|sign up|new account/i);
+    if (create) {
+      create.click();
+      await delay(1200);
+      return continuationResult(reason);
+    }
+    if (successFactorsPortal) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("loginFlowRequired");
+      url.searchParams.set("login_ns", "register");
+      window.location.href = url.toString();
+      await delay(500);
+      return continuationResult(`${reason}_registration_url`);
+    }
+    return {
+      status: "needs_user_info",
+      message: "The saved employer login was not accepted, and this portal did not expose a new-account form.",
+      evidence: { portal, reachedUrl: window.location.href, companion: "chrome_extension", reason: "regional_portal_registration_not_found" }
+    };
+  }
+
+  async function switchToScopedPortalAccount() {
+    if (sessionGet("careerpilot:portal:scoped-retry") === "true") return null;
+    if (sessionGet("careerpilot:portal:can-create-scoped") !== "true") return null;
+    sessionSet("careerpilot:portal:scoped-retry", "true");
+    const response = await requestAlternatePortalAccount(true);
+    if (!response?.available || response?.reused || !response?.credentials?.email || !response?.credentials?.password) return null;
+    rememberAlternatePortalAccount(response);
+    return openAlternateRegistration("successfactors_regional_account_create");
+  }
+
   async function switchToAlternatePortalAccount() {
     const response = await requestAlternatePortalAccount();
     const credentials = response?.credentials;
     if (!response?.available || !credentials?.email || !credentials?.password) {
       return switchToExistingPortalAccount("successfactors_existing_account");
     }
-    sessionSet("careerpilot:portal:alternate", JSON.stringify(credentials));
+    rememberAlternatePortalAccount(response);
+    if (response.reused) {
+      sessionSet("careerpilot:successfactors:mode", "alternate_login");
+      return switchToExistingPortalAccount(response.scopeMatched
+        ? "successfactors_saved_regional_account"
+        : "successfactors_saved_account");
+    }
     sessionSet("careerpilot:successfactors:mode", "alternate_create");
     Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file'])")).forEach((input) => {
       const label = fieldLabel(input);
@@ -1252,6 +1319,8 @@ async function runGenericPortalApply(job) {
         };
       }
       if (isSuccessFactorsSignInPage() && isLoginMode() && hasLoginFailure()) {
+        const scopedAccount = isAlternateMode() ? await switchToScopedPortalAccount() : null;
+        if (scopedAccount) return scopedAccount;
         return {
           status: "needs_user_info",
           message: "This employer account already exists, but its current password is different. Sign in once on the opened page, then rerun this job.",
@@ -1348,6 +1417,8 @@ async function runGenericPortalApply(job) {
           signIn.click();
           await delay(2500);
           if (hasLoginFailure()) {
+            const scopedAccount = isAlternateMode() ? await switchToScopedPortalAccount() : null;
+            if (scopedAccount) return scopedAccount;
             return {
               status: "needs_user_info",
               message: "The employer portal did not accept the saved account password. Use Forgot password on the opened page, then rerun this job.",

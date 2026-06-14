@@ -9,6 +9,8 @@ export const runtime = "nodejs";
 type PortalAccountRequest = {
   portal?: unknown;
   company?: unknown;
+  scope?: unknown;
+  forceScoped?: unknown;
 };
 
 function asString(value: unknown, max = 200) {
@@ -29,9 +31,11 @@ export async function POST(request: NextRequest) {
   const body = await parseJson<PortalAccountRequest>(request);
   const portal = asString(body.portal);
   const company = asString(body.company);
+  const scope = asString(body.scope, 240);
+  const forceScoped = body.forceScoped === true;
   if (!portal) return apiError("Employer portal is required.", 400);
 
-  const credentials = await getOrCreatePortalAliasCredentials(user, { portal, company });
+  const credentials = await getOrCreatePortalAliasCredentials(user, { portal, company, scope, forceScoped });
   if (!credentials) {
     return ok({
       available: false,
@@ -42,6 +46,9 @@ export async function POST(request: NextRequest) {
   return ok({
     available: true,
     credentials: { email: credentials.email, password: credentials.password },
-    emailed: Boolean(credentials.emailedAt)
+    emailed: Boolean(credentials.emailedAt),
+    reused: Boolean(credentials.reused),
+    scopeMatched: Boolean(credentials.scopeMatched),
+    canCreateScoped: Boolean(credentials.canCreateScoped)
   });
 }

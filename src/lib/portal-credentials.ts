@@ -8,6 +8,9 @@ export type PortalCredentials = {
   password: string;
   createdAt: string;
   emailedAt: string | null;
+  reused?: boolean;
+  scopeMatched?: boolean;
+  canCreateScoped?: boolean;
 };
 
 type StoredPortalCredentials = {
@@ -20,6 +23,7 @@ type StoredPortalAliasCredentials = StoredPortalCredentials & {
   email?: unknown;
   portal?: unknown;
   company?: unknown;
+  scope?: unknown;
 };
 
 export function generatePortalPassword() {
@@ -59,17 +63,20 @@ function portalAliases(reusable: Record<string, unknown>): Record<string, Stored
     : {};
 }
 
-function portalAccountKey(portal: string, company: string) {
-  return createHash("sha256").update(`${portal.trim().toLowerCase()}|${company.trim().toLowerCase()}`).digest("hex").slice(0, 20);
+function portalAccountKey(portal: string, company: string, scope = "") {
+  return createHash("sha256")
+    .update(`${portal.trim().toLowerCase()}|${company.trim().toLowerCase()}|${scope.trim().toLowerCase()}`)
+    .digest("hex")
+    .slice(0, 20);
 }
 
-export function userOwnedPortalAlias(email: string, company: string, portal: string) {
+export function userOwnedPortalAlias(email: string, company: string, portal: string, scope = "") {
   const [local, rawDomain] = email.trim().toLowerCase().split("@");
   const domain = rawDomain === "googlemail.com" ? "gmail.com" : rawDomain;
   if (!local || domain !== "gmail.com") return "";
   const baseLocal = local.split("+")[0];
   const companySlug = company.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 18);
-  const suffix = createHash("sha256").update(`${portal}|${company}`).digest("hex").slice(0, 6);
+  const suffix = createHash("sha256").update(`${portal}|${company}|${scope}`).digest("hex").slice(0, 6);
   return `${baseLocal}+careerpilot-${companySlug || "portal"}-${suffix}@gmail.com`;
 }
 
@@ -178,16 +185,32 @@ export async function getOrCreatePortalCredentials(user: { id: string; email: st
 
 export async function getOrCreatePortalAliasCredentials(
   user: { id: string; email: string; full_name: string },
-  input: { portal: string; company: string }
+  input: { portal: string; company: string; scope?: string; forceScoped?: boolean }
 ): Promise<PortalCredentials | null> {
-  const loginEmail = userOwnedPortalAlias(user.email, input.company, input.portal);
-  if (!loginEmail) return null;
-
   const profile = await prisma.userProfile.findUnique({ where: { user_id: user.id }, select: { reusable_answers: true } });
   const reusable = reusableAnswersRecord(profile?.reusable_answers);
   const aliases = portalAliases(reusable);
-  const key = portalAccountKey(input.portal, input.company);
-  const stored = aliases[key] ?? {};
+  const scope = input.scope?.trim().slice(0, 240) || "";
+  const baseKey = portalAccountKey(input.portal, input.company);
+  const scopedKey = scope ? portalAccountKey(input.portal, input.company, scope) : baseKey;
+  const matchingEntry = Object.entries(aliases).find(([, value]) =>
+    value.portal === input.portal && value.company === input.company
+  );
+  const selectedEntry = input.forceScoped
+    ? aliases[scopedKey] ? [scopedKey, aliases[scopedKey]] as const : null
+    : aliases[scopedKey]
+      ? [scopedKey, aliases[scopedKey]] as const
+      : aliases[baseKey]
+        ? [baseKey, aliases[baseKey]] as const
+        : matchingEntry;
+  const key = input.forceScoped ? scopedKey : selectedEntry?.[0] || baseKey;
+  const stored = selectedEntry?.[1] ?? {};
+  const storedEmail = typeof stored.email === "string" ? stored.email : "";
+  const loginEmail = storedEmail || userOwnedPortalAlias(user.email, input.company, input.portal, key === scopedKey && key !== baseKey ? scope : "");
+  if (!loginEmail) return null;
+  const reused = Boolean(storedEmail && typeof stored.password === "string" && stored.password.length >= 8);
+  const scopeMatched = Boolean(selectedEntry && selectedEntry[0] === scopedKey);
+  const canCreateScoped = Boolean(scope && scopedKey !== baseKey && !aliases[scopedKey]);
 
   let password = typeof stored.password === "string" && stored.password.length >= 8 ? stored.password : "";
   let createdAt = typeof stored.createdAt === "string" ? stored.createdAt : "";
@@ -221,7 +244,15 @@ export async function getOrCreatePortalAliasCredentials(
   }
 
   if (changed || stored.email !== loginEmail) {
-    aliases[key] = { email: loginEmail, password, createdAt, emailedAt, portal: input.portal, company: input.company };
+    aliases[key] = {
+      email: loginEmail,
+      password,
+      createdAt,
+      emailedAt,
+      portal: input.portal,
+      company: input.company,
+      scope: key === scopedKey && key !== baseKey ? scope : ""
+    };
     const nextReusable = prismaJson({ ...reusable, portalAliasCredentials: aliases });
     await prisma.userProfile.upsert({
       where: { user_id: user.id },
@@ -230,5 +261,5 @@ export async function getOrCreatePortalAliasCredentials(
     });
   }
 
-  return { email: loginEmail, password, createdAt, emailedAt };
+  return { email: loginEmail, password, createdAt, emailedAt, reused, scopeMatched, canCreateScoped };
 }

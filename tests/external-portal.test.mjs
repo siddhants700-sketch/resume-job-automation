@@ -297,6 +297,191 @@ test("SuccessFactors adapter retries registration with a user-owned portal alias
   });
 });
 
+test("SuccessFactors adapter reuses a saved employer login before creating a regional account", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({ contentType: "text/html", body: "<main></main>" });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&login_ns=register");
+  await page.setContent(`
+    <style>body, main, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Career Opportunities: Create an Account</h1>
+      <p role="alert">An account already exists for this email address.</p>
+      <button id="sign-in" type="button">Sign In</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__portalRequests = [];
+    globalThis.__loginValues = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          if (message.type === "RESOLVE_PORTAL_ACCOUNT") {
+            globalThis.__portalRequests.push(message.payload);
+            callback({
+              available: true,
+              reused: true,
+              scopeMatched: false,
+              canCreateScoped: true,
+              credentials: { email: "siddhants700+careerpilot-colgate-123abc@gmail.com", password: "Cp!SavedPassword4" }
+            });
+            return;
+          }
+          callback({ answers: {} });
+        }
+      }
+    };
+    document.getElementById("sign-in").addEventListener("click", () => {
+      document.querySelector("main").innerHTML = `
+        <h1>Career Opportunities: Sign In</h1>
+        <label for="login-email">Email Address</label><input id="login-email">
+        <label for="login-password">Password</label><input id="login-password" type="password">
+        <button id="login-button" type="button">Sign In</button>`;
+      document.getElementById("login-button").addEventListener("click", () => {
+        globalThis.__loginValues = {
+          email: document.getElementById("login-email").value,
+          password: document.getElementById("login-password").value
+        };
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const job = {
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    location: "Singapore",
+    applicant: { email: "siddhants700@gmail.com", country: "Singapore" },
+    portalCredentials: { password: "Cp!PrimaryPassword4" },
+    unknownQuestionFallback: "*"
+  };
+  const first = await page.evaluate((input) => globalThis.runGenericPortalApply(input), job);
+  const second = await page.evaluate((input) => globalThis.runGenericPortalApply(input), job);
+  const state = await page.evaluate(() => ({ requests: globalThis.__portalRequests, login: globalThis.__loginValues }));
+  await browser.close();
+
+  assert.equal(first.continueNavigation, true, JSON.stringify(first));
+  assert.equal(first.reason, "successfactors_saved_account");
+  assert.equal(second.continueNavigation, true, JSON.stringify(second));
+  assert.equal(second.reason, "successfactors_login_submitted");
+  assert.equal(state.requests.length, 1);
+  assert.equal(state.requests[0].forceScoped, false);
+  assert.deepEqual(state.login, {
+    email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
+    password: "Cp!SavedPassword4"
+  });
+});
+
+test("SuccessFactors adapter creates one regional login only after the saved login is rejected", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({ contentType: "text/html", body: "<main></main>" });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&login_ns=register");
+  await page.setContent(`
+    <style>body, main, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Career Opportunities: Create an Account</h1>
+      <p role="alert">An account already exists for this email address.</p>
+      <button id="sign-in" type="button">Sign In</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__portalRequests = [];
+    globalThis.__regionalCreated = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          if (message.type === "RESOLVE_PORTAL_ACCOUNT") {
+            globalThis.__portalRequests.push(message.payload);
+            callback(message.payload.forceScoped ? {
+              available: true,
+              reused: false,
+              scopeMatched: false,
+              canCreateScoped: true,
+              credentials: { email: "siddhants700+careerpilot-colgate-sg456@gmail.com", password: "Cp!SingaporePassword4" }
+            } : {
+              available: true,
+              reused: true,
+              scopeMatched: false,
+              canCreateScoped: true,
+              credentials: { email: "siddhants700+careerpilot-colgate-123abc@gmail.com", password: "Cp!SavedPassword4" }
+            });
+            return;
+          }
+          callback({ answers: {} });
+        }
+      }
+    };
+    const showLogin = () => {
+      document.querySelector("main").innerHTML = `
+        <h1>Career Opportunities: Sign In</h1>
+        <label for="login-email">Email Address</label><input id="login-email">
+        <label for="login-password">Password</label><input id="login-password" type="password">
+        <button id="login-button" type="button">Sign In</button>
+        <button id="create-button" type="button">Create Account</button>`;
+      document.getElementById("login-button").addEventListener("click", () => {
+        const alert = document.createElement("p");
+        alert.setAttribute("role", "alert");
+        alert.textContent = "Invalid username or password. We could not sign you in.";
+        document.querySelector("main").appendChild(alert);
+      });
+      document.getElementById("create-button").addEventListener("click", () => {
+        document.querySelector("main").innerHTML = `
+          <h1>Career Opportunities: Create an Account</h1>
+          <label for="email">Email Address*</label><input id="email">
+          <label for="confirm-email">Retype Email Address*</label><input id="confirm-email">
+          <label for="password">Password*</label><input id="password" type="password">
+          <label for="confirm-password">Retype Password*</label><input id="confirm-password" type="password">
+          <input id="fbclc_dpcsId" type="hidden" value="accepted">
+          <button id="finish-create" type="button">Create Account</button>`;
+        document.getElementById("finish-create").addEventListener("click", () => {
+          globalThis.__regionalCreated = {
+            email: document.getElementById("email").value,
+            password: document.getElementById("password").value
+          };
+        });
+      });
+    };
+    document.getElementById("sign-in").addEventListener("click", showLogin);
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const job = {
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    location: "Singapore",
+    applicant: { email: "siddhants700@gmail.com", country: "Singapore" },
+    portalCredentials: { password: "Cp!PrimaryPassword4" },
+    unknownQuestionFallback: "*"
+  };
+  const first = await page.evaluate((input) => globalThis.runGenericPortalApply(input), job);
+  const second = await page.evaluate((input) => globalThis.runGenericPortalApply(input), job);
+  const third = await page.evaluate((input) => globalThis.runGenericPortalApply(input), job);
+  const state = await page.evaluate(() => ({ requests: globalThis.__portalRequests, created: globalThis.__regionalCreated }));
+  await browser.close();
+
+  assert.equal(first.reason, "successfactors_saved_account");
+  assert.equal(second.reason, "successfactors_regional_account_create");
+  assert.equal(third.reason, "successfactors_account_submitted");
+  assert.deepEqual(state.requests.map((request) => request.forceScoped), [false, true]);
+  assert.deepEqual(state.created, {
+    email: "siddhants700+careerpilot-colgate-sg456@gmail.com",
+    password: "Cp!SingaporePassword4"
+  });
+});
+
 test("SuccessFactors adapter requests one-time sign-in when an existing password differs", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();

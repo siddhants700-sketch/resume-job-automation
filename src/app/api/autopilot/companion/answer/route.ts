@@ -22,14 +22,15 @@ function sanitizeQuestions(value: unknown): ApplicationQuestion[] {
     .map((item, index): ApplicationQuestion | null => {
       if (!item || typeof item !== "object") return null;
       const record = item as Record<string, unknown>;
-      const label = asString(record.label, 400);
+      const id = asString(record.id, 60) || `q${index}`;
+      const label = asString(record.label, id === "__portal_action__" ? 4000 : 400);
       if (!label) return null;
       const type = typeof record.type === "string" && types.has(record.type) ? (record.type as ApplicationQuestion["type"]) : "text";
       const options = Array.isArray(record.options)
         ? record.options.map((option) => asString(option, 200)).filter(Boolean).slice(0, 40)
         : undefined;
       return {
-        id: asString(record.id, 60) || `q${index}`,
+        id,
         label,
         type,
         options

@@ -63,7 +63,8 @@ test("employer portal adapter reinjects after multi-page navigation", async () =
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /for \(let navigationPass = 0; navigationPass < 14; navigationPass \+= 1\)/);
   assert.match(background, /await waitForTab\(targetTab\.id\)/);
-  assert.match(background, /if \(afterUrl !== beforeUrl \|\| navigationPass < 2\) continue/);
+  assert.match(background, /execution\?\.result\?\.continueNavigation/);
+  assert.match(background, /if \(shouldContinue \|\| afterUrl !== beforeUrl \|\| navigationPass < 3\) continue/);
 });
 
 test("SuccessFactors adapter fills account fields, accepts privacy, and creates the account", { skip: !chromium }, async () => {
@@ -220,6 +221,87 @@ test("SuccessFactors adapter recovers when the portal account already exists", {
     loginClicked: 1,
     email: "siddhants700@gmail.com",
     password: "Cp!TemporaryPass4"
+  });
+});
+
+test("SuccessFactors adapter retries registration with a user-owned portal alias", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("https://career4.successfactors.com/**", async (route) => {
+    await route.fulfill({ contentType: "text/html", body: "<main></main>" });
+  });
+  await page.goto("https://career4.successfactors.com/career?company=colgate&login_ns=register");
+  await page.setContent(`
+    <style>body, main, label, input, button, a, [role=dialog] { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Career Opportunities: Create an Account</h1>
+      <p id="account-error" role="alert">An account already exists for this email address.</p>
+      <label for="email">Email Address*</label><input id="email">
+      <label for="confirm-email">Retype Email Address*</label><input id="confirm-email">
+      <label for="password">Password*</label><input id="password" type="password">
+      <label for="confirm-password">Retype Password*</label><input id="confirm-password" type="password">
+      <input id="fbclc_dpcsId" type="hidden" value="accepted">
+      <button id="create-account" type="button">Create Account</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__createdAlias = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          if (message.type === "RESOLVE_PORTAL_ACCOUNT") {
+            callback({
+              available: true,
+              credentials: { email: "siddhants700+careerpilot-colgate-123abc@gmail.com", password: "Cp!AliasPassword4" },
+              emailed: true
+            });
+            return;
+          }
+          callback({ answers: {} });
+        }
+      }
+    };
+    document.getElementById("create-account").addEventListener("click", () => {
+      globalThis.__createdAlias = {
+        email: document.getElementById("email").value,
+        emailConfirmation: document.getElementById("confirm-email").value,
+        password: document.getElementById("password").value,
+        passwordConfirmation: document.getElementById("confirm-password").value
+      };
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const first = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: { email: "siddhants700@gmail.com" },
+    portalCredentials: { password: "Cp!PrimaryPassword4" },
+    unknownQuestionFallback: "*"
+  }));
+  const second = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Expert, IT Audit Compliance",
+    company: "Colgate-Palmolive",
+    applicant: { email: "siddhants700@gmail.com" },
+    portalCredentials: { password: "Cp!PrimaryPassword4" },
+    unknownQuestionFallback: "*"
+  }));
+  const created = await page.evaluate(() => globalThis.__createdAlias);
+  await browser.close();
+
+  assert.equal(first.continueNavigation, true, JSON.stringify(first));
+  assert.equal(first.reason, "successfactors_alternate_account_ready");
+  assert.equal(second.continueNavigation, true, JSON.stringify(second));
+  assert.equal(second.reason, "successfactors_account_submitted");
+  assert.deepEqual(created, {
+    email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
+    emailConfirmation: "siddhants700+careerpilot-colgate-123abc@gmail.com",
+    password: "Cp!AliasPassword4",
+    passwordConfirmation: "Cp!AliasPassword4"
   });
 });
 

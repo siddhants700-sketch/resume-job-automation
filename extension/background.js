@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.7";
+const EXTENSION_VERSION = "0.5.8";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -607,6 +607,48 @@ function batchMessageForResult(result, completed, total) {
   if (result?.status === "needs_user_info") return result.message || "Chrome companion needs user input for this job.";
   if (result?.status === "failed") return result.message || "Chrome companion could not complete this job.";
   return "Chrome companion finished this approved queue.";
+}
+
+function inspectPortalFrame() {
+  const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const visible = (element) => {
+    if (!element) return false;
+    const rect = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const fields = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
+    .filter(visible);
+  const controls = Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
+    .filter(visible)
+    .map((element) => clean(element.innerText || element.value || element.getAttribute("aria-label") || element.getAttribute("title")))
+    .filter(Boolean)
+    .slice(0, 24);
+  const text = clean(document.body?.innerText || "");
+  const actionControls = controls.filter((label) => /apply|submit|next|continue|review|create account|register|sign in|log in|upload/i.test(label));
+  const applicationText = /apply|application|candidate|resume|curriculum vitae|career opportunities|sign in|create account/i.test(text);
+  const score = fields.length * 4 + actionControls.length * 6 + (applicationText ? 8 : 0);
+  return {
+    url: window.location.href.slice(0, 500),
+    title: document.title.slice(0, 160),
+    heading: clean(document.querySelector("h1, h2")?.innerText || "").slice(0, 200),
+    text: text.slice(0, 1000),
+    fieldCount: fields.length,
+    controls,
+    score
+  };
+}
+
+async function inspectPortalFrames(tabId) {
+  const probes = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: inspectPortalFrame
+  }).catch(() => []);
+  return probes
+    .map((item) => ({ frameId: item.frameId, ...(item.result || {}) }))
+    .filter((item) => item.url || item.title || item.fieldCount)
+    .sort((left, right) => (right.score || 0) - (left.score || 0))
+    .slice(0, 8);
 }
 
 async function runGenericPortalApply(job) {
@@ -1534,17 +1576,34 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
   }
   let lastExecutionError = null;
   let lastContinuation = null;
+  let activeFrameId = 0;
+  let lastFrameDiagnostics = [];
   const continuationCounts = new Map();
   for (let navigationPass = 0; navigationPass < 14; navigationPass += 1) {
     const beforeUrl = targetTab.url || fallbackUrl || "";
     let shouldContinue = false;
     try {
-      const [execution] = await chrome.scripting.executeScript({
-        target: { tabId: targetTab.id },
+      const executions = await chrome.scripting.executeScript({
+        target: { tabId: targetTab.id, frameIds: [activeFrameId] },
         func: runGenericPortalApply,
         args: [job]
       });
-      if (execution?.result?.status) return execution.result;
+      lastExecutionError = null;
+      const execution = executions.find((item) => item.frameId === activeFrameId) || executions[0];
+      if (execution?.result?.status) {
+        if (execution.result.status === "failed" && execution.result.evidence?.reason === "submit_step_not_found") {
+          lastFrameDiagnostics = await inspectPortalFrames(targetTab.id);
+          const betterFrame = lastFrameDiagnostics.find((item) => item.frameId !== activeFrameId && (item.score || 0) > 8);
+          if (betterFrame) {
+            activeFrameId = betterFrame.frameId;
+            shouldContinue = true;
+          } else {
+            return execution.result;
+          }
+        } else {
+          return execution.result;
+        }
+      }
       if (execution?.result?.continueNavigation) {
         lastContinuation = execution.result;
         shouldContinue = true;
@@ -1570,8 +1629,20 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
           };
         }
       }
+      if (!execution?.result?.status && !execution?.result?.continueNavigation) {
+        lastFrameDiagnostics = await inspectPortalFrames(targetTab.id);
+        const bestFrame = lastFrameDiagnostics.find((item) => (item.score || 0) > 8);
+        if (bestFrame && bestFrame.frameId !== activeFrameId) {
+          activeFrameId = bestFrame.frameId;
+          shouldContinue = true;
+        }
+      }
     } catch (error) {
       lastExecutionError = error;
+      if (activeFrameId !== 0) {
+        activeFrameId = 0;
+        shouldContinue = true;
+      }
     }
 
     await waitForTab(targetTab.id);
@@ -1608,7 +1679,8 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
       url: targetTab.url || fallbackUrl,
       companion: "chrome_extension",
       reason: lastContinuation ? "portal_continuation_stalled" : "portal_result_missing",
-      lastContinuation
+      lastContinuation,
+      frameDiagnostics: lastFrameDiagnostics
     }
   };
 }

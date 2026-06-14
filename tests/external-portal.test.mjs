@@ -65,6 +65,40 @@ test("employer portal adapter reinjects after multi-page navigation", async () =
   assert.match(background, /await waitForTab\(targetTab\.id\)/);
   assert.match(background, /execution\?\.result\?\.continueNavigation/);
   assert.match(background, /if \(shouldContinue \|\| afterUrl !== beforeUrl \|\| navigationPass < 3\) continue/);
+  assert.match(background, /target: \{ tabId, allFrames: true \}/);
+  assert.match(background, /evidence\?\.reason === "submit_step_not_found"/);
+});
+
+test("employer portal frame discovery prefers the embedded application form", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <main><h1>Company careers</h1><p>Welcome to our opportunities page.</p></main>
+    <iframe srcdoc="
+      <style>body, label, input, button { display:block; width:400px; min-height:24px; }</style>
+      <h1>Apply for IT Auditor</h1>
+      <label for='name'>Full Name</label><input id='name'>
+      <label for='email'>Email</label><input id='email'>
+      <label for='resume'>Resume</label><input id='resume' type='file'>
+      <button>Next</button>
+    "></iframe>
+  `);
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("function inspectPortalFrame()");
+  const end = background.indexOf("\nasync function inspectPortalFrames", start);
+  assert.ok(start >= 0 && end > start);
+  const frames = page.frames();
+  const diagnostics = [];
+  for (const frame of frames) {
+    await frame.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.inspectPortalFrame = inspectPortalFrame;` });
+    diagnostics.push(await frame.evaluate(() => globalThis.inspectPortalFrame()));
+  }
+  await browser.close();
+
+  assert.equal(diagnostics.length, 2);
+  assert.ok(diagnostics[1].score > diagnostics[0].score, JSON.stringify(diagnostics));
+  assert.equal(diagnostics[1].fieldCount, 3);
+  assert.ok(diagnostics[1].controls.includes("Next"));
 });
 
 test("SuccessFactors adapter fills account fields, accepts privacy, and creates the account", { skip: !chromium }, async () => {

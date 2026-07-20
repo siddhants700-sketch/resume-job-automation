@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.12";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.13";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;

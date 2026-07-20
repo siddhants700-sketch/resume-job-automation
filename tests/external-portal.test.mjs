@@ -561,7 +561,160 @@ test("external portal adapter has a semantic planner for unknown pages", async (
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /function portalAgentSnapshot\(\)/);
   assert.match(background, /id: "__portal_action__"/);
+  assert.match(background, /id: "__portal_plan__"/);
+  assert.match(background, /applyPortalPlan\("after_fill"\)/);
   assert.match(background, /planPortalAction\("after_fill"\)/);
+});
+
+test("Aplitrak-style portal fills contact fields, uploads resume, accepts terms, and clicks Apply Now", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, input, textarea { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Technology Risk & Governance Manager (Bank|Up to $12k)</h1>
+      <form>
+        <label>Name:</label><input id="applicant_name" name="applicant_name">
+        <label>Email:</label><input id="from_email" name="from_email">
+        <label for="phone">Phone:</label><input id="phone" name="phone">
+        <label>CV / Resume:</label><input id="file" name="thefilename" type="file">
+        <label>Cover Letter (optional):</label><textarea name="cover_letter"></textarea>
+        <label><input id="terms" name="apply_conditions" type="checkbox">I have read and understand the collection, use and disclosure practices and accept the terms and conditions as stated therein.</label>
+        <input id="submit_btn" type="submit" value="Apply Now">
+      </form>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__applicationValues = null;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const values = {
+        name: document.getElementById("applicant_name").value,
+        email: document.getElementById("from_email").value,
+        phone: document.getElementById("phone").value,
+        resumeCount: document.getElementById("file").files.length,
+        terms: document.getElementById("terms").checked
+      };
+      globalThis.__applicationValues = values;
+      if (Object.values(values).every(Boolean)) {
+        document.querySelector("main").innerHTML = "<h1>Thank you</h1><p>Your application has been sent.</p>";
+      }
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk & Governance Manager",
+    company: "Adecco",
+    applicant: {
+      fullName: "Siddhant Singh",
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhants700@gmail.com",
+      phone: "+1 3129346310"
+    },
+    resume: {
+      fileName: "siddhant-singh-adecco.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__applicationValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(values, {
+    name: "Siddhant Singh",
+    email: "siddhants700@gmail.com",
+    phone: "+1 3129346310",
+    resumeCount: 1,
+    terms: true
+  });
+});
+
+test("AI portal plan can execute field, upload, checkbox, and final control actions on unfamiliar forms", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Candidate packet</h1>
+      <label>Candidate</label><input id="odd-name">
+      <label>Reach me</label><input id="odd-email">
+      <label>Attachment</label><input id="odd-file" type="file">
+      <label><input id="odd-consent" type="checkbox">I consent to the privacy policy for this application.</label>
+      <button id="finish" type="button">Finish</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__finished = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          const questions = message.payload?.questions || [];
+          if (questions.some((question) => question.id === "__portal_plan__")) {
+            callback({
+              answers: {
+                __portal_plan__: JSON.stringify({
+                  actions: [
+                    { kind: "fill", target: "f0", value: "Siddhant Singh" },
+                    { kind: "fill", target: "f1", value: "siddhants700@gmail.com" },
+                    { kind: "upload_resume", target: "f2" },
+                    { kind: "check", target: "f3", value: true }
+                  ],
+                  nextAction: "submit_application",
+                  control: "c0"
+                })
+              }
+            });
+            return;
+          }
+          callback({ answers: {} });
+        }
+      }
+    };
+    document.getElementById("finish").addEventListener("click", () => {
+      globalThis.__finished = {
+        name: document.getElementById("odd-name").value,
+        email: document.getElementById("odd-email").value,
+        resumeCount: document.getElementById("odd-file").files.length,
+        consent: document.getElementById("odd-consent").checked
+      };
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Successfully submitted.</p>";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Unfamiliar Portal Role",
+    company: "Example",
+    applicant: {},
+    resume: {
+      fileName: "siddhant-singh-example.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const finished = await page.evaluate(() => globalThis.__finished);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(finished, {
+    name: "Siddhant Singh",
+    email: "siddhants700@gmail.com",
+    resumeCount: 1,
+    consent: true
+  });
 });
 
 test("extension does not reuse expired SuccessFactors session urls", async () => {

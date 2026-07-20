@@ -23,7 +23,7 @@ function sanitizeQuestions(value: unknown): ApplicationQuestion[] {
       if (!item || typeof item !== "object") return null;
       const record = item as Record<string, unknown>;
       const id = asString(record.id, 60) || `q${index}`;
-      const label = asString(record.label, id === "__portal_action__" ? 4000 : 400);
+      const label = asString(record.label, id === "__portal_action__" || id === "__portal_plan__" ? 8000 : 400);
       if (!label) return null;
       const type = typeof record.type === "string" && types.has(record.type) ? (record.type as ApplicationQuestion["type"]) : "text";
       const options = Array.isArray(record.options)

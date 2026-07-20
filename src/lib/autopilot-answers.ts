@@ -126,7 +126,7 @@ function deterministicAnswer(question: ApplicationQuestion, applicant: Applicant
   const choices = realOptions(options);
   const isChoice = question.type === "select" || question.type === "radio";
 
-  if (question.id === "__portal_action__" || /portal action planner/.test(label)) return "";
+  if (question.id === "__portal_action__" || question.id === "__portal_plan__" || /portal action planner|portal form planner/.test(label)) return "";
 
   if (isChoice) {
     const { positive, needsSponsor } = authoritativeAuth(applicant);
@@ -189,7 +189,7 @@ async function aiAnswers(
       {
         role: "system",
         content:
-          "You fill job-application form fields for a candidate using ONLY the provided profile facts. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status. For 'years of experience' questions use the candidate's total years and skills. Use the summary and experience highlights for short professional free-text answers. Special case: if the question id is __portal_action__, choose the safest next browser action from the options based only on the provided page state; prefer pause_needs_review over risky final submission when the page state is unclear. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
+          "You fill job-application form fields for a candidate using ONLY the provided profile facts. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Infer yes/no work-authorization answers from work_authorization and visa_status only when the profile is explicit. For 'years of experience' questions use the candidate's total years and skills. Use the summary and experience highlights for short professional free-text answers. Special case: if the question id is __portal_action__, choose the safest next browser action from the options based only on the provided page state; prefer pause_needs_review over risky final submission when the page state is unclear. Special case: if the question id is __portal_plan__, return the answer as a compact JSON string with schema {\"actions\":[{\"kind\":\"fill|select|check|upload_resume\",\"target\":\"field id from pageState\",\"value\":\"string or boolean\",\"reason\":\"short\"}],\"nextAction\":\"submit_application|continue_application|pause_needs_review|none\",\"control\":\"optional control id from pageState\",\"reason\":\"short\"}. Use only field/control ids that exist in pageState. Do not include actions for CAPTCHA, OTP, SSO, legal attestations, work authorization, sponsorship, veteran/disability/race/gender/demographic questions, or any fact missing from the profile; choose pause_needs_review instead. Use upload_resume when the page has a resume/CV file input and the candidate has a generated resume. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
       },
       {
         role: "user",
@@ -225,6 +225,7 @@ async function aiAnswers(
     for (const [id, value] of Object.entries(raw)) {
       if (typeof value === "string" && value.trim()) result[id] = value.trim();
       else if (typeof value === "number") result[id] = String(value);
+      else if (value && typeof value === "object") result[id] = JSON.stringify(value);
     }
     return result;
   } catch {

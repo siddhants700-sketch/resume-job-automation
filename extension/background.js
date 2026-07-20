@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.12";
+const EXTENSION_VERSION = "0.5.13";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -758,6 +758,8 @@ async function runGenericPortalApply(job) {
     return /please correct (?:the )?(?:following )?errors|there (?:is|are) .*error|this field is required|missing required/i.test(pageText());
   };
   const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
+  const guardedDecision = /sponsor|sponsorship|authorization|authorized|visa|work permit|right to work|citizen|citizenship|disability|veteran|gender|race|ethnic|background check|criminal|conviction/i;
+  const safeConsent = /privacy notice|privacy policy|terms and conditions|collection.*use.*disclosure|data protection|personal data|agree|acknowledge|consent|accept/i;
   const sharedPortalPassword =
     (typeof job.portalAccountPassword === "string" && job.portalAccountPassword) ||
     (job.portalCredentials && typeof job.portalCredentials.password === "string" && job.portalCredentials.password) ||
@@ -870,7 +872,8 @@ async function runGenericPortalApply(job) {
       id,
       id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.innerText : "",
       labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "",
-      input.closest("label")?.innerText
+      input.closest("label")?.innerText,
+      input.previousElementSibling?.tagName === "LABEL" ? input.previousElementSibling.innerText : ""
     ].filter(Boolean).join(" "));
     if (direct) return direct.toLowerCase();
     return clean(
@@ -946,7 +949,7 @@ async function runGenericPortalApply(job) {
     if (/email/.test(label) || /username/.test(label)) return activePortalEmail() || resumeContact.email || "";
     if (/first name/.test(label)) return applicant.firstName || applicant.fullName?.split(/\s+/)[0] || "";
     if (/last name/.test(label)) return applicant.lastName || applicant.fullName?.split(/\s+/).slice(1).join(" ") || "";
-    if (/full name|legal name|your name|^name$/.test(label)) return applicant.fullName || "";
+    if (/full name|legal name|your name|^name$|applicant.*name|candidate.*name/.test(label)) return applicant.fullName || "";
     if (/country|region of residence/.test(label)) return applicant.country || "";
     if (/phone|mobile|telephone/.test(label)) return applicant.phone || resumeContact.phone || "";
     if (/city|location|address/.test(label)) return applicant.location || resumeContact.location || "";
@@ -1236,15 +1239,217 @@ async function runGenericPortalApply(job) {
     });
   }
 
+  function isGuardedDecision(label) {
+    const text = clean(label).toLowerCase();
+    return guardedDecision.test(text) && !(/privacy|terms|collection.*use.*disclosure|data protection|personal data/i.test(text) && safeConsent.test(text));
+  }
+
+  function portalPlannerInventory() {
+    const fieldElements = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
+      .filter(visible)
+      .filter((field) => !field.disabled && !field.readOnly);
+    const fields = fieldElements.map((field, index) => {
+      const tag = field.tagName.toLowerCase();
+      const type = (field.getAttribute("type") || tag).toLowerCase();
+      const label = fieldLabel(field);
+      const value = tag === "select" ? clean(field.selectedOptions?.[0]?.textContent || field.value) : clean(field.value);
+      const required = field.required || field.getAttribute("aria-required") === "true" || /\*/.test(label);
+      return {
+        id: `f${index}`,
+        label: label.slice(0, 180),
+        tag,
+        type,
+        required,
+        filled: Boolean(value && !/select|choose|no selection/i.test(value)),
+        guarded: isGuardedDecision(label),
+        options: tag === "select"
+          ? Array.from(field.options).map((option) => clean(option.textContent || option.value)).filter(Boolean).slice(0, 24)
+          : undefined
+      };
+    });
+
+    const controlElements = Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
+      .filter(visible)
+      .filter((control) => !control.disabled);
+    const controls = controlElements.map((control, index) => ({
+      id: `c${index}`,
+      label: controlText(control).slice(0, 180),
+      tag: control.tagName.toLowerCase(),
+      href: control instanceof HTMLAnchorElement ? control.href.slice(0, 240) : ""
+    })).filter((control) => control.label || control.href);
+
+    return {
+      fieldElements,
+      controlElements,
+      pageState: {
+        url: window.location.href.slice(0, 240),
+        title: document.title.slice(0, 120),
+        heading: clean(document.querySelector("h1, h2")?.innerText || "").slice(0, 160),
+        text: pageText().slice(0, 1800),
+        fields,
+        controls
+      }
+    };
+  }
+
+  function parsePortalPlan(value) {
+    if (!value) return null;
+    if (typeof value === "object") return value;
+    if (typeof value !== "string") return null;
+    const text = value.trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+    try {
+      return JSON.parse(text);
+    } catch {
+      const match = text.match(/\{[\s\S]*\}/);
+      if (!match) return null;
+      try {
+        return JSON.parse(match[0]);
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  async function planPortalForm(stage = "after_fill") {
+    const inventory = portalPlannerInventory();
+    const applicant = job.applicant || {};
+    const answers = await askAI([{
+      id: "__portal_plan__",
+      type: "textarea",
+      label: JSON.stringify({
+        task: "CareerPilot portal form planner",
+        stage,
+        instructions: [
+          "Return only safe form actions using field/control ids from pageState.",
+          "Use candidate facts from the server-side profile only; do not invent missing facts.",
+          "Do not answer CAPTCHA, OTP, SSO, legal attestation, work authorization, sponsorship, veteran/disability/race/gender/demographic, background-check, or criminal-history questions.",
+          "Use upload_resume when a resume/CV file field exists.",
+          "Choose submit_application only when the visible form appears ready to submit after the actions."
+        ],
+        candidateFactsAvailable: {
+          name: Boolean(applicant.fullName),
+          email: Boolean(applicant.email || job.resume?.contact?.email),
+          phone: Boolean(applicant.phone || job.resume?.contact?.phone),
+          location: Boolean(applicant.location || job.resume?.contact?.location),
+          linkedin: Boolean(applicant.linkedinUrl || job.resume?.contact?.linkedin_url),
+          resume: Boolean(job.resume?.pdfBase64)
+        },
+        pageState: inventory.pageState
+      })
+    }]);
+    const plan = parsePortalPlan(answers.__portal_plan__);
+    return { inventory, plan, source: answers.__portal_plan__ ? "ai" : "none" };
+  }
+
+  async function applyPortalPlan(stage = "after_fill") {
+    const { inventory, plan, source } = await planPortalForm(stage);
+    if (!plan || typeof plan !== "object") return { filled: [], skipped: [], resumeUpload: null, nextAction: "none", source };
+
+    const filled = [];
+    const skipped = [];
+    let plannedUpload = null;
+    const actions = Array.isArray(plan.actions) ? plan.actions.slice(0, 18) : [];
+    for (const action of actions) {
+      if (!action || typeof action !== "object") continue;
+      const kind = String(action.kind || "").toLowerCase();
+      const target = String(action.target || "");
+      const fieldIndex = Number(target.replace(/^f/, ""));
+      const field = Number.isInteger(fieldIndex) ? inventory.fieldElements[fieldIndex] : null;
+      const label = field ? fieldLabel(field) : "";
+
+      if (kind === "upload_resume") {
+        const upload = await attachResume();
+        if (upload.uploaded) {
+          plannedUpload = upload;
+          filled.push({ field: "resume upload", value: "Attached generated resume", source: "ai_plan" });
+        } else {
+          skipped.push({ field: "resume upload", reason: upload.reason || "upload failed" });
+        }
+        continue;
+      }
+
+      if (!field) {
+        skipped.push({ field: target || "unknown", reason: "target not found" });
+        continue;
+      }
+      if (isGuardedDecision(label)) {
+        skipped.push({ field: label.slice(0, 80), reason: "sensitive_or_legal_review" });
+        continue;
+      }
+
+      const tag = field.tagName.toLowerCase();
+      const type = (field.getAttribute("type") || "").toLowerCase();
+      if ((kind === "fill" || kind === "select") && (type === "password" || type === "file" || type === "checkbox" || type === "radio")) {
+        skipped.push({ field: label.slice(0, 80), reason: `unsupported_${type || tag}` });
+        continue;
+      }
+      if (kind === "fill") {
+        const value = clean(action.value);
+        if (!value || (clean(field.value) && !/select|choose|no selection/i.test(clean(field.value)))) continue;
+        setNativeValue(field, value);
+        filled.push({ field: label.slice(0, 80), value: value.slice(0, 120), source: "ai_plan" });
+        continue;
+      }
+      if (kind === "select" && tag === "select") {
+        const options = Array.from(field.options).filter((option) => option.value && !option.disabled);
+        const match = matchSelectOption(options, clean(action.value));
+        if (!match) {
+          skipped.push({ field: label.slice(0, 80), reason: "option_not_found" });
+          continue;
+        }
+        field.value = match.value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+        filled.push({ field: label.slice(0, 80), value: clean(match.textContent || match.value).slice(0, 120), source: "ai_plan" });
+        continue;
+      }
+      if (kind === "check" && type === "checkbox") {
+        if (!safeConsent.test(label)) {
+          skipped.push({ field: label.slice(0, 80), reason: "checkbox_needs_review" });
+          continue;
+        }
+        if (!field.checked && action.value !== false) (field.closest("label") || field).click();
+        filled.push({ field: label.slice(0, 80), value: field.checked ? "Checked" : "Unchecked", source: "ai_plan" });
+      }
+    }
+
+    return {
+      filled,
+      skipped,
+      resumeUpload: plannedUpload,
+      nextAction: typeof plan.nextAction === "string" ? plan.nextAction : "none",
+      control: typeof plan.control === "string" ? plan.control : "",
+      reason: typeof plan.reason === "string" ? plan.reason : "",
+      source
+    };
+  }
+
+  function submitControlFromPlan(planResult) {
+    if (!planResult?.control) return null;
+    const index = Number(planResult.control.replace(/^c/, ""));
+    if (!Number.isInteger(index)) return null;
+    const inventory = portalPlannerInventory();
+    const control = inventory.controlElements[index];
+    if (!control) return null;
+    const text = controlText(control);
+    if (!/apply|submit|send|finish|complete|done/i.test(text)) return null;
+    if (/sign in|log in|login|create account|register|forgot|reset/i.test(text)) return null;
+    return control;
+  }
+
+  function findSubmitControl() {
+    return findControl(isSuccessFactorsApplicationPage()
+      ? /^apply$|^submit application$|^submit$|^send application$/i
+      : /^apply now$|^apply$|submit application|submit|send application|finish application|complete application/i);
+  }
+
   async function planPortalAction(stage = "before_fill") {
     if (accountAlreadyExists()) return { action: isAlternateMode() ? "sign_in_existing_account" : "create_alternate_account", source: "local" };
     if (hasSecurityBlock()) return { action: "wait_for_verification", source: "local" };
     if (hasSubmittedSignal()) return { action: "already_submitted", source: "local" };
     if (hasClosedApplicationSignal()) return { action: "closed", source: "local" };
 
-    const hasSubmit = findControl(isSuccessFactorsApplicationPage()
-      ? /^apply$|^submit application$|^submit$|^send application$/i
-      : /submit application|submit|send application/i);
+    const hasSubmit = findSubmitControl();
     if (hasSubmit && stage !== "before_fill") return { action: "submit_application", source: "local" };
     if (findControl(/save and continue|next|continue|review/i) && stage !== "before_fill") return { action: "continue_application", source: "local" };
     if (findControl(/^create an? account$|register|sign up|new account/i)) return { action: "create_account", source: "local" };
@@ -1320,7 +1525,7 @@ async function runGenericPortalApply(job) {
         type: input.tagName.toLowerCase() === "textarea" ? "textarea" : "text",
         options: undefined,
         apply: (answer) => {
-          const next = answer || value;
+          const next = answer || (isConfidentValue(value) ? value : "");
           if (!next) return null;
           setNativeValue(input, next);
           return String(next).slice(0, 120);
@@ -1401,6 +1606,7 @@ async function runGenericPortalApply(job) {
       if (checkbox.checked || checkbox.disabled) continue;
       const label = fieldLabel(checkbox);
       if (!/agree|acknowledge|consent|terms|privacy notice|privacy policy|confirm|certify|understand/i.test(label)) continue;
+      if (isGuardedDecision(label)) continue;
       (checkbox.closest("label") || checkbox).click();
       filled.push({ field: label.slice(0, 80), value: "Checked" });
     }
@@ -1520,6 +1726,9 @@ async function runGenericPortalApply(job) {
       filledFields.push(...(await fillFields()));
       const upload = await attachResume();
       if (upload.uploaded) resumeUpload = upload;
+      const aiPlan = await applyPortalPlan("after_fill");
+      if (aiPlan.filled.length) filledFields.push(...aiPlan.filled);
+      if (aiPlan.resumeUpload?.uploaded) resumeUpload = aiPlan.resumeUpload;
       await delay(700);
 
       if (isSuccessFactorsCreatePage()) {
@@ -1591,9 +1800,7 @@ async function runGenericPortalApply(job) {
         return switchToExistingPortalAccount("successfactors_existing_account_after_fill");
       }
 
-      const submit = findControl(isSuccessFactorsApplicationPage()
-        ? /^apply$|^submit application$|^submit$|^send application$/i
-        : /submit application|submit|send application/i);
+      const submit = findSubmitControl() || (aiPlan.nextAction === "submit_application" ? submitControlFromPlan(aiPlan) : null);
       if (submit) {
         const blockers = requiredBlockers();
         if (blockers.length) {

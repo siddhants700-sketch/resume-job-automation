@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.13";
+const EXTENSION_VERSION = "0.5.14";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -130,16 +130,31 @@ function isExternalApplyUrl(url) {
   }
 }
 
+function normalizeWorkdayUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (!/(^|\.)myworkdayjobs\.com$/i.test(parsed.hostname)) return parsed.href;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const hasLocale = /^[a-z]{2}(?:-[A-Z]{2})?$/.test(parts[0] || "");
+    if (!hasLocale && parts.length >= 2 && parts[1] === "job") {
+      parsed.pathname = `/en-US/${parts.join("/")}`;
+    }
+    return parsed.href;
+  } catch {
+    return String(url || "");
+  }
+}
+
 function externalPortalUrl(url) {
   try {
     const parsed = new URL(String(url || ""));
-    if (isExternalApplyUrl(parsed.href)) return parsed.href;
+    if (isExternalApplyUrl(parsed.href)) return normalizeWorkdayUrl(parsed.href);
     const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
     if (!/(^|\.)linkedin\.com$/.test(hostname)) return "";
     const destination = parsed.searchParams.get("url") || parsed.searchParams.get("destination");
     if (!destination) return "";
     const target = new URL(destination);
-    return isExternalApplyUrl(target.href) ? target.href : "";
+    return isExternalApplyUrl(target.href) ? normalizeWorkdayUrl(target.href) : "";
   } catch {
     return "";
   }
@@ -836,7 +851,16 @@ async function runGenericPortalApply(job) {
   };
 
   function controlText(control) {
-    return clean(control.innerText || control.value || control.getAttribute("aria-label") || control.getAttribute("title"));
+    const labelledBy = control.getAttribute("aria-labelledby");
+    return clean(
+      control.innerText
+      || control.value
+      || control.getAttribute("aria-label")
+      || control.getAttribute("title")
+      || (labelledBy ? labelledBy.split(/\s+/).map((part) => document.getElementById(part)?.innerText).join(" ") : "")
+      || control.textContent
+      || control.getAttribute("data-automation-id")
+    );
   }
 
   function findControl(pattern) {
@@ -849,6 +873,19 @@ async function runGenericPortalApply(job) {
     return Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
       .filter(visible)
       .filter((control) => pattern.test(controlText(control)) && !control.disabled);
+  }
+
+  function findApplicationEntryControl(includeGenericApply = false) {
+    const controls = findControls(includeGenericApply
+      ? /apply manually|start application|continue application|apply now|^apply$/i
+      : /apply manually|start application|continue application/i)
+      .filter((control) => !/submit/i.test(controlText(control)));
+    return (
+      controls.find((control) => /apply manually/i.test(controlText(control))) ||
+      controls.find((control) => /start application|continue application/i.test(controlText(control))) ||
+      controls.find((control) => /^apply now$|^apply$/i.test(controlText(control))) ||
+      null
+    );
   }
 
   function activateControl(control) {
@@ -1644,9 +1681,9 @@ async function runGenericPortalApply(job) {
 
   try {
     await delay(1000);
-    const entry = isSuccessFactorsApplicationPage() ? null : findControl(/apply now|start application|apply manually|continue application|apply/i);
-    if (entry && !/submit/i.test(controlText(entry))) {
-      entry.click();
+    const entry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(true);
+    if (entry) {
+      activateControl(entry);
       await delay(1800);
     }
 
@@ -1800,6 +1837,13 @@ async function runGenericPortalApply(job) {
         return switchToExistingPortalAccount("successfactors_existing_account_after_fill");
       }
 
+      const applicationEntry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(false);
+      if (applicationEntry) {
+        activateControl(applicationEntry);
+        await delay(1600);
+        continue;
+      }
+
       const submit = findSubmitControl() || (aiPlan.nextAction === "submit_application" ? submitControlFromPlan(aiPlan) : null);
       if (submit) {
         const blockers = requiredBlockers();
@@ -1837,9 +1881,9 @@ async function runGenericPortalApply(job) {
         };
       }
 
-      const next = findControl(/save and continue|next|continue|review|create account|register/i);
+      const next = findApplicationEntryControl(false) || findControl(/save and continue|next|continue|review|create account|register/i);
       if (!next) break;
-      next.click();
+      activateControl(next);
       await delay(1600);
     }
 
@@ -1871,6 +1915,12 @@ async function applyExternalPortal(tab, job, fallbackUrl) {
   await chrome.tabs.update(targetTab.id, { active: true }).catch(() => null);
   await waitForTab(targetTab.id);
   targetTab = await waitForExternalUrlInTab(targetTab.id);
+  const normalizedTargetUrl = reusableExternalPortalUrl(targetTab?.url || fallbackUrl || "");
+  if (targetTab?.id && normalizedTargetUrl && normalizedTargetUrl !== (targetTab.url || "")) {
+    targetTab = await chrome.tabs.update(targetTab.id, { active: true, url: normalizedTargetUrl }).catch(() => targetTab);
+    await waitForTab(targetTab.id);
+    targetTab = await waitForExternalUrlInTab(targetTab.id);
+  }
   if (!targetTab?.id) {
     return {
       status: "needs_user_info",

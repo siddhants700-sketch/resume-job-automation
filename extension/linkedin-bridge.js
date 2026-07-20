@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.13";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.14";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -483,6 +483,7 @@ function classifyApplyControl(control) {
 
   if (/\/jobs\/view\//i.test(href) && !/openSDUIApplyFlow=true|\/apply\/?/i.test(href)) return "";
   if (/save|share|message|follow|report|dismiss|alert/i.test(label) && !hasApplyWord(label)) return "";
+  if (href && externalDestinationFromUrl(href)) return "external";
   if (/external[_-]*apply|offsite[_-]*apply|company[_-]*apply|apply[_-]*on[_-]*company|company (web)?site|company portal|employer site|external/i.test(fingerprint) && hasApplyWord(fingerprint)) return "external";
   if (/openSDUIApplyFlow=true/i.test(href) || /easy[\s_-]*apply|topcard_inapply/i.test(fingerprint)) return "easy";
   if (hasApplyWord(label) && /company (web)?site|company portal|employer site|external/i.test(label)) return "external";

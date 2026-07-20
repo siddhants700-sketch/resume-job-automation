@@ -511,7 +511,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.5.13");
+  assert.equal(state.version, "0.5.14");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -620,7 +620,7 @@ test("LinkedIn bridge unwraps company portal links before LinkedIn safety redire
     <style>body, main, a { display:block; width:600px; min-height:30px; }</style>
     <main class="jobs-details">
       <h1>Expert, IT Audit Compliance</h1>
-      <a id="company-apply" href="${redirectUrl}">Apply on company website</a>
+      <a id="company-apply" href="${redirectUrl}">Apply</a>
     </main>
   `);
   await page.evaluate(() => {

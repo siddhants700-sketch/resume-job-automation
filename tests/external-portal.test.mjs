@@ -67,6 +67,7 @@ test("employer portal adapter reinjects after multi-page navigation", async () =
   assert.match(background, /if \(shouldContinue \|\| afterUrl !== beforeUrl \|\| navigationPass < 3\) continue/);
   assert.match(background, /target: \{ tabId, allFrames: true \}/);
   assert.match(background, /evidence\?\.reason === "submit_step_not_found"/);
+  assert.match(background, /const normalizedTargetUrl = reusableExternalPortalUrl\(targetTab\?\.url \|\| fallbackUrl \|\| ""\)/);
 });
 
 test("employer portal frame discovery prefers the embedded application form", { skip: !chromium }, async () => {
@@ -637,6 +638,82 @@ test("Aplitrak-style portal fills contact fields, uploads resume, accepts terms,
   });
 });
 
+test("Workday-style job detail activates the Apply anchor before filling the form", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, a { display:block; width:500px; min-height:24px; }</style>
+    <main id="app">
+      <h1>Technology Risk Manager / Assistant Vice President</h1>
+      <button id="workday-apply" type="button">Apply</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__applicationValues = null;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("workday-apply").addEventListener("click", () => {
+      document.getElementById("app").insertAdjacentHTML("beforeend", `
+        <section aria-label="Application choices">
+          <a href="#resume-autofill" role="button">Autofill with Resume</a>
+          <a id="apply-manually" href="#apply-start" role="button" data-automation-id="applyManually">Apply Manually</a>
+        </section>
+      `);
+      document.getElementById("apply-manually").addEventListener("click", (event) => {
+        event.preventDefault();
+      });
+    });
+    window.addEventListener("hashchange", () => {
+      if (window.location.hash !== "#apply-start") return;
+      document.getElementById("app").innerHTML = `
+        <h1>Apply for Technology Risk Manager</h1>
+        <form id="application">
+          <label for="name">Full Name</label><input id="name" required>
+          <label for="email">Email</label><input id="email" type="email" required>
+          <label for="resume">Resume</label><input id="resume" type="file" required>
+          <input id="submit" type="submit" value="Submit Application">
+        </form>`;
+      document.getElementById("application").addEventListener("submit", (event) => {
+        event.preventDefault();
+        globalThis.__applicationValues = {
+          name: document.getElementById("name").value,
+          email: document.getElementById("email").value,
+          resumeCount: document.getElementById("resume").files.length
+        };
+        document.getElementById("app").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk Manager",
+    company: "AIG",
+    applicant: {
+      fullName: "Siddhant Singh",
+      email: "siddhants700@gmail.com"
+    },
+    resume: {
+      fileName: "siddhant-singh-aig.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__applicationValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(new URL(result.evidence.reachedUrl).hash, "#apply-start");
+  assert.deepEqual(values, {
+    name: "Siddhant Singh",
+    email: "siddhants700@gmail.com",
+    resumeCount: 1
+  });
+});
+
 test("AI portal plan can execute field, upload, checkbox, and final control actions on unfamiliar forms", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -731,6 +808,10 @@ test("extension does not reuse expired SuccessFactors session urls", async () =>
   assert.equal(
     helpers.reusableExternalPortalUrl("https://jobs.colgate.com/job/Mumbai-Expert-IT-Audit-Compliance/173877-en_US/"),
     "https://jobs.colgate.com/job/Mumbai-Expert-IT-Audit-Compliance/173877-en_US/"
+  );
+  assert.equal(
+    helpers.reusableExternalPortalUrl("https://aig.wd1.myworkdayjobs.com/aig/job/Singapore/Technology-Risk-Manager---Assistant-Vice-President_JR2602084?source=LinkedIn"),
+    "https://aig.wd1.myworkdayjobs.com/en-US/aig/job/Singapore/Technology-Risk-Manager---Assistant-Vice-President_JR2602084?source=LinkedIn"
   );
 });
 

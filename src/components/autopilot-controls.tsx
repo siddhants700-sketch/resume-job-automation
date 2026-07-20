@@ -16,7 +16,7 @@ function postToCompanion(type: string, payload: Record<string, unknown> = {}) {
   window.postMessage({ source: "careerpilot-web", type, payload }, window.location.origin);
 }
 
-async function startChromeCompanion(total?: number, runId?: string) {
+async function connectChromeCompanion() {
   const response = await fetch("/api/autopilot/companion/token", { method: "POST" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? "Could not connect CareerPilot Chrome companion.");
@@ -24,6 +24,11 @@ async function startChromeCompanion(total?: number, runId?: string) {
   const token = typeof data.token === "string" ? data.token : "";
   if (!token) throw new Error("CareerPilot did not return a companion token.");
   postToCompanion("CAREERPILOT_CONNECT_COMPANION", { appUrl, token });
+  return { appUrl, token };
+}
+
+async function startChromeCompanion(total?: number, runId?: string) {
+  const { appUrl, token } = await connectChromeCompanion();
   window.setTimeout(() => postToCompanion("CAREERPILOT_START_BATCH", { appUrl, token, total, runId, limit: total }), 400);
 }
 
@@ -124,8 +129,8 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
       setMessage("Install the CareerPilot Chrome extension, reload this page, then press Start companion.");
       return;
     }
-    setMessage("Starting Chrome companion...");
-    await startChromeCompanion().catch((error) => setMessage(error instanceof Error ? error.message : "Chrome companion could not start."));
+    setMessage("Connecting Chrome companion...");
+    await connectChromeCompanion().catch((error) => setMessage(error instanceof Error ? error.message : "Chrome companion could not connect."));
   }
 
   return (

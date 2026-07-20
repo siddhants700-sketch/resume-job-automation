@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.14";
+const EXTENSION_VERSION = "0.5.15";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -2146,7 +2146,7 @@ async function applyJob(job) {
   const confirmedExternalUrl = [result?.externalUrl, result?.evidence?.externalUrl, directPortalUrl]
     .map((url) => externalPortalUrl(url || ""))
     .find(Boolean) || "";
-  if (result?.status === "continue_external_apply" && confirmedExternalUrl) {
+  if ((result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") && confirmedExternalUrl) {
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
     const externalTab = result?.evidence?.externalApplyAttempted === false
       ? null

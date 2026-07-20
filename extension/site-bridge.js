@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.14";
+const EXTENSION_VERSION = "0.5.15";
 
 function sendToPage(type, payload = {}) {
   window.postMessage(

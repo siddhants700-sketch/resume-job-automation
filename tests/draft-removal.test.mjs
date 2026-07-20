@@ -41,5 +41,5 @@ test("autopilot stop and queue removal notify the current Chrome companion", asy
   assert.match(background, /sendResponse\(\{ ok: true, started: true, runId: payload\?\.runId \|\| null \}\)/);
   assert.doesNotMatch(background, /activeBatchPromise\.then\(\(result\) => sendResponse/);
   assert.match(background, /isStopRequested\(job\.__careerpilotRunId/);
-  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.11"/);
+  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.12"/);
 });

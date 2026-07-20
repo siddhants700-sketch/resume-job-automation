@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.11";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.12";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -1262,6 +1262,7 @@ async function clickStepAndVerify(action, root) {
   const beforeSignature = easyApplySignature(root);
   const maxAttempts = action.kind === "submit" ? 1 : 2;
   const actionRank = { next: 1, review: 2, submit: 3 };
+  const transitionTimeoutMs = action.kind === "submit" ? 18000 : 24000;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (careerPilotStopRequested) {
@@ -1291,14 +1292,23 @@ async function clickStepAndVerify(action, root) {
       if (hasAppliedJobSignal()) return { kind: "submitted" };
       const nextRoot = activeApplicationRoot();
       if (!nextRoot) return null;
+      const nextAction = findStepAction(nextRoot) || globalApplicationStepAction();
+      if (nextAction && actionRank[nextAction.kind] > actionRank[action.kind]) {
+        return { kind: "step_changed", root: nextRoot, reason: "action_advanced" };
+      }
       const nextSignature = easyApplySignature(nextRoot);
       if (nextRoot !== currentRoot || (nextSignature && nextSignature !== beforeSignature)) {
         return { kind: "step_changed", root: nextRoot };
       }
       return null;
-    }, 12000, 350);
+    }, transitionTimeoutMs, 350);
 
     if (transition) return { changed: true, transition };
+    const finalAction = findStepAction(activeApplicationRoot() || currentRoot) || globalApplicationStepAction();
+    if (finalAction && actionRank[finalAction.kind] > actionRank[action.kind]) {
+      return { changed: true, transition: { kind: "step_changed", root: activeApplicationRoot() || currentRoot, reason: "action_advanced_after_wait" } };
+    }
+    if (action.kind === "submit" && hasAppliedJobSignal()) return { changed: true, transition: { kind: "submitted" } };
     await delay(700);
   }
 

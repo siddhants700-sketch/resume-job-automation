@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { CircleStop, X } from "lucide-react";
 
 export type BatchProgress = {
@@ -134,8 +135,8 @@ export async function stopBatchRun(progress: BatchProgress | null | undefined) {
     message: companionStopped || (serverStopped && !localCompanionRun)
       ? "Batch stopped. Jobs that had not started remain in the queue."
       : serverStopped
-        ? "The queue is stopped on CareerPilot, but the Chrome companion did not confirm the active tab. Reload extension version 0.4.1 before starting another batch."
-        : "Stop was saved in this browser, but the Chrome companion did not confirm it. Reload extension version 0.4.1 before starting another batch."
+        ? "The queue is stopped on CareerPilot. Reload the latest CareerPilot companion before starting another batch if Chrome is still working."
+        : "Stop was saved in this browser. Reload the latest CareerPilot companion before starting another batch if Chrome is still working."
   });
 }
 
@@ -182,6 +183,7 @@ export function BatchProgressTracker() {
   const [progress, setProgress] = useState<BatchProgress | null>(null);
   const [stopping, setStopping] = useState(false);
   const progressRef = useRef<BatchProgress | null>(null);
+  const pathname = usePathname();
 
   useEffect(() => {
     setProgress(readStoredBatchProgress());
@@ -244,7 +246,7 @@ export function BatchProgressTracker() {
     };
   }, [activeRunId]);
 
-  if (!progress) return null;
+  if (!progress || pathname === "/autopilot" || pathname === "/jobs/selected") return null;
 
   const active = isActiveBatchProgress(progress);
 

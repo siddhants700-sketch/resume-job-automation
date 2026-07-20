@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.9";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.10";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -73,10 +73,12 @@ function requestAiAnswers(job, questions) {
 function controlText(control) {
   return clean([
     control.innerText,
+    control.textContent,
     control.value,
     control.getAttribute("aria-label"),
     control.getAttribute("title"),
     control.getAttribute("data-control-name"),
+    control.getAttribute("data-tracking-control-name"),
     control.className && typeof control.className === "string" ? control.className : ""
   ].filter(Boolean).join(" "));
 }
@@ -149,14 +151,34 @@ function findButton(pattern, root = document) {
   return controls(root).find((button) => pattern.test(controlText(button)));
 }
 
+function descendantActionText(control) {
+  if (!control?.querySelectorAll) return "";
+  return Array.from(control.querySelectorAll("[aria-label], [title], [data-control-name], [data-tracking-control-name], [data-test], span, div, strong"))
+    .slice(0, 24)
+    .map((element) => clean([
+      element.getAttribute("aria-label"),
+      element.getAttribute("title"),
+      element.getAttribute("data-control-name"),
+      element.getAttribute("data-tracking-control-name"),
+      element.getAttribute("data-test"),
+      element.innerText,
+      element.textContent
+    ].filter(Boolean).join(" ")))
+    .filter(Boolean)
+    .join(" ");
+}
+
 function actionText(control) {
   return clean([
     control.innerText,
+    control.textContent,
     control.value,
     control.getAttribute("aria-label"),
     control.getAttribute("title"),
     control.getAttribute("data-control-name"),
+    control.getAttribute("data-tracking-control-name"),
     control.getAttribute("data-test"),
+    descendantActionText(control),
     control.getAttribute("data-easy-apply-next-button") !== null ? "next" : "",
     control.getAttribute("data-easy-apply-review-button") !== null ? "review" : "",
     control.getAttribute("data-easy-apply-submit-button") !== null ? "submit application" : ""
@@ -423,40 +445,54 @@ const directApplyControlSelector = [
   "[data-control-name*='jobdetails_topcard_inapply' i]",
   "[data-control-name*='easy_apply' i]",
   "[data-control-name*='apply' i]",
+  "[data-tracking-control-name*='apply' i]",
+  "button[data-tracking-control-name*='apply' i]",
+  "a[data-tracking-control-name*='apply' i]",
+  "button[data-test*='apply' i]",
+  "a[data-test*='apply' i]",
   "button[aria-label*='Easy Apply' i]",
+  "button[aria-label*='Apply on' i]",
   "button[aria-label^='Apply to' i]",
   "a[aria-label*='Easy Apply' i]",
+  "a[aria-label*='Apply on' i]",
   "a[href*='openSDUIApplyFlow=true']",
+  "a[href*='/jobs/view/'][href*='/apply/']",
   "[role='button'][aria-label*='apply' i]",
   "[role='link'][aria-label*='apply' i]",
   "[tabindex='0'][aria-label*='apply' i]"
 ].join(", ");
 
 function hasApplyWord(label) {
-  return /\bapply\b/i.test(label) && !/\bapplied\b/i.test(label);
+  const text = normText(label);
+  if (/\bapplied\b/.test(text)) return false;
+  return /\bapply\b/.test(text)
+    || /\b(start|begin|continue|complete)\s+(an\s+|your\s+|the\s+)?application\b/.test(text)
+    || /\bapplication\s+(start|continue|submit)\b/.test(text);
 }
 
 function classifyApplyControl(control) {
   const label = actionText(control);
   const className = typeof control.className === "string" ? control.className : "";
   const controlName = control.getAttribute("data-control-name") || "";
+  const trackingControlName = control.getAttribute("data-tracking-control-name") || "";
   const dataTest = `${control.getAttribute("data-live-test-job-apply-button") || ""} ${control.getAttribute("data-test") || ""}`;
   const isPrimaryApplyButton = /jobs-apply-button|jobs-s-apply|job-apply-button/i.test(`${className} ${control.id || ""} ${dataTest}`);
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
   const href = anchor?.href || "";
-  const fingerprint = `${label} ${controlName} ${className} ${dataTest} ${href}`;
+  const fingerprint = `${label} ${controlName} ${trackingControlName} ${className} ${dataTest} ${href}`;
 
-  if (/\/jobs\/view\//i.test(href) && !/openSDUIApplyFlow=true/i.test(href)) return "";
+  if (/\/jobs\/view\//i.test(href) && !/openSDUIApplyFlow=true|\/apply\/?/i.test(href)) return "";
   if (/save|share|message|follow|report|dismiss|alert/i.test(label) && !hasApplyWord(label)) return "";
+  if (/external[_-]*apply|offsite[_-]*apply|company[_-]*apply|apply[_-]*on[_-]*company|company (web)?site|company portal|employer site|external/i.test(fingerprint) && hasApplyWord(fingerprint)) return "external";
   if (/openSDUIApplyFlow=true/i.test(href) || /easy[\s_-]*apply|topcard_inapply/i.test(fingerprint)) return "easy";
   if (hasApplyWord(label) && /company (web)?site|company portal|employer site|external/i.test(label)) return "external";
   if (control.querySelector("svg[data-test-icon*='link-external'], use[href*='link-external']")) {
-    return hasApplyWord(label) || isPrimaryApplyButton ? "external" : "";
+    return hasApplyWord(fingerprint) || isPrimaryApplyButton ? "external" : "";
   }
   if (href && !/(^|\.)linkedin\.com$/i.test(new URL(href, window.location.href).hostname.replace(/^www\./, ""))) {
-    return hasApplyWord(label) || isPrimaryApplyButton ? "external" : "";
+    return hasApplyWord(fingerprint) || isPrimaryApplyButton ? "external" : "";
   }
-  if (/^apply(\s+now)?$/i.test(label) || (hasApplyWord(label) && isPrimaryApplyButton)) return "ambiguous";
+  if (/^apply(\s+now)?$/i.test(label) || hasApplyWord(label) || (hasApplyWord(fingerprint) && isPrimaryApplyButton)) return "ambiguous";
   // LinkedIn sometimes renders the primary apply control before its visible
   // text and accessible label arrive. The class/data marker is still stable.
   if (isPrimaryApplyButton) return "ambiguous";
@@ -601,6 +637,7 @@ function applyButtonDiagnostics() {
       label: actionText(control).slice(0, 100),
       className: typeof control.className === "string" ? control.className.slice(0, 140) : "",
       controlName: control.getAttribute("data-control-name") || "",
+      trackingControlName: control.getAttribute("data-tracking-control-name") || "",
       href: control.closest("a[href]")?.href?.slice(0, 180) || ""
     }))
   };
@@ -650,7 +687,7 @@ async function clickApplyAndObserve(job, control, applyKind) {
     };
   }
 
-  safeClick(control);
+  retryActionClick(control);
 
   const outcome = await waitUntil(() => {
     if (careerPilotStopRequested) return { kind: "cancelled" };
@@ -1246,8 +1283,7 @@ async function clickStepAndVerify(action, root) {
       };
     }
 
-    if (attempt === 0) safeClick(currentAction.control);
-    else retryActionClick(currentAction.control);
+    retryActionClick(currentAction.control);
     const transition = await waitUntil(() => {
       if (careerPilotStopRequested) return { kind: "cancelled" };
       if (hasSecurityBlock()) return { kind: "security" };

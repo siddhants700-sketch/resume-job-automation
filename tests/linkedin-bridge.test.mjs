@@ -14,6 +14,8 @@ test("Chrome companion refreshes stale LinkedIn bridges and recovers the officia
   assert.match(background, /ensureCurrentLinkedInBridge/);
   assert.match(background, /current\?\.version === EXTENSION_VERSION/);
   assert.match(background, /openSDUIApplyFlow=true/);
+  assert.match(background, /function linkedInApplyRoutes/);
+  assert.match(background, /tryOfficialLinkedInApplyRoutes/);
   assert.match(background, /chrome\.tabs\.update\(tab\.id, \{ active: true, url: easyApplyRoute \}\)/);
   assert.match(background, /verifyLinkedInAppliedHistory/);
   assert.match(background, /linkedin_applied_history/);
@@ -506,7 +508,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.5.9");
+  assert.equal(state.version, "0.5.10");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -646,5 +648,54 @@ test("LinkedIn bridge unwraps company portal links before LinkedIn safety redire
   assert.equal(result.status, "continue_external_apply", JSON.stringify(result));
   assert.equal(result.externalUrl, employerUrl);
   assert.equal(await page.evaluate(() => globalThis.__companyApplyClicks), 0);
+  await browser.close();
+});
+
+test("LinkedIn bridge clicks nested tracked Apply controls on the current job", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, button, .artdeco-modal { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <section class="job-details-jobs-unified-top-card__buttons">
+        <button id="tracked-apply" class="artdeco-button jobs-apply-button" data-tracking-control-name="jobs_top_card_apply">
+          <span><span aria-label="Apply on company website"><svg data-test-icon="link-external-small"></svg></span></span>
+        </button>
+      </section>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("tracked-apply").addEventListener("click", () => {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+          <div class="jobs-easy-apply-content"><h2>Review your application</h2></div>
+          <footer><button id="tracked-submit" data-easy-apply-submit-button>Submit application</button></footer>
+        </div>`);
+      document.getElementById("tracked-submit").addEventListener("click", () => {
+        document.querySelector(".artdeco-modal").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "tracked-apply", title: "Auditor", company: "Example", applicant: {} }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["submit"]);
   await browser.close();
 });

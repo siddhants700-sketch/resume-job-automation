@@ -2143,6 +2143,18 @@ async function applyJob(job) {
     return applyExternalPortal(portalTab, job, directPortalUrl);
   }
 
+  const confirmedExternalUrl = [result?.externalUrl, result?.evidence?.externalUrl, directPortalUrl]
+    .map((url) => externalPortalUrl(url || ""))
+    .find(Boolean) || "";
+  if (result?.status === "continue_external_apply" && confirmedExternalUrl) {
+    const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
+    const externalTab = result?.evidence?.externalApplyAttempted === false
+      ? null
+      : ((await externalTabPromise) || (await findExternalTabByOpener(tab.id)));
+    const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
+    return applyExternalPortal(targetTab, job, confirmedExternalUrl || targetTab?.url || "");
+  }
+
   if (result?.status === "continue_external_apply" || result?.status === "apply_click_no_effect") {
     // Some LinkedIn applications mount several seconds after the Apply click.
     // Keep observing the same tab before deciding that nothing opened.
@@ -2155,9 +2167,7 @@ async function applyJob(job) {
     }
     const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
     const externalTab = (await externalTabPromise) || (await findExternalTabByOpener(tab.id));
-    const externalUrl = [result.externalUrl, result?.evidence?.externalUrl, directPortalUrl]
-      .map((url) => externalPortalUrl(url || ""))
-      .find(Boolean) || "";
+    const externalUrl = confirmedExternalUrl;
     const targetTab = externalTab || (isExternalApplyUrl(currentTab?.url) ? currentTab : null);
     if (targetTab || externalUrl) {
       return applyExternalPortal(targetTab, job, externalUrl || targetTab?.url || "");

@@ -35,6 +35,11 @@ test("autopilot stop and queue removal notify the current Chrome companion", asy
   assert.match(removeButton, /removeJobFromCompanionQueue\(jobId\)/);
   assert.match(background, /if \(message\?\.type === "STOP_BATCH"\)/);
   assert.match(background, /if \(message\?\.type === "REMOVE_JOB"\)/);
+  assert.match(background, /let activeBatchController = null/);
+  assert.match(background, /activeBatchController\?\.abort\(\)/);
+  assert.match(background, /fetchWithTimeout\(jobsUrl\.toString\(\)/);
+  assert.match(background, /sendResponse\(\{ ok: true, started: true, runId: payload\?\.runId \|\| null \}\)/);
+  assert.doesNotMatch(background, /activeBatchPromise\.then\(\(result\) => sendResponse/);
   assert.match(background, /isStopRequested\(job\.__careerpilotRunId/);
-  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.10"/);
+  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.11"/);
 });

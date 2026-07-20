@@ -1,8 +1,9 @@
-const EXTENSION_VERSION = "0.5.10";
+const EXTENSION_VERSION = "0.5.11";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
 let activeBatchPromise = null;
+let activeBatchController = null;
 
 function cleanAppUrl(value) {
   const text = typeof value === "string" && value ? value : APP_URL_DEFAULT;
@@ -18,6 +19,29 @@ async function setState(patch) {
   const state = { ...(await getState()), ...patch, updatedAt: new Date().toISOString() };
   await chrome.storage.local.set({ [STORE_KEY]: state });
   return state;
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError" || /aborted/i.test(String(error?.message || error || ""));
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
+  const timeoutController = new AbortController();
+  const upstreamSignal = options.signal;
+  const abort = () => {
+    if (!timeoutController.signal.aborted) timeoutController.abort();
+  };
+  const timeout = setTimeout(abort, timeoutMs);
+  if (upstreamSignal) {
+    if (upstreamSignal.aborted) abort();
+    else upstreamSignal.addEventListener("abort", abort, { once: true });
+  }
+  try {
+    return await fetch(url, { ...options, signal: timeoutController.signal });
+  } finally {
+    clearTimeout(timeout);
+    if (upstreamSignal) upstreamSignal.removeEventListener("abort", abort);
+  }
 }
 
 async function focusOrCreate(url, options = {}) {
@@ -511,10 +535,10 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
-async function hydrateResumePdf(job, appUrl) {
+async function hydrateResumePdf(job, appUrl, signal) {
   if (!job.resume || job.resume.pdfBase64 || !job.resume.downloadPath) return;
   try {
-    const response = await fetch(`${appUrl}${job.resume.downloadPath}`, { credentials: "include" });
+    const response = await fetchWithTimeout(`${appUrl}${job.resume.downloadPath}`, { credentials: "include", signal }, 12000);
     if (!response.ok) return;
     job.resume.pdfBase64 = arrayBufferToBase64(await response.arrayBuffer());
   } catch (error) {
@@ -619,6 +643,7 @@ async function broadcastStopped(runId, counts = {}) {
 }
 
 async function requestStopBatch(runId) {
+  activeBatchController?.abort();
   const state = await getState();
   const targetRunId = runId || state.currentRunId || state.lastRunId || "";
   const nextState = await setState({
@@ -1913,7 +1938,7 @@ async function applyJob(job) {
   return result;
 }
 
-async function startBatch(payload = {}) {
+async function startBatch(payload = {}, signal) {
   const runId = payload.runId || `chrome-${Date.now()}`;
   const state = await setState({
     appUrl: cleanAppUrl(payload.appUrl),
@@ -1949,7 +1974,21 @@ async function startBatch(payload = {}) {
     message: `CareerPilot companion v${EXTENSION_VERSION} is checking the approved queue.`
   }));
 
-  const response = await fetch(jobsUrl.toString(), { credentials: "include", headers: { Authorization: `Bearer ${token}` } });
+  let response;
+  try {
+    response = await fetchWithTimeout(jobsUrl.toString(), { credentials: "include", headers: { Authorization: `Bearer ${token}` }, signal }, 20000);
+  } catch (error) {
+    if (signal?.aborted || await isStopRequested(runId)) {
+      return broadcastStopped(runId, {
+        total: Number(payload.total || 1),
+        completed: 0,
+        submitted: 0,
+        needsInfo: 0,
+        failed: 0
+      });
+    }
+    throw new Error(isAbortError(error) ? "CareerPilot could not load the approved jobs before the connection timed out." : String(error));
+  }
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) {
     await setState({ token: "", active: false, lastRunId: runId });
@@ -2017,7 +2056,10 @@ async function startBatch(payload = {}) {
     let result;
     try {
       job.__careerpilotRunId = runId;
-      await hydrateResumePdf(job, appUrl);
+      await hydrateResumePdf(job, appUrl, signal);
+      if (signal?.aborted || await isStopRequested(runId)) {
+        return broadcastStopped(runId, { total, completed, submitted, needsInfo, failed });
+      }
       let rawResult = await applyJob(job);
       if (rawResult?.status !== "submitted" && /linkedin\.com\/jobs\//i.test(job.url || "")) {
         const appliedProof = await verifyLinkedInAppliedHistory(job);
@@ -2154,12 +2196,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ ok: true, alreadyRunning: true, message: "CareerPilot is already working through this batch." });
       return undefined;
     }
-    activeBatchPromise = startBatch(message.payload || {}).finally(() => {
-      activeBatchPromise = null;
-    });
-    activeBatchPromise.then((result) => sendResponse(result)).catch((error) => {
+    const controller = new AbortController();
+    activeBatchController = controller;
+    const payload = message.payload || {};
+    activeBatchPromise = startBatch(payload, controller.signal).catch((error) => {
       broadcast("CAREERPILOT_BATCH_PROGRESS", progressPayload({
-        runId: message.payload?.runId || `chrome-${Date.now()}`,
+        runId: payload?.runId || `chrome-${Date.now()}`,
         total: 1,
         completed: 1,
         submitted: 0,
@@ -2167,10 +2209,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         failed: 1,
         status: "failed",
         message: error instanceof Error ? error.message : "Chrome companion failed to start."
-      }));
-      sendResponse({ ok: false, error: String(error) });
+      })).catch(() => null);
+      return { ok: false, error: String(error) };
+    }).finally(() => {
+      if (activeBatchController === controller) activeBatchController = null;
+      activeBatchPromise = null;
     });
-    return true;
+    sendResponse({ ok: true, started: true, runId: payload?.runId || null });
+    return undefined;
   }
 
   if (message?.type === "STOP_BATCH") {

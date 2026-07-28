@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.15";
+const EXTENSION_VERSION = "0.5.16";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -415,6 +415,12 @@ async function tryOfficialLinkedInApplyRoutes(tab, job) {
     if (isExternalApplyUrl(currentTab?.url || currentTab?.pendingUrl)) {
       return applyExternalPortal(currentTab, job, currentTab.url || currentTab.pendingUrl || "");
     }
+
+    const earlyExternalTab = (await Promise.race([
+      externalTabPromise,
+      new Promise((resolve) => setTimeout(() => resolve(null), 1200))
+    ])) || (await findExternalTabByOpener(tab.id));
+    if (earlyExternalTab?.id) return applyExternalPortal(earlyExternalTab, job, earlyExternalTab.url || earlyExternalTab.pendingUrl || "");
 
     await ensureCurrentLinkedInBridge(tab.id).catch(() => null);
     const opened = await waitForLinkedInEasyApplyForm(tab.id, 12000);
@@ -2114,6 +2120,14 @@ async function applyJob(job) {
     await new Promise((resolve) => setTimeout(resolve, 1400));
     externalTabPromise = waitForExternalApplicationTab(tab.id);
     result = await sendTabMessageWithRetry(tab.id, { type: "APPLY_LINKEDIN_JOB", job });
+  }
+
+  if (result?.status === "linkedin_easy_apply_opened") {
+    const externalTab = (await Promise.race([
+      externalTabPromise,
+      new Promise((resolve) => setTimeout(() => resolve(null), 1200))
+    ])) || (await findExternalTabByOpener(tab.id));
+    if (externalTab?.id) return applyExternalPortal(externalTab, job, externalTab.url || externalTab.pendingUrl || "");
   }
 
   if (result?.evidence?.reason === "apply_control_not_found") {

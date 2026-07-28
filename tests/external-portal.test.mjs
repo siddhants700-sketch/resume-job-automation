@@ -69,6 +69,8 @@ test("employer portal adapter reinjects after multi-page navigation", async () =
   assert.match(background, /evidence\?\.reason === "submit_step_not_found"/);
   assert.match(background, /const normalizedTargetUrl = reusableExternalPortalUrl\(targetTab\?\.url \|\| fallbackUrl \|\| ""\)/);
   assert.match(background, /result\?\.status === "continue_external_apply" \|\| result\?\.status === "apply_click_no_effect"\) && confirmedExternalUrl/);
+  assert.match(background, /result\?\.status === "linkedin_easy_apply_opened"/);
+  assert.match(background, /earlyExternalTab/);
 });
 
 test("employer portal frame discovery prefers the embedded application form", { skip: !chromium }, async () => {

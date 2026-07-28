@@ -8,7 +8,7 @@ export type ResumePreviewContent = {
   coreSkills?: string[];
   workExperience?: { company_name: string; job_title: string; dates?: string; location?: string | null; bullets: string[]; tools: string[] }[];
   education?: { degree: string; school_name: string; field_of_study?: string | null; end_date?: string | null }[];
-  format?: { targetPages?: 1 | 2; reason?: string; generationMode?: string; warning?: string };
+  format?: { targetPages?: 1 | 2; reason?: string; generationMode?: string; templateKey?: string; templateSource?: string; warning?: string };
 };
 
 export function ResumePreview({ content, score }: { content: ResumePreviewContent; score: number }) {

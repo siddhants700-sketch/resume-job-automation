@@ -511,7 +511,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.5.15");
+  assert.equal(state.version, "0.5.16");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -651,6 +651,43 @@ test("LinkedIn bridge unwraps company portal links before LinkedIn safety redire
   assert.equal(result.status, "continue_external_apply", JSON.stringify(result));
   assert.equal(result.externalUrl, employerUrl);
   assert.equal(await page.evaluate(() => globalThis.__companyApplyClicks), 0);
+  await browser.close();
+});
+
+test("LinkedIn bridge ignores the external completion prompt as Easy Apply", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, .artdeco-modal, button { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <h1>Technology Risk Manager</h1>
+      <div class="artdeco-modal" role="dialog" aria-modal="true">
+        <h2>Did you finish applying?</h2>
+        <p>You'll find this job under In progress in your job tracker until you confirm.</p>
+        <button>Yes</button>
+        <button>No</button>
+      </div>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const state = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
+  }));
+
+  assert.equal(state.open, false, JSON.stringify(state));
+  assert.equal(state.action, "", JSON.stringify(state));
   await browser.close();
 });
 

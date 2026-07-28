@@ -2,7 +2,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.15";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.16";
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -220,8 +220,15 @@ function applicationMarkerText() {
 
 function hasApplicationSessionMarkers() {
   const text = applicationMarkerText();
+  if (isExternalCompletionPrompt(text)) return false;
   return /application powered by linkedin|submitting this application|apply to\s+.{2,120}/i.test(text)
     && /contact info|phone country code|mobile phone number|resume|additional questions|review your application|screening questions/i.test(text);
+}
+
+function isExternalCompletionPrompt(text) {
+  return /did you finish applying|job moved to in progress|clicked apply|under in progress in your job tracker/i.test(text)
+    && /\b(yes|no)\b/i.test(text)
+    && !/application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number|upload resume|review your application/i.test(text);
 }
 
 function globalApplicationStepAction(includeDisabled = false) {
@@ -368,6 +375,7 @@ function activeEasyApplyDialog() {
     .filter((dialog) => dialog !== document.body && dialog !== document.documentElement)
     .map((dialog) => {
       const text = clean(dialog.innerText || dialog.textContent || "");
+      if (isExternalCompletionPrompt(text)) return { dialog, score: -999, area: Number.MAX_SAFE_INTEGER };
       const heading = clean(dialog.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
       const classes = typeof dialog.className === "string" ? dialog.className : "";
       const fingerprint = `${classes} ${dialog.getAttribute("data-test-modal") || ""} ${dialog.getAttribute("aria-label") || ""} ${text}`.toLowerCase();
@@ -700,7 +708,29 @@ async function clickApplyAndObserve(job, control, applyKind) {
     return null;
   }, applyKind === "external" ? 12000 : 20000, 350);
 
-  if (outcome?.kind === "dialog") return { status: "linkedin_easy_apply_opened" };
+  if (outcome?.kind === "dialog") {
+    const dialog = activeEasyApplyDialog();
+    const dialogText = clean(dialog?.innerText || dialog?.textContent || "");
+    if (directExternalUrl || isExternalCompletionPrompt(dialogText)) {
+      return {
+        status: "continue_external_apply",
+        message: "CareerPilot opened the external application portal for this LinkedIn job.",
+        externalUrl: directExternalUrl || rawAnchorUrl,
+        evidence: {
+          portal: "linkedin",
+          url: beforeUrl,
+          reachedUrl: window.location.href,
+          externalUrl: directExternalUrl || rawAnchorUrl,
+          applyKind,
+          companion: "chrome_extension",
+          externalApplyAttempted: true,
+          reason: "linkedin_external_completion_prompt",
+          jobId: job.id
+        }
+      };
+    }
+    return { status: "linkedin_easy_apply_opened" };
+  }
   if (outcome?.kind === "cancelled") return cancellationResult();
   if (outcome?.kind === "security") {
     return {

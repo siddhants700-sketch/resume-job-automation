@@ -46,6 +46,8 @@ export type ResumeContent = {
     targetPages: 1 | 2;
     reason: string;
     generationMode: "openai" | "deterministic_fallback";
+    templateKey: typeof CAREERPILOT_RESUME_TEMPLATE_KEY;
+    templateSource: "careerpilot_coded_renderer";
     warning?: string;
   };
   ats: ReturnType<typeof scoreAtsMatch>;
@@ -107,6 +109,23 @@ const weakResumeKeywords = new Set([
   "members",
   "general"
 ]);
+
+export const CAREERPILOT_RESUME_TEMPLATE_KEY = "careerpilot-ats-v1" as const;
+
+function fixedResumeFormat(
+  profile: ProfileBundle,
+  generationMode: ResumeContent["format"]["generationMode"],
+  warning?: string
+): ResumeContent["format"] {
+  return {
+    targetPages: targetPageCount(profile),
+    reason: formatReason(profile),
+    generationMode,
+    templateKey: CAREERPILOT_RESUME_TEMPLATE_KEY,
+    templateSource: "careerpilot_coded_renderer",
+    warning
+  };
+}
 
 function targetPageCount(profile: ProfileBundle): 1 | 2 {
   return (profile.profile?.years_of_experience ?? 0) >= 10 ? 2 : 1;
@@ -359,12 +378,7 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
     projects: profile.projects.slice(0, limits.projects),
     education,
     certifications: profile.certifications.slice(0, limits.certifications),
-    format: {
-      targetPages: pages,
-      reason: formatReason(profile),
-      generationMode: "deterministic_fallback",
-      warning
-    },
+    format: fixedResumeFormat(profile, "deterministic_fallback", warning),
     ats
   };
 }
@@ -428,6 +442,8 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
     format: {
       ...fallback.format,
       generationMode: "openai",
+      templateKey: CAREERPILOT_RESUME_TEMPLATE_KEY,
+      templateSource: "careerpilot_coded_renderer",
       warning: undefined
     },
     ats: fallback.ats
@@ -520,22 +536,9 @@ export function resumeToLines(content: ResumeContent) {
       experience.tools.length ? `Tools: ${experience.tools.join(", ")}` : "",
       ""
     ]),
-    content.projects.length ? "PROJECTS" : "",
-    ...content.projects.flatMap((project) => [
-      `${project.project_name}${project.link ? ` | ${project.link}` : ""}`,
-      project.description ?? "",
-      ...project.achievements.map((achievement) => `- ${achievement}`),
-      project.technologies.length ? `Technologies: ${project.technologies.join(", ")}` : "",
-      ""
-    ]),
     "EDUCATION",
     ...content.education.map((education) =>
       [education.degree, education.field_of_study, education.school_name, education.end_date].filter(Boolean).join(" | ")
-    ),
-    content.certifications.length ? "" : "",
-    content.certifications.length ? "CERTIFICATIONS" : "",
-    ...content.certifications.map((certification) =>
-      [certification.name, certification.issuing_organization, certification.credential_url].filter(Boolean).join(" | ")
     )
   ];
 

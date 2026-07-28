@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateTailoredResume } from "../src/lib/resume";
+import { CAREERPILOT_RESUME_TEMPLATE_KEY, generateTailoredResume, renderResumeWordBuffer, resumeToLines, type ResumeContent } from "../src/lib/resume";
 
 test("resume generation merges duplicate experience and education records", async () => {
   process.env.OPENAI_API_KEY = "";
@@ -88,4 +88,56 @@ test("resume generation keeps candidates under 10 years on one page", async () =
 
   assert.equal(onePage.format.targetPages, 1);
   assert.equal(twoPage.format.targetPages, 2);
+  assert.equal(onePage.format.templateKey, CAREERPILOT_RESUME_TEMPLATE_KEY);
+  assert.equal(onePage.format.templateSource, "careerpilot_coded_renderer");
+});
+
+test("resume exports stay on the coded CareerPilot template regardless of imported sections", () => {
+  const content: ResumeContent = {
+    contact: { name: "Test Candidate", email: "candidate@example.com", phone: "555-0100" },
+    targetRole: "Technology Risk Manager",
+    headline: "Technology Risk Manager",
+    professionalSummary: "Technology risk manager with experience in controls, audits, and stakeholder reporting.",
+    coreSkills: ["ITGC", "SOX", "Risk Assessment"],
+    workExperience: [{
+      company_name: "Example Company",
+      job_title: "Technology Risk Manager",
+      dates: "2020 - Present",
+      location: "Singapore",
+      bullets: ["Led technology control testing and remediation tracking."],
+      tools: ["Power BI"]
+    }],
+    projects: [{
+      project_name: "Uploaded resume project section",
+      description: "This should not change the CareerPilot output template.",
+      technologies: ["React"],
+      achievements: ["Built an imported project section."]
+    }],
+    education: [{ school_name: "Example University", degree: "Bachelor of Engineering", field_of_study: "Information Technology", end_date: "2019" }],
+    certifications: [{ name: "Uploaded Certification" }],
+    format: {
+      targetPages: 1,
+      reason: "Test format",
+      generationMode: "deterministic_fallback",
+      templateKey: CAREERPILOT_RESUME_TEMPLATE_KEY,
+      templateSource: "careerpilot_coded_renderer"
+    },
+    ats: {
+      score: 90,
+      matchedKeywords: [],
+      missingKeywords: [],
+      addedKeywords: [],
+      summary: "",
+      recommendations: []
+    }
+  };
+
+  const lines = resumeToLines(content);
+  const joinedLines = lines.join("\n");
+  assert.match(joinedLines, /PROFESSIONAL SUMMARY[\s\S]*CORE SKILLS[\s\S]*WORK EXPERIENCE[\s\S]*EDUCATION/);
+  assert.doesNotMatch(joinedLines, /PROJECTS|CERTIFICATIONS|Uploaded resume project section|Uploaded Certification/);
+
+  const word = renderResumeWordBuffer(content).toString("utf8");
+  assert.match(word, /Professional Summary[\s\S]*Core Skills[\s\S]*Experience[\s\S]*Education/);
+  assert.doesNotMatch(word, /Uploaded resume project section|Uploaded Certification/);
 });

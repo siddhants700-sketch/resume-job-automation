@@ -60,6 +60,15 @@ export function friendlyRunnerMessage(value?: string | null) {
   const message = String(value || "").replace(/\s+/g, " ").trim();
   if (!message) return "CareerPilot could not finish this application.";
   if (isJobRequisitionClosedSignal(message)) return JOB_REQUISITION_CLOSED_TEXT;
+  if (/^captcha_required$/i.test(message)) return "The job site is showing a CAPTCHA. Complete it in the opened tab, then retry the job.";
+  if (/^portal_security_gate$/i.test(message)) return "The job site is showing a security check. Complete it in the opened tab, then retry the job.";
+  if (/^portal_verification_required$|^portal_account_verification$/i.test(message)) {
+    return "The job site is asking for a verification code. Complete it in the opened tab, then retry the job.";
+  }
+  if (/^sso_required$|^portal_identity_gate$/i.test(message)) {
+    return "The job site requires an identity or SSO sign-in before CareerPilot can continue.";
+  }
+  if (/^portal_ai_review_needed$/i.test(message)) return "CareerPilot needs your review before it can continue this employer portal form.";
   if (/^portal_page_connection_lost$/i.test(message)) return "CareerPilot lost connection to the employer portal before it could finish.";
   if (/^page_did_not_change$/i.test(message)) return "CareerPilot clicked the next step, but the page did not move forward.";
   if (/no visible submit button|no apply control|no generated resume|resume upload field/i.test(message)) return message;

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Paperclip, Sparkles } from "lucide-react";
+import { LocationAutocompleteInput } from "@/components/location-autocomplete-input";
+import { normalizeLocation } from "@/lib/locations";
 
 type ProfileBundle = {
   user: { full_name: string; email: string };
@@ -63,6 +65,10 @@ function toList(form: FormData, key: string) {
     .split(/\r?\n|,/)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function toLocationList(form: FormData, key: string) {
+  return toList(form, key).map(normalizeLocation);
 }
 
 function valueOf(value: unknown) {
@@ -171,7 +177,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
     const payload = {
       full_name: String(form.get("full_name") ?? ""),
       phone: String(form.get("phone") ?? ""),
-      location: String(form.get("location") ?? ""),
+      location: normalizeLocation(String(form.get("location") ?? "")),
       profession: String(form.get("profession") ?? ""),
       years_of_experience: Number(form.get("years_of_experience") || 0),
       current_title: String(form.get("current_title") ?? ""),
@@ -187,7 +193,7 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
       remote_preference: String(form.get("remote_preference") ?? ""),
       resume_style: String(form.get("resume_style") ?? ""),
       open_to_relocation: form.get("open_to_relocation") === "on",
-      preferred_locations: toList(form, "preferred_locations"),
+      preferred_locations: toLocationList(form, "preferred_locations"),
       target_industries: toList(form, "target_industries"),
       target_company_types: toList(form, "target_company_types"),
       top_achievements: toList(form, "top_achievements")
@@ -323,16 +329,28 @@ export function ProfileEditor({ bundle }: { bundle: ProfileBundle }) {
           {fieldConfigs.map((field) => (
             <label key={field.name} className="block">
               <span className="text-sm font-semibold text-slate-700">{field.label}</span>
-              <input
-                name={field.name}
-                type={field.type ?? "text"}
-                pattern={field.pattern}
-                placeholder={field.placeholder}
-                title={field.help}
-                value={String(draft[field.name] ?? "")}
-                onChange={(event) => setDraftValue(field.name, event.target.value)}
-                className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2"
-              />
+              {field.name === "location" ? (
+                <div className="mt-1">
+                  <LocationAutocompleteInput
+                    name={field.name}
+                    value={String(draft[field.name] ?? "")}
+                    onChange={(value) => setDraftValue(field.name, value)}
+                    placeholder="Singapore, Sydney, Australia, or Remote"
+                    inputClassName="focus-ring w-full rounded-md border border-line bg-white px-3 py-2"
+                  />
+                </div>
+              ) : (
+                <input
+                  name={field.name}
+                  type={field.type ?? "text"}
+                  pattern={field.pattern}
+                  placeholder={field.placeholder}
+                  title={field.help}
+                  value={String(draft[field.name] ?? "")}
+                  onChange={(event) => setDraftValue(field.name, event.target.value)}
+                  className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2"
+                />
+              )}
               <span className="mt-1 block text-xs leading-5 text-slate-500">{field.help}</span>
             </label>
           ))}

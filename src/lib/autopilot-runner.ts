@@ -1,5 +1,6 @@
 import type { getAutopilotPlan } from "@/lib/autopilot";
 import { extractLinkedInJobId, isLinkedInJobUrl } from "@/lib/linkedin-apply.mjs";
+import { countryFromLocation } from "@/lib/locations";
 import { generatePortalPassword, getOrCreatePortalCredentials } from "@/lib/portal-credentials";
 import { prisma } from "@/lib/prisma";
 import { getProfileBundle } from "@/lib/profile";
@@ -61,17 +62,8 @@ function splitName(fullName: string) {
 }
 
 function inferCountry(location: string | null | undefined, phone: string | null | undefined) {
-  const value = String(location || "").toLowerCase();
-  const mappings: Array<[RegExp, string]> = [
-    [/\b(singapore)\b/, "Singapore"],
-    [/\b(india|mumbai|delhi|bengaluru|bangalore|hyderabad|pune|chennai|kolkata)\b/, "India"],
-    [/\b(canada|toronto|vancouver|montreal|calgary|ottawa)\b/, "Canada"],
-    [/\b(united kingdom|uk|london|england|scotland|wales)\b/, "United Kingdom"],
-    [/\b(united states|usa|u\.s\.|chicago|new york|san francisco|seattle|boston|austin|dallas|washington)\b/, "United States"]
-  ];
-  for (const [pattern, country] of mappings) {
-    if (pattern.test(value)) return country;
-  }
+  const country = countryFromLocation(location);
+  if (country) return country;
   if (/^\+1\b/.test(String(phone || "").trim())) return "United States";
   return "";
 }

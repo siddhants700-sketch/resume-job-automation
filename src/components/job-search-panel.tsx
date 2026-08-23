@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, ExternalLink, FileText, Search, Send } from "lucide-react";
 import { AtsMeter } from "@/components/ats-meter";
+import { LocationAutocompleteInput } from "@/components/location-autocomplete-input";
 import { StatusBadge } from "@/components/status-badge";
 import { friendlySourceLabel } from "@/lib/job-source.mjs";
+import { normalizeLocation } from "@/lib/locations";
 
 type Job = {
   id: string;
@@ -39,67 +41,6 @@ const roleSuggestions = [
   "Data Analyst"
 ];
 
-const locationSuggestions = [
-  "Singapore",
-  "Singapore, Singapore",
-  "New York, NY",
-  "Chicago, IL",
-  "San Francisco, CA",
-  "Los Angeles, CA",
-  "Dallas, TX",
-  "Austin, TX",
-  "Seattle, WA",
-  "Boston, MA",
-  "Atlanta, GA",
-  "Washington, DC",
-  "Dublin, Ireland",
-  "London, UK",
-  "Toronto, Canada",
-  "Sydney, Australia",
-  "Melbourne, Australia",
-  "Hong Kong",
-  "Tokyo, Japan",
-  "Dubai, UAE",
-  "Mumbai, India",
-  "Bengaluru, India",
-  "Remote, US",
-  "Remote"
-];
-
-const locationAliases: Record<string, string> = {
-  sg: "Singapore",
-  singapore: "Singapore",
-  singaporesingapore: "Singapore",
-  singaporecity: "Singapore",
-  newyork: "New York, NY",
-  nyc: "New York, NY",
-  newyorkcity: "New York, NY",
-  sf: "San Francisco, CA",
-  sanfran: "San Francisco, CA",
-  bayarea: "San Francisco, CA",
-  chicago: "Chicago, IL",
-  dallas: "Dallas, TX",
-  austin: "Austin, TX",
-  seattle: "Seattle, WA",
-  boston: "Boston, MA",
-  atlanta: "Atlanta, GA",
-  washingtondc: "Washington, DC",
-  dc: "Washington, DC",
-  dublin: "Dublin, Ireland",
-  london: "London, UK",
-  toronto: "Toronto, Canada",
-  sydney: "Sydney, Australia",
-  melbourne: "Melbourne, Australia",
-  hongkong: "Hong Kong",
-  tokyo: "Tokyo, Japan",
-  dubai: "Dubai, UAE",
-  mumbai: "Mumbai, India",
-  bangalore: "Bengaluru, India",
-  bengaluru: "Bengaluru, India",
-  remoteus: "Remote, US",
-  wfh: "Remote"
-};
-
 function normalizeSuggestionKey(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -113,11 +54,6 @@ function matchesSuggestion(option: string, query: string) {
 
 function suggestionList(options: string[], query: string) {
   return options.filter((option) => matchesSuggestion(option, query)).slice(0, 6);
-}
-
-function normalizeLocation(value: string) {
-  const key = normalizeSuggestionKey(value);
-  return locationAliases[key] ?? value;
 }
 
 type JobSearchPayload = {
@@ -169,7 +105,6 @@ export function JobSearchPanel({ demoMode = false }: { demoMode?: boolean }) {
   const [titleValue, setTitleValue] = useState(demoMode ? String(demoSearchPayload.target_job_title) : "Senior Software Engineer");
   const [locationValue, setLocationValue] = useState(demoMode ? String(demoSearchPayload.location) : "");
   const [titleFocused, setTitleFocused] = useState(false);
-  const [locationFocused, setLocationFocused] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [message, setMessage] = useState("");
@@ -267,7 +202,6 @@ export function JobSearchPanel({ demoMode = false }: { demoMode?: boolean }) {
   }
 
   const titleMatches = suggestionList(roleSuggestions, titleValue);
-  const locationMatches = suggestionList(locationSuggestions, locationValue);
 
   return (
     <div className="space-y-6">
@@ -327,38 +261,13 @@ export function JobSearchPanel({ demoMode = false }: { demoMode?: boolean }) {
           </label>
           <label className="block">
             <span className="text-sm font-semibold text-slate-700">Location</span>
-            <div className="relative mt-1">
-              <input
-                name="location"
-                value={locationValue}
-                onChange={(event) => setLocationValue(event.target.value)}
-                onFocus={() => setLocationFocused(true)}
-                onBlur={() => {
-                  setLocationValue((current) => normalizeLocation(current.trim()));
-                  window.setTimeout(() => setLocationFocused(false), 120);
-                }}
-                placeholder="Singapore, New York, NY, or Remote"
-                className="focus-ring w-full rounded-md border border-line px-3 py-2"
-              />
-              {locationFocused && locationMatches.length ? (
-                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-2xl border border-white/70 bg-white/94 shadow-2xl shadow-emerald-950/12 backdrop-blur-2xl">
-                  {locationMatches.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setLocationValue(suggestion);
-                        setLocationFocused(false);
-                      }}
-                      className="block w-full px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-field"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            <LocationAutocompleteInput
+              name="location"
+              value={locationValue}
+              onChange={setLocationValue}
+              placeholder="Singapore, Sydney, Australia, or Remote"
+              inputClassName="focus-ring w-full rounded-md border border-line px-3 py-2"
+            />
           </label>
           {[
             ["remote_type", "Remote type"],

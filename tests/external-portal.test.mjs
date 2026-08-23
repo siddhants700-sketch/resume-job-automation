@@ -570,6 +570,8 @@ test("external portal adapter has a semantic planner for unknown pages", async (
   assert.match(background, /id: "__portal_plan__"/);
   assert.match(background, /applyPortalPlan\("after_fill"\)/);
   assert.match(background, /planPortalAction\("after_fill"\)/);
+  assert.match(background, /continueControlFromPlan\(aiPlan\)/);
+  assert.match(background, /captcha_required/);
 });
 
 test("Macquarie-style portal accepts cookies and starts the From Device application path", { skip: !chromium }, async () => {
@@ -830,6 +832,47 @@ test("Greenhouse passive reCAPTCHA footer does not pause as a security challenge
   assert.equal(result.status, "needs_user_info", JSON.stringify(result));
   assert.doesNotMatch(result.message, /sign-in|verification|security/i);
   assert.match(JSON.stringify(result.evidence?.blockers || []), /legally authorized/i);
+});
+
+test("visible CAPTCHA challenge pauses for user handoff without attempting bypass", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, .captcha-panel, button { display:block; width:520px; min-height:24px; }</style>
+    <main>
+      <h1>Application Security Check</h1>
+      <section class="captcha-panel" data-sitekey="test-site-key">
+        <h2>Complete CAPTCHA verification</h2>
+        <p>Please verify that you are human before continuing this application.</p>
+      </section>
+      <button id="submit" type="button">Submit application</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__clicked = false;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("submit").addEventListener("click", () => {
+      globalThis.__clicked = true;
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "IT Audit Manager",
+    company: "Example",
+    applicant: { fullName: "Siddhant Singh", email: "candidate@example.com" },
+    unknownQuestionFallback: "*"
+  }));
+  const clicked = await page.evaluate(() => globalThis.__clicked);
+  await browser.close();
+
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(result.evidence?.reason, "captcha_required", JSON.stringify(result));
+  assert.equal(result.evidence?.handoff?.kind, "portal_login", JSON.stringify(result));
+  assert.equal(clicked, false);
 });
 
 test("Greenhouse uses explicit saved default Yes for missing legal attestations", { skip: !chromium }, async () => {
@@ -1156,6 +1199,105 @@ test("AI portal plan can execute field, upload, checkbox, and final control acti
   assert.deepEqual(finished, {
     name: "Siddhant Singh",
     email: "siddhants700@gmail.com",
+    resumeCount: 1,
+    consent: true
+  });
+});
+
+test("AI portal plan can click a safe continue control and finish a multi-step form", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main id="app">
+      <h1>Candidate details</h1>
+      <label>Candidate</label><input id="candidate">
+      <label>Reach me</label><input id="contact">
+      <button id="next" type="button">Next</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__planCalls = 0;
+    globalThis.__submitted = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(message, callback) {
+          const questions = message.payload?.questions || [];
+          if (questions.some((question) => question.id === "__portal_plan__")) {
+            globalThis.__planCalls += 1;
+            if (document.getElementById("candidate")) {
+              callback({
+                answers: {
+                  __portal_plan__: JSON.stringify({
+                    actions: [
+                      { kind: "fill", target: "f0", value: "Siddhant Singh" },
+                      { kind: "fill", target: "f1", value: "siddhant@example.com" }
+                    ],
+                    nextAction: "continue_application",
+                    control: "c0"
+                  })
+                }
+              });
+              return;
+            }
+            callback({
+              answers: {
+                __portal_plan__: JSON.stringify({
+                  actions: [
+                    { kind: "upload_resume", target: "f0" },
+                    { kind: "check", target: "f1", value: true }
+                  ],
+                  nextAction: "submit_application",
+                  control: "c0"
+                })
+              }
+            });
+            return;
+          }
+          callback({ answers: {} });
+        }
+      }
+    };
+    document.getElementById("next").addEventListener("click", () => {
+      document.getElementById("app").innerHTML = `
+        <h1>Documents</h1>
+        <label>Resume attachment</label><input id="resume" type="file">
+        <label><input id="consent" type="checkbox">I consent to the privacy policy for this application.</label>
+        <button id="submit" type="button">Submit application</button>
+      `;
+      document.getElementById("submit").addEventListener("click", () => {
+        globalThis.__submitted = {
+          resumeCount: document.getElementById("resume").files.length,
+          consent: document.getElementById("consent").checked
+        };
+        document.getElementById("app").innerHTML = "<h1>Application submitted</h1><p>Successfully submitted.</p>";
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Unfamiliar Multi-Step Role",
+    company: "Example",
+    applicant: {},
+    resume: {
+      fileName: "siddhant-singh-example.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const submitted = await page.evaluate(() => globalThis.__submitted);
+  const planCalls = await page.evaluate(() => globalThis.__planCalls);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.ok(planCalls >= 2, String(planCalls));
+  assert.deepEqual(submitted, {
     resumeCount: 1,
     consent: true
   });

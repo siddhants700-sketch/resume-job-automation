@@ -30,4 +30,12 @@ test("internal runner reason codes are not shown raw", () => {
     friendlyRunnerMessage("page_did_not_change"),
     "CareerPilot clicked the next step, but the page did not move forward."
   );
+  assert.equal(
+    friendlyRunnerMessage("captcha_required"),
+    "The job site is showing a CAPTCHA. Complete it in the opened tab, then retry the job."
+  );
+  assert.equal(
+    friendlyRunnerMessage("portal_ai_review_needed"),
+    "CareerPilot needs your review before it can continue this employer portal form."
+  );
 });

@@ -101,7 +101,10 @@ function hasActionableUserInput(body: RunnerCallbackBody) {
   const message = String(body.message || "");
   if (/captcha|otp|one-time|verification|verify your|sign[ -]?in|log[ -]?in|security check/i.test(message)) return true;
   if (!body.evidence || typeof body.evidence !== "object") return false;
-  const evidence = body.evidence as { blockers?: unknown; unresolvedQuestions?: unknown };
+  const evidence = body.evidence as { blockers?: unknown; unresolvedQuestions?: unknown; reason?: unknown; gateKind?: unknown };
+  const reason = String(evidence.reason || "");
+  const gateKind = String(evidence.gateKind || "");
+  if (/captcha|verification|security_gate|security|sso|identity_gate|ai_review/i.test(`${reason} ${gateKind}`)) return true;
   if (Array.isArray(evidence.blockers) && evidence.blockers.some((item) => String(item || "").trim())) return true;
   if (Array.isArray(evidence.unresolvedQuestions) && evidence.unresolvedQuestions.some((item) => String(item || "").trim())) return true;
   return Boolean(handoffFromEvidence(body.evidence));

@@ -5,6 +5,7 @@ import {
   isLinkedInJobUrl,
   methodFromExternalApplyUrl
 } from "@/lib/linkedin-apply.mjs";
+import { locationKey, normalizeLocation } from "@/lib/locations";
 import { keywordTokens, unique } from "@/lib/text";
 
 export type JobSearchInput = {
@@ -58,26 +59,6 @@ const genericEmployerNames = new Set([
   "greenhouse",
   "lever"
 ]);
-const canonicalLocationByKey: Record<string, string> = {
-  sg: "Singapore",
-  singapore: "Singapore",
-  singaporesingapore: "Singapore",
-  singaporecity: "Singapore",
-  newyork: "New York, NY",
-  newyorkny: "New York, NY",
-  newyorkcity: "New York, NY",
-  nyc: "New York, NY",
-  sanfrancisco: "San Francisco, CA",
-  sanfranciscoca: "San Francisco, CA",
-  sanfran: "San Francisco, CA",
-  sf: "San Francisco, CA",
-  bayarea: "San Francisco, CA",
-  washingtondc: "Washington, DC",
-  londonuk: "London, UK",
-  dublinireland: "Dublin, Ireland",
-  torontocanada: "Toronto, Canada",
-  remoteus: "Remote, US"
-};
 const linkedinGeoIdByLocationKey: Record<string, string> = {
   singapore: "103804675"
 };
@@ -132,14 +113,10 @@ function compact(values: Array<string | null | undefined>) {
   return values.map((value) => value?.trim()).filter((value): value is string => Boolean(value));
 }
 
-function locationKey(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
 function normalizeRequestedLocation(location?: string | null) {
   const trimmed = location?.trim().replace(/\s+/g, " ");
   if (!trimmed) return null;
-  return canonicalLocationByKey[locationKey(trimmed)] ?? trimmed;
+  return normalizeLocation(trimmed);
 }
 
 function normalizeSearchInput(input: JobSearchInput): JobSearchInput {

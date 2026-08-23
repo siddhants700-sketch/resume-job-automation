@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.29";
+const EXTENSION_VERSION = "0.5.30";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -822,13 +822,74 @@ async function runGenericPortalApply(job) {
     /portalcareer/i.test(window.location.pathname)
     || /career opportunities:\s*apply|apply for|my documents|profile information/i.test(pageText())
   );
-  const hasSecurityBlock = () => {
+  const portalSecurityGate = () => {
     const text = pageText();
-    const activeCaptcha = /captcha/i.test(text)
-      && !/protected by\s+recaptcha/i.test(text)
-      && /captcha|i'm not a robot|select all|verify|challenge|security check|unusual traffic/i.test(text);
-    return activeCaptcha || /verification code|one-time password|\botp\b|security check|verify your identity|verify your email|check your email|authenticator|\bsingle[-\s]?sign[-\s]?on\b|\bsso\b/i.test(text);
+    const captchaText = clean(text.replace(/\bprotected by\s+recaptcha\b/gi, ""));
+    const captchaElements = Array.from(document.querySelectorAll([
+      "iframe[src*='captcha' i]",
+      "iframe[src*='recaptcha' i]",
+      "iframe[src*='hcaptcha' i]",
+      "[data-sitekey]",
+      ".cf-turnstile",
+      ".g-recaptcha",
+      ".h-captcha",
+      "[class*='captcha' i]",
+      "[id*='captcha' i]"
+    ].join(","))).filter(visible);
+    const visibleCaptchaElement = captchaElements.some((element) => {
+      const rect = element.getBoundingClientRect();
+      const descriptor = clean([
+        element.tagName,
+        element.id,
+        element.className,
+        element.getAttribute("title"),
+        element.getAttribute("aria-label"),
+        element.getAttribute("src"),
+        element.innerText || element.textContent
+      ].filter(Boolean).join(" ")).toLowerCase();
+      const passiveBadge = /protected by recaptcha|privacy\s*-\s*terms|grecaptcha-badge|recaptcha badge/i.test(descriptor);
+      if (passiveBadge && rect.height < 90) return false;
+      if (/footer|notice|legal|privacy/i.test(descriptor) && !/not a robot|challenge|verify|complete/i.test(descriptor)) return false;
+      return /(captcha|recaptcha|hcaptcha|turnstile|arkose|challenge)/i.test(descriptor)
+        && (rect.height >= 40 || /not a robot|challenge|verify|complete/i.test(descriptor));
+    });
+    const activeCaptchaText = /captcha|i'm not a robot|select all|security challenge|unusual traffic|hcaptcha|recaptcha|turnstile/i.test(captchaText)
+      && /complete|solve|verify|challenge|not a robot|select all|unusual traffic|security check/i.test(captchaText);
+    if (visibleCaptchaElement || activeCaptchaText) {
+      return {
+        kind: "captcha",
+        reason: "captcha_required",
+        message: "The employer portal is showing a CAPTCHA or security challenge. Complete it in the opened tab, then rerun or resume this job.",
+        handoffReason: "Complete the CAPTCHA or security challenge in the opened employer tab."
+      };
+    }
+    if (/verification code|one-time password|\botp\b|verify your identity|verify your email|check your email|authenticator/i.test(text)) {
+      return {
+        kind: "verification",
+        reason: "portal_verification_required",
+        message: "The employer portal is asking for a verification code. Complete it in the opened tab, then rerun or resume this job.",
+        handoffReason: "Enter the verification code requested by the employer portal."
+      };
+    }
+    if (/\bsingle[-\s]?sign[-\s]?on\b|\bsso\b|identity provider|saml|openid/i.test(text)) {
+      return {
+        kind: "sso",
+        reason: "sso_required",
+        message: "The employer portal requires an SSO or identity-provider sign-in. Complete it in the opened tab, then rerun or resume this job.",
+        handoffReason: "Complete the SSO or identity-provider sign-in in the opened employer tab."
+      };
+    }
+    if (/security check|verify your account|verify that you are human/i.test(text)) {
+      return {
+        kind: "security_check",
+        reason: "portal_security_gate",
+        message: "The employer portal is showing a security check. Complete it in the opened tab, then rerun or resume this job.",
+        handoffReason: "Complete the security check in the opened employer tab."
+      };
+    }
+    return null;
   };
+  const hasSecurityBlock = () => Boolean(portalSecurityGate());
   const portalIdentityBlocker = () => {
     const text = pageText();
     if (/singpass/i.test(text)) return "Singpass identity sign-in is required.";
@@ -1564,6 +1625,7 @@ async function runGenericPortalApply(job) {
           "Use candidate facts from the server-side profile only; do not invent missing facts.",
           "Do not answer CAPTCHA, OTP, SSO, legal attestation, work authorization, sponsorship, veteran/disability/race/gender/demographic, background-check, or criminal-history questions.",
           "Use upload_resume when a resume/CV file field exists.",
+          "Set control to the matching pageState control id when the safe next step is Continue, Next, Review, or final Submit.",
           "Choose submit_application only when the visible form appears ready to submit after the actions."
         ],
         candidateFactsAvailable: {
@@ -1664,7 +1726,7 @@ async function runGenericPortalApply(job) {
     };
   }
 
-  function submitControlFromPlan(planResult) {
+  function controlFromPlan(planResult, allowedPattern, blockedPattern = /sign in|log in|login|create account|register|forgot|reset/i) {
     if (!planResult?.control) return null;
     const index = Number(planResult.control.replace(/^c/, ""));
     if (!Number.isInteger(index)) return null;
@@ -1672,9 +1734,21 @@ async function runGenericPortalApply(job) {
     const control = inventory.controlElements[index];
     if (!control) return null;
     const text = controlText(control);
-    if (!/apply|submit|send|finish|complete|done/i.test(text)) return null;
-    if (/sign in|log in|login|create account|register|forgot|reset/i.test(text)) return null;
+    if (!allowedPattern.test(text)) return null;
+    if (blockedPattern.test(text)) return null;
     return control;
+  }
+
+  function submitControlFromPlan(planResult) {
+    return controlFromPlan(planResult, /apply|submit|send|finish|complete|done/i);
+  }
+
+  function continueControlFromPlan(planResult) {
+    return controlFromPlan(
+      planResult,
+      /apply manually|start application|save and continue|next|continue|review|from device|upload (?:cv|resume)|submit your resume/i,
+      /submit application|submit$|send application|finish application|complete application|sign in|log in|login|create account|register|forgot|reset/i
+    );
   }
 
   function findSubmitControl() {
@@ -1685,7 +1759,8 @@ async function runGenericPortalApply(job) {
 
   async function planPortalAction(stage = "before_fill") {
     if (accountAlreadyExists()) return { action: isAlternateMode() ? "sign_in_existing_account" : "create_alternate_account", source: "local" };
-    if (hasSecurityBlock()) return { action: "wait_for_verification", source: "local" };
+    const securityGate = portalSecurityGate();
+    if (securityGate) return { action: "wait_for_verification", source: "local", securityGate };
     if (hasSubmittedSignal()) return { action: "already_submitted", source: "local" };
     if (hasClosedApplicationSignal()) return { action: "closed", source: "local" };
 
@@ -1901,6 +1976,29 @@ async function runGenericPortalApply(job) {
   let resumeUpload = { uploaded: false, reason: "Resume upload was not attempted." };
   let submitAttempts = 0;
 
+  function securityGateResult(gate) {
+    return {
+      status: "needs_user_info",
+      message: gate?.message || "The employer portal needs your input before CareerPilot can continue.",
+      evidence: {
+        portal,
+        reachedUrl: window.location.href,
+        filledFields,
+        resumeUpload,
+        companion: "chrome_extension",
+        reason: gate?.reason || "portal_security_gate",
+        gateKind: gate?.kind || "security",
+        handoff: {
+          kind: "portal_login",
+          portal,
+          url: window.location.href,
+          reason: gate?.handoffReason || "Complete the employer portal security step in the opened tab.",
+          actionLabel: "Open employer portal"
+        }
+      }
+    };
+  }
+
   try {
     await delay(1000);
     await dismissNonApplicationPrompts();
@@ -1950,13 +2048,8 @@ async function runGenericPortalApply(job) {
           }
         };
       }
-      if (hasSecurityBlock()) {
-        return {
-          status: "needs_user_info",
-          message: "The employer portal asked for sign-in or verification, so CareerPilot paused on the opened page.",
-          evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension", handoff: { kind: "portal_login", portal, url: window.location.href, reason: "Sign-in or verification is required.", actionLabel: "Open employer portal" } }
-        };
-      }
+      const securityGate = portalSecurityGate();
+      if (securityGate) return securityGateResult(securityGate);
       if (isSuccessFactorsSignInPage() && isLoginMode() && hasLoginFailure()) {
         const savedRegistration = await retrySavedPortalAccountRegistration();
         if (savedRegistration) return savedRegistration;
@@ -1990,6 +2083,9 @@ async function runGenericPortalApply(job) {
         if (!alternate?.alternateReady) return alternate;
         alternatePreparedThisPass = true;
       }
+      if (beforeFillPlan.action === "wait_for_verification") {
+        return securityGateResult(beforeFillPlan.securityGate || portalSecurityGate());
+      }
       if (beforeFillPlan.action === "sign_in_existing_account" && !alternatePreparedThisPass) {
         return switchToExistingPortalAccount("successfactors_existing_account");
       }
@@ -2014,6 +2110,28 @@ async function runGenericPortalApply(job) {
       if (aiPlan.filled.length) filledFields.push(...aiPlan.filled);
       if (aiPlan.resumeUpload?.uploaded) resumeUpload = aiPlan.resumeUpload;
       await delay(700);
+      if (aiPlan.nextAction === "pause_needs_review") {
+        return {
+          status: "needs_user_info",
+          message: aiPlan.reason || "CareerPilot needs your review before it can continue this employer portal form.",
+          evidence: {
+            portal,
+            reachedUrl: window.location.href,
+            filledFields,
+            skippedFields: aiPlan.skipped,
+            resumeUpload,
+            companion: "chrome_extension",
+            reason: "portal_ai_review_needed",
+            handoff: {
+              kind: "portal_login",
+              portal,
+              url: window.location.href,
+              reason: aiPlan.reason || "Review the employer portal prompt in the opened tab.",
+              actionLabel: "Open employer portal"
+            }
+          }
+        };
+      }
 
       if (isSuccessFactorsCreatePage()) {
         const accepted = await acceptSuccessFactorsPrivacy();
@@ -2038,13 +2156,8 @@ async function runGenericPortalApply(job) {
               ? "successfactors_alias_account_exists"
               : "successfactors_existing_account");
           }
-          if (hasSecurityBlock()) {
-            return {
-              status: "needs_user_info",
-              message: "The employer created the portal account and sent a verification step to your email. Complete that verification in the opened tab, then rerun this job.",
-              evidence: { portal, reachedUrl: window.location.href, filledFields, resumeUpload, companion: "chrome_extension", reason: "portal_account_verification" }
-            };
-          }
+          const accountSecurityGate = portalSecurityGate();
+          if (accountSecurityGate) return securityGateResult(accountSecurityGate);
           if (hasValidationError()) {
             const blockers = requiredBlockers();
             return {
@@ -2082,6 +2195,16 @@ async function runGenericPortalApply(job) {
       const afterFillPlan = await planPortalAction("after_fill");
       if (afterFillPlan.action === "sign_in_existing_account") {
         return switchToExistingPortalAccount("successfactors_existing_account_after_fill");
+      }
+      if (afterFillPlan.action === "wait_for_verification") {
+        return securityGateResult(afterFillPlan.securityGate || portalSecurityGate());
+      }
+
+      const plannedContinue = aiPlan.nextAction === "continue_application" ? continueControlFromPlan(aiPlan) : null;
+      if (plannedContinue) {
+        activateControl(plannedContinue);
+        await delay(1800);
+        continue;
       }
 
       const applicationEntry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(false);

@@ -4,7 +4,7 @@ import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { sendApplicationReceiptEmail } from "@/lib/application-receipt-email";
-import { friendlyRunnerMessage } from "@/lib/application-status";
+import { friendlyRunnerMessage, isJobRequisitionClosedSignal, JOB_REQUISITION_CLOSED_TEXT } from "@/lib/application-status";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
@@ -107,6 +107,28 @@ function hasActionableUserInput(body: RunnerCallbackBody) {
   return Boolean(handoffFromEvidence(body.evidence));
 }
 
+function collectSignalText(value: unknown, output: string[] = [], depth = 0) {
+  if (output.length >= 40 || depth > 4 || value == null) return output;
+  if (typeof value === "string") {
+    output.push(value);
+    return output;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 20)) collectSignalText(item, output, depth + 1);
+    return output;
+  }
+  if (typeof value === "object") {
+    for (const item of Object.values(value as Record<string, unknown>).slice(0, 30)) {
+      collectSignalText(item, output, depth + 1);
+    }
+  }
+  return output;
+}
+
+function callbackIndicatesRequisitionClosed(body: RunnerCallbackBody) {
+  return [body.message, ...collectSignalText(body.evidence)].some((item) => isJobRequisitionClosedSignal(item));
+}
+
 async function upsertRunnerDraft(application: { user_id: string; job_listing_id: string }, body: RunnerCallbackBody) {
   const handoff = handoffFromEvidence(body.evidence);
   const missingField = handoff ? "login_handoff" : "application_review";
@@ -173,8 +195,9 @@ export async function POST(request: NextRequest) {
       return ok({ ignored: true, reason: "job_removed_from_queue" });
     }
 
-    const effectiveStatus: RunnerCallbackStatus = body.status === "needs_user_info" && !hasActionableUserInput(body) ? "failed" : body.status;
-    const message = friendlyRunnerMessage(body.message || `Runner reported ${effectiveStatus}.`);
+    const sourceClosed = body.status !== "submitted" && callbackIndicatesRequisitionClosed(body);
+    const effectiveStatus: RunnerCallbackStatus = sourceClosed ? "failed" : body.status === "needs_user_info" && !hasActionableUserInput(body) ? "failed" : body.status;
+    const message = sourceClosed ? JOB_REQUISITION_CLOSED_TEXT : friendlyRunnerMessage(body.message || `Runner reported ${effectiveStatus}.`);
     const noteMessage = body.runId ? `${message} Run ID: ${body.runId}.` : message;
     const snapshot = jsonSnapshot(body);
 
@@ -252,7 +275,7 @@ export async function POST(request: NextRequest) {
         notes: appendNote(application.notes, noteMessage)
       }
     });
-    await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "failed" } });
+    await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: sourceClosed ? "unavailable" : "failed" } });
     await logAudit({
       userId: application.user_id,
       action: "autopilot.runner.failed",

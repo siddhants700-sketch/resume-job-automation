@@ -1,0 +1,53 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >> >> endobj
+4 0 obj << /Length 1716 >> stream
+BT /F2 17.193759999999997 Tf 246.85 747.20 Td (Legacy Candidate) Tj ET
+BT /F1 12.790479999999999 Tf 262.00 728.41 Td (IT Audit Manager) Tj ET
+BT /F1 11 Tf 237.42 711.58 Td (555-0101 - legacy@example.com) Tj ET
+BT /F2 14.6 Tf 28.80 690.84 Td (Professional Summary) Tj ET
+0.45 w 28.80 678.60 m 583.20 678.60 l S
+BT /F1 12.1 Tf 28.80 666.92 Td (Legacy imported summary from a differently formatted resume.) Tj ET
+BT /F2 14.6 Tf 28.80 642.83 Td (Core Skills) Tj ET
+0.45 w 28.80 630.59 m 583.20 630.59 l S
+BT /F1 12.1 Tf 28.80 618.92 Td (IT Audit, Internal Audit, External Audit, SOX, ITGC, Risk Assessment) Tj ET
+BT /F2 14.6 Tf 28.80 594.82 Td (Experience) Tj ET
+0.45 w 28.80 582.59 m 583.20 582.59 l S
+BT /F2 12.1 Tf 28.80 570.91 Td (Legacy Employer) Tj ET
+BT /F1 12.1 Tf 510.36 570.91 Td (2020 - Present) Tj ET
+BT /F3 12.1 Tf 28.80 554.13 Td (IT Auditor) Tj ET
+BT /F4 12.1 Tf 35.20 539.01 Td (\267) Tj ET
+BT /F1 12.1 Tf 46.00 539.01 Td (Coordinated audit evidence with process owners.) Tj ET
+BT /F4 12.1 Tf 35.20 522.23 Td (\267) Tj ET
+BT /F1 12.1 Tf 46.00 522.23 Td (Tested IT controls and documented remediation actions.) Tj ET
+BT /F2 12.1 Tf 28.80 498.87 Td (Second Imported Employer) Tj ET
+BT /F1 12.1 Tf 525.97 498.87 Td (2018 - 2020) Tj ET
+BT /F3 12.1 Tf 28.80 482.09 Td (Senior Auditor) Tj ET
+BT /F4 12.1 Tf 35.20 466.97 Td (\267) Tj ET
+BT /F1 12.1 Tf 46.00 466.97 Td (Reviewed access management and change control evidence.) Tj ET
+BT /F2 14.6 Tf 28.80 443.60 Td (Education) Tj ET
+0.45 w 28.80 431.37 m 583.20 431.37 l S
+BT /F2 12.1 Tf 28.80 419.69 Td (Bachelor of Engineering in Information Technology) Tj ET
+BT /F1 12.1 Tf 562.39 419.69 Td (2019) Tj ET
+BT /F1 12.1 Tf 28.80 402.92 Td (Legacy University) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >> endobj
+6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >> endobj
+7 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >> endobj
+8 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Symbol >> endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000271 00000 n 
+0000002039 00000 n 
+0000002111 00000 n 
+0000002182 00000 n 
+0000002255 00000 n 
+trailer << /Size 9 /Root 1 0 R >>
+startxref
+2322
+%%EOF

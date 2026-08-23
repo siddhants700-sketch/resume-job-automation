@@ -27,6 +27,7 @@ enum JobStatus {
   ready_for_review
   applied
   failed
+  unavailable
   rejected
   saved
   interview

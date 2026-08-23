@@ -16,6 +16,13 @@ test("Chrome companion refreshes stale LinkedIn bridges and recovers the officia
   assert.match(background, /openSDUIApplyFlow=true/);
   assert.match(background, /function linkedInApplyRoutes/);
   assert.match(background, /tryOfficialLinkedInApplyRoutes/);
+  assert.match(background, /sendFrameMessage\(frameId, \{ type: "LINKEDIN_EASY_APPLY_STATE" \}, 1600\)/);
+  assert.match(background, /injectLinkedInBridge/);
+  assert.match(background, /files: \["linkedin-bridge\.js"\]/);
+  assert.match(background, /waitForStopOrTimeout\(timeoutMs, runId\)/);
+  assert.match(background, /message\.type !== "LINKEDIN_EASY_APPLY_STATE" && !hasBridgeResponse/);
+  assert.match(background, /stoppedResultForJob/);
+  assert.match(background, /job\.method === "easy_apply" && \["apply_click_no_effect", "continue_external_apply"\]/);
   assert.match(background, /chrome\.tabs\.update\(tab\.id, \{ active: true, url: easyApplyRoute \}\)/);
   assert.match(background, /verifyLinkedInAppliedHistory/);
   assert.match(background, /linkedin_applied_history/);
@@ -25,6 +32,9 @@ test("Chrome companion refreshes stale LinkedIn bridges and recovers the officia
   const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
   assert.match(bridge, /action_advanced/);
   assert.match(bridge, /transitionTimeoutMs = action\.kind === "submit" \? 18000 : 24000/);
+  assert.match(bridge, /reason: "linkedin_easy_apply_route_available"/);
+  assert.match(bridge, /\(\(\) => \{/);
+  assert.match(bridge, /__careerpilotLinkedInBridgeVersion/);
   const manifest = JSON.parse(await readFile(new URL("../extension/manifest.json", import.meta.url), "utf8"));
   const linkedInScript = manifest.content_scripts.find((script) => script.js.includes("linkedin-bridge.js"));
   assert.equal(linkedInScript?.all_frames, true);
@@ -127,6 +137,88 @@ test("LinkedIn bridge answers custom questions and advances every Easy Apply ste
   assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["next", "review", "submit"]);
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "Yes"));
   assert.ok(result.evidence.filledFields.some((entry) => entry.value === "6"));
+  await browser.close();
+});
+
+test("LinkedIn bridge selects city typeahead values and skips optional fallback fields", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, .artdeco-modal, .jobs-easy-apply-content, footer, button, input, [role=option] { display:block; width:600px; min-height:24px; }
+      [hidden] { display:none; }
+    </style>
+    <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+      <div class="jobs-easy-apply-content">
+        <h2>Contact info</h2>
+        <div data-test-form-element>
+          <label for="city">Location (city)</label>
+          <input id="city" aria-autocomplete="list" aria-controls="city-options" aria-required="true">
+          <div id="city-options" role="listbox" hidden>
+            <button role="option" data-value="Singapore, Singapore">Singapore, Singapore</button>
+          </div>
+        </div>
+        <div data-test-form-element>
+          <label for="middle">Middle name</label>
+          <input id="middle">
+        </div>
+      </div>
+      <footer><button id="next" data-easy-apply-next-button disabled>Next</button></footer>
+    </div>
+  `);
+
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({ answers: {} }); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+
+    const city = document.getElementById("city");
+    const options = document.getElementById("city-options");
+    const next = document.getElementById("next");
+    const reveal = () => { options.hidden = false; };
+    city.addEventListener("input", reveal);
+    city.addEventListener("click", reveal);
+    options.addEventListener("click", (event) => {
+      const option = event.target.closest("[role='option']");
+      if (!option) return;
+      city.value = option.dataset.value;
+      city.dataset.selected = "true";
+      options.hidden = true;
+      next.disabled = false;
+    });
+    next.addEventListener("click", () => {
+      if (city.dataset.selected !== "true") return;
+      document.querySelector(".jobs-easy-apply-content").innerHTML = "<h2>Review your application</h2><p>Application powered by LinkedIn.</p>";
+      document.querySelector("footer").innerHTML = '<button id="submit" data-easy-apply-submit-button>Submit application</button>';
+      document.getElementById("submit").addEventListener("click", () => {
+        document.querySelector(".artdeco-modal").remove();
+        document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "CONTINUE_LINKEDIN_EASY_APPLY",
+      job: {
+        id: "city-typeahead",
+        company: "Example",
+        applicant: { location: "Singapore" },
+        unknownQuestionFallback: "*"
+      }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.ok(result.evidence.filledFields.some((entry) => /location/i.test(entry.field) && /Singapore/.test(entry.value)));
+  assert.ok(!result.evidence.filledFields.some((entry) => /middle name/i.test(entry.field)), JSON.stringify(result.evidence.filledFields));
   await browser.close();
 });
 
@@ -511,7 +603,7 @@ test("LinkedIn bridge finds a deeply nested live-style Apply modal and clicks Ne
   const state = await page.evaluate(() => new Promise((resolve) => {
     globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
   }));
-  assert.equal(state.version, "0.5.16");
+  assert.equal(state.version, "0.5.29");
   assert.equal(state.open, true, JSON.stringify(state));
   assert.equal(state.action, "next", JSON.stringify(state));
 
@@ -651,6 +743,164 @@ test("LinkedIn bridge unwraps company portal links before LinkedIn safety redire
   assert.equal(result.status, "continue_external_apply", JSON.stringify(result));
   assert.equal(result.externalUrl, employerUrl);
   assert.equal(await page.evaluate(() => globalThis.__companyApplyClicks), 0);
+  await browser.close();
+});
+
+test("LinkedIn bridge keeps waiting when Easy Apply only adds tracking params", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<html><body></body></html>" }));
+  await page.goto("https://www.linkedin.com/jobs/view/4454499110/");
+  await page.setContent(`
+    <style>body, main, button, .artdeco-modal { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <section class="job-details-jobs-unified-top-card__buttons">
+        <button id="easy-apply" class="jobs-apply-button" aria-label="Easy Apply to this job">Easy Apply</button>
+      </section>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("easy-apply").addEventListener("click", () => {
+      history.pushState({}, "", "/jobs/view/4454499110/?companyName=Protiviti+Australia&trackingId=test");
+      setTimeout(() => {
+        document.body.insertAdjacentHTML("beforeend", `
+          <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+            <div class="jobs-easy-apply-content"><h2>Review your application</h2></div>
+            <footer><button id="submit-easy" data-easy-apply-submit-button>Submit application</button></footer>
+          </div>`);
+        document.getElementById("submit-easy").addEventListener("click", () => {
+          document.querySelector(".artdeco-modal").remove();
+          document.body.insertAdjacentHTML("beforeend", "<p>Application submitted</p>");
+        });
+      }, 100);
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "protiviti-easy", title: "IT Audit & Technology Assurance Manager", company: "Protiviti Australia" }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.notEqual(result.status, "continue_external_apply", JSON.stringify(result));
+  assert.match(result.evidence.url, /linkedin\.com\/jobs\/view\/4454499110\//);
+  assert.match(result.evidence.actionTrace.map((entry) => entry.action).join(","), /submit/);
+  await browser.close();
+});
+
+test("LinkedIn bridge treats the post-submit Next best action dialog as submitted", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, button, .artdeco-modal { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <section class="job-details-jobs-unified-top-card__buttons">
+        <button id="easy-apply" class="jobs-apply-button" aria-label="Easy Apply to this job">Easy Apply</button>
+      </section>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("easy-apply").addEventListener("click", () => {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="artdeco-modal jobs-easy-apply-modal" role="dialog" aria-modal="true">
+          <div class="jobs-easy-apply-content"><h2>Review your application</h2></div>
+          <footer><button id="submit-easy" data-easy-apply-submit-button>Submit application</button></footer>
+        </div>`);
+      document.getElementById("submit-easy").addEventListener("click", () => {
+        document.querySelector(".artdeco-modal").remove();
+        document.body.insertAdjacentHTML("beforeend", `
+          <div class="artdeco-modal" role="dialog" aria-modal="true" aria-label="Next best action">
+            <h2>Next best action</h2>
+            <h3>Your application was sent to Protiviti Australia!</h3>
+            <p>You can keep track of your application in the Applied tab of My Jobs.</p>
+            <button id="next-best-action">Next</button>
+          </div>`);
+      });
+    });
+  });
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "protiviti-sent", title: "IT Audit & Technology Assurance Manager", company: "Protiviti Australia" }
+    }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(result.evidence.actionTrace.map((entry) => entry.action), ["submit"]);
+  await browser.close();
+});
+
+test("LinkedIn bridge routes profile-share interstitials to external portals", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  const employerUrl = "https://dso.x0pa.ai/public/r/job/704972?ref=linkll&xrf=brj&src=Linkedin";
+  const redirectUrl = `https://www.linkedin.com/safety/go/?url=${encodeURIComponent(employerUrl)}&urlhash=test`;
+  await page.setContent(`
+    <style>body, main, button, .artdeco-modal, a { display:block; width:600px; min-height:30px; }</style>
+    <main class="jobs-details">
+      <h1>Manager (IT Audit)</h1>
+      <button id="company-apply" class="jobs-apply-button">Apply on company website</button>
+    </main>
+  `);
+  await page.evaluate((redirectUrl) => {
+    globalThis.__careerPilotListener = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({}); },
+        onMessage: { addListener(listener) { globalThis.__careerPilotListener = listener; } }
+      }
+    };
+    document.getElementById("company-apply").addEventListener("click", () => {
+      document.body.insertAdjacentHTML("beforeend", `
+        <div class="artdeco-modal" role="dialog" aria-modal="true">
+          <h2>Share your profile?</h2>
+          <p>Share your full profile with the job poster when you click apply.</p>
+          <button role="switch" aria-checked="true">On</button>
+          <a id="continue-apply" href="${redirectUrl}">Continue</a>
+        </div>`);
+    });
+  }, redirectUrl);
+
+  const bridge = await readFile(new URL("../extension/linkedin-bridge.js", import.meta.url), "utf8");
+  await page.addScriptTag({ content: bridge });
+  const result = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({
+      type: "APPLY_LINKEDIN_JOB",
+      job: { id: "dso-external", title: "Manager (IT Audit)", company: "DSO National Laboratories" }
+    }, {}, resolve);
+  }));
+  const state = await page.evaluate(() => new Promise((resolve) => {
+    globalThis.__careerPilotListener({ type: "LINKEDIN_EASY_APPLY_STATE" }, {}, resolve);
+  }));
+
+  assert.equal(result.status, "continue_external_apply", JSON.stringify(result));
+  assert.equal(result.externalUrl, employerUrl);
+  assert.equal(result.evidence.reason, "linkedin_external_profile_share_prompt");
+  assert.equal(state.open, false, JSON.stringify(state));
   await browser.close();
 });
 

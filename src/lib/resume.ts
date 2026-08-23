@@ -1,6 +1,6 @@
 import { type PdfRun, renderPdf, wrapText } from "@/lib/pdf";
 import { escapeHtml, keywordTokens, unique } from "@/lib/text";
-import { extractImportantKeywords, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
+import { extractImportantKeywords, hasPlaceholderJobDescription, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
 export type ResumeContent = {
   contact: {
@@ -97,6 +97,7 @@ type ProfileBundle = Omit<AtsProfile, "workExperience" | "education" | "certific
 const weakResumeKeywords = new Set([
   "client",
   "clients",
+  "senior",
   "including",
   "lead",
   "manager",
@@ -107,10 +108,30 @@ const weakResumeKeywords = new Set([
   "familiarity",
   "member",
   "members",
-  "general"
+  "general",
+  "open",
+  "source",
+  "page",
+  "complete",
+  "description",
+  "before",
+  "selecting",
+  "financial services consulting technology",
+  "bank",
+  "contract",
+  "6-month"
 ]);
 
 export const CAREERPILOT_RESUME_TEMPLATE_KEY = "careerpilot-ats-v1" as const;
+const CONTACT_SEPARATOR = " - ";
+
+function contactLine(content: ResumeContent) {
+  return [
+    content.contact.phone,
+    content.contact.email,
+    content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url
+  ].filter(Boolean).map(String).join(CONTACT_SEPARATOR);
+}
 
 function fixedResumeFormat(
   profile: ProfileBundle,
@@ -138,8 +159,8 @@ function formatReason(profile: ProfileBundle) {
 
 function pageLimits(pages: 1 | 2) {
   return pages === 1
-    ? { skills: 82, experiences: 3, bullets: 7, projects: 0, certifications: 0 }
-    : { skills: 96, experiences: 5, bullets: 7, projects: 0, certifications: 0 };
+    ? { skills: 82, experiences: 2, bullets: 4, projects: 0, certifications: 0 }
+    : { skills: 96, experiences: 5, bullets: 6, projects: 0, certifications: 0 };
 }
 
 function jobCompany(job: AtsJob) {
@@ -167,6 +188,11 @@ function compatibleIdentity(left: unknown, right: unknown) {
   const a = identityPart(left);
   const b = identityPart(right);
   return !a || !b || a === b;
+}
+
+function resumeKeywordAllowed(keyword: string) {
+  const normalized = keyword.toLowerCase().trim();
+  return keyword.trim().length >= 3 && !weakResumeKeywords.has(normalized);
 }
 
 function dedupeProfileForResume(profile: ProfileBundle): ProfileBundle {
@@ -228,7 +254,7 @@ function jobKeywordBank(job: AtsJob, ats: ReturnType<typeof scoreAtsMatch>) {
 
   return unique([...explicitTerms, ...extractedTerms])
     .map((keyword) => keyword.trim())
-    .filter((keyword) => keyword.length >= 3)
+    .filter(resumeKeywordAllowed)
     .slice(0, 48);
 }
 
@@ -242,11 +268,11 @@ function jobDraftBullets(job: AtsJob, keywords: string[], limit: number) {
   const company = jobCompany(job);
   const focus = conciseList(keywords, "role requirements, core responsibilities, stakeholder needs, and measurable outcomes");
   const requirements = conciseList(job.requirements, focus);
-  const preferred = conciseList(job.preferred_qualifications ?? [], focus);
-  const descriptionTerms = conciseList(keywordTokens(job.description).slice(0, 8), focus);
+  const preferred = conciseList((job.preferred_qualifications ?? []).filter(resumeKeywordAllowed), focus);
+  const descriptionTerms = hasPlaceholderJobDescription(job.description) ? focus : conciseList(keywordTokens(job.description).slice(0, 8), focus);
 
   return [
-    `Aligned resume narrative to ${role}${company ? ` at ${company}` : ""}, emphasizing ${focus} from the job description.`,
+    `Aligned resume narrative to ${role}${company ? ` at ${company}` : ""}, emphasizing ${focus} from the posting.`,
     `Mapped verified background to requirements covering ${requirements}, with emphasis on responsibilities that match the posting.`,
     `Highlighted evidence for ${preferred}, including relevant tools, controls, platforms, reporting routines, and stakeholder outcomes where present.`,
     `Reflected job language around ${descriptionTerms} while preserving truthful scope, employers, dates, education, and credentials.`,
@@ -254,6 +280,41 @@ function jobDraftBullets(job: AtsJob, keywords: string[], limit: number) {
     `Connected posting keywords to projects, analyses, dashboards, automations, operating routines, controls, or delivery work already available in the profile.`,
     `Expanded concise role-fit evidence so the resume uses page space effectively without adding unverifiable employers, dates, credentials, or metrics.`
   ].slice(0, limit);
+}
+
+function isResumeMetaBullet(value: string) {
+  return /^(aligned resume narrative|mapped verified background|highlighted evidence|reflected job language|organized examples|connected posting keywords|expanded concise role-fit evidence)\b/i.test(value.trim());
+}
+
+function canonicalBullets(bullets: string[], limit: number) {
+  return unique(bullets)
+    .map((bullet) => bullet.trim())
+    .filter(Boolean)
+    .filter((bullet) => !isResumeMetaBullet(bullet))
+    .slice(0, limit);
+}
+
+function cleanString(value: unknown, fallback = "") {
+  if (typeof value === "string") return value.trim() || fallback;
+  if (value === null || value === undefined) return fallback;
+  return String(value).trim() || fallback;
+}
+
+function cleanStringArray(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => cleanString(item)).filter(Boolean);
+}
+
+function plainObject(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value ? value as Record<string, unknown> : {};
+}
+
+function fallbackDates(item: Record<string, unknown>) {
+  const start = cleanString(item.start_date);
+  const end = cleanString(item.end_date);
+  const current = Boolean(item.is_current);
+  if (!start && !end && !current) return "";
+  return `${start}${end ? ` - ${end}` : current ? " - Present" : ""}`.trim();
 }
 
 function relevantBullets(experience: ProfileBundle["workExperience"][number], keywords: string[], limit: number) {
@@ -271,7 +332,7 @@ function relevantBullets(experience: ProfileBundle["workExperience"][number], ke
 
 function denseBullets(experience: ProfileBundle["workExperience"][number], job: AtsJob, keywords: string[], limit: number) {
   const existing = relevantBullets(experience, keywords, limit);
-  return unique([...existing, ...jobDraftBullets(job, keywords, limit)]).slice(0, limit);
+  return canonicalBullets(existing, limit).length ? canonicalBullets(existing, limit) : jobDraftBullets(job, keywords, limit);
 }
 
 function buildSummary(profile: ProfileBundle, job: AtsJob, score: ReturnType<typeof scoreAtsMatch>) {
@@ -431,7 +492,7 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
               job_title: base?.job_title ?? String(item.job_title ?? ""),
               dates: base?.dates ?? String(item.dates ?? ""),
               location: base?.location ?? item.location,
-              bullets: unique([...aiBullets, ...(base?.bullets ?? [])]).slice(0, limits.bullets),
+              bullets: canonicalBullets([...aiBullets, ...(base?.bullets ?? [])], limits.bullets),
               tools: base?.tools ?? []
             };
           })
@@ -477,7 +538,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
             strictFormatReference:
-              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using pipe separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Fewer than 10 years must target 1 page; 10 or more years must target 2 pages. Use the one-page space evenly without inventing facts. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
+              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using dash separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Fewer than 10 years must target 1 page; 10 or more years must target 2 pages. Use the one-page space evenly without inventing facts. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
@@ -517,27 +578,100 @@ export async function generateTailoredResume(profile: ProfileBundle, job: AtsJob
   }
 }
 
-export function resumeToLines(content: ResumeContent) {
+export function canonicalResumeContent(content: unknown): ResumeContent {
+  const raw = plainObject(content);
+  const rawContact = plainObject(raw.contact);
+  const rawFormat = plainObject(raw.format);
+  const targetPages = rawFormat.targetPages === 2 ? 2 : 1;
+  const limits = pageLimits(targetPages);
+  const targetRole = cleanString(raw.targetRole, cleanString(raw.targetTitle, cleanString(raw.target_role, cleanString(raw.headline, "Target Role"))));
+  const headline = cleanString(raw.headline, targetRole);
+  const coreSkills = (cleanStringArray(raw.coreSkills).length ? cleanStringArray(raw.coreSkills) : cleanStringArray(raw.skills)).slice(0, limits.skills);
+  const workExperience = (Array.isArray(raw.workExperience) ? raw.workExperience : [])
+    .slice(0, limits.experiences)
+    .map((experience) => {
+      const item = plainObject(experience);
+      const bullets = [
+        ...cleanStringArray(item.bullets),
+        ...cleanStringArray(item.achievements),
+        ...cleanStringArray(item.responsibilities)
+      ];
+      return {
+        company_name: cleanString(item.company_name, cleanString(item.company)),
+        job_title: cleanString(item.job_title, cleanString(item.title)),
+        dates: cleanString(item.dates, fallbackDates(item)),
+        location: cleanString(item.location) || null,
+        bullets: canonicalBullets(bullets, limits.bullets),
+        tools: (cleanStringArray(item.tools).length ? cleanStringArray(item.tools) : cleanStringArray(item.tools_used)).filter(Boolean)
+      };
+    })
+    .filter((experience) => experience.company_name || experience.job_title || experience.bullets.length);
+  const education = (Array.isArray(raw.education) ? raw.education : [])
+    .map((education) => {
+      const item = plainObject(education);
+      return {
+        school_name: cleanString(item.school_name, cleanString(item.school)),
+        degree: cleanString(item.degree),
+        field_of_study: cleanString(item.field_of_study, cleanString(item.field)) || null,
+        end_date: cleanString(item.end_date, cleanString(item.graduation_date)) || null
+      };
+    })
+    .filter((education) => education.school_name || education.degree);
+
+  return {
+    ...(raw as Partial<ResumeContent>),
+    contact: {
+      name: cleanString(rawContact.name, cleanString(raw.fullName, cleanString(raw.full_name, "Candidate"))),
+      email: cleanString(rawContact.email, cleanString(raw.email)),
+      phone: cleanString(rawContact.phone, cleanString(raw.phone)) || null,
+      location: cleanString(rawContact.location, cleanString(raw.location)) || null,
+      linkedin_url: cleanString(rawContact.linkedin_url, cleanString(raw.linkedin_url)) || null,
+      portfolio_url: cleanString(rawContact.portfolio_url, cleanString(raw.portfolio_url)) || null,
+      github_url: cleanString(rawContact.github_url, cleanString(raw.github_url)) || null
+    },
+    targetRole,
+    headline,
+    professionalSummary: cleanString(raw.professionalSummary, cleanString(raw.summary, cleanString(raw.professional_summary))),
+    coreSkills,
+    workExperience,
+    projects: [],
+    education,
+    certifications: [],
+    format: {
+      ...(rawFormat as Partial<ResumeContent["format"]>),
+      targetPages,
+      reason: cleanString(rawFormat.reason, targetPages === 2 ? "10 or more years of experience, targeting a 2-page resume." : "Fewer than 10 years of experience, targeting a 1-page resume."),
+      generationMode: rawFormat.generationMode === "openai" ? "openai" : "deterministic_fallback",
+      templateKey: CAREERPILOT_RESUME_TEMPLATE_KEY,
+      templateSource: "careerpilot_coded_renderer"
+    },
+    ats: plainObject(raw.ats) as ResumeContent["ats"]
+  };
+}
+
+export function resumeToLines(content: unknown) {
+  const canonical = canonicalResumeContent(content);
   const lines = [
-    content.contact.name,
-    content.headline || content.targetRole,
-    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" | "),
+    canonical.contact.name,
+    canonical.headline || canonical.targetRole,
+    contactLine(canonical),
     "",
     "PROFESSIONAL SUMMARY",
-    content.professionalSummary,
+    canonical.professionalSummary,
     "",
     "CORE SKILLS",
-    content.coreSkills.join(", "),
+    canonical.coreSkills.join(", "),
     "",
     "WORK EXPERIENCE",
-    ...content.workExperience.flatMap((experience) => [
-      `${experience.job_title} | ${experience.company_name} | ${experience.location ?? ""} | ${experience.dates}`.trim(),
+    ...canonical.workExperience.flatMap((experience) => [
+      [experience.company_name, experience.location].filter(Boolean).join(", "),
+      experience.dates,
+      experience.job_title,
       ...experience.bullets.map((bullet) => `- ${bullet}`),
-      experience.tools.length ? `Tools: ${experience.tools.join(", ")}` : "",
       ""
     ]),
     "EDUCATION",
-    ...content.education.map((education) =>
+    ...canonical.education.map((education) =>
       [education.degree, education.field_of_study, education.school_name, education.end_date].filter(Boolean).join(" | ")
     )
   ];
@@ -689,8 +823,9 @@ function expandedOnePageStyle(style: ResumePdfStyle, factor: number): ResumePdfS
   };
 }
 
-function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
-  const pages = content.format?.targetPages ?? 1;
+function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
+  const canonical = canonicalResumeContent(content);
+  const pages = canonical.format?.targetPages ?? 1;
   const runsByPage: PdfRun[][] = Array.from({ length: pages }, () => []);
   let page = 0;
   let y = style.pageTop;
@@ -747,21 +882,18 @@ function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
     });
   };
 
-  line(content.contact.name, { x: 306, align: "center", size: style.headerName, bold: true, gap: style.headerNameGap });
-  line(content.headline || content.targetRole, { x: 306, align: "center", size: style.headerTitle, gap: style.headerTitleGap });
-  line(
-    [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url].filter(Boolean).join(" | "),
-    { x: 306, align: "center", size: style.headerContact, gap: style.headerContactGap }
-  );
+  line(canonical.contact.name, { x: 306, align: "center", size: style.headerName, bold: true, gap: style.headerNameGap });
+  line(canonical.headline || canonical.targetRole, { x: 306, align: "center", size: style.headerTitle, gap: style.headerTitleGap });
+  line(contactLine(canonical), { x: 306, align: "center", size: style.headerContact, gap: style.headerContactGap });
 
   section("Professional Summary");
-  paragraph(content.professionalSummary);
+  paragraph(canonical.professionalSummary);
 
   section("Core Skills");
-  paragraph(content.coreSkills.join(", "));
+  paragraph(canonical.coreSkills.join(", "));
 
   section("Experience");
-  content.workExperience.forEach((experience) => {
+  canonical.workExperience.forEach((experience) => {
     ensureSpace(90);
     line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: style.small, bold: true, gap: 0 });
     pushRun({ text: experience.dates, x: style.right, y, size: style.small, align: "right" });
@@ -772,7 +904,7 @@ function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
   });
 
   section("Education");
-  content.education.forEach((education) => {
+  canonical.education.forEach((education) => {
     ensureSpace(32);
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
     line(degree, { size: style.small, bold: true, gap: 0 });
@@ -784,10 +916,11 @@ function composeResumeRuns(content: ResumeContent, style: ResumePdfStyle) {
   return { runsByPage, endY: y, lowestY };
 }
 
-export function renderResumePdfBuffer(content: ResumeContent) {
-  const pages = content.format?.targetPages ?? 1;
+export function renderResumePdfBuffer(content: unknown) {
+  const canonical = canonicalResumeContent(content);
+  const pages = canonical.format?.targetPages ?? 1;
   if (pages === 1) {
-    const initial = composeResumeRuns(content, resumeStyles.full);
+    const initial = composeResumeRuns(canonical, resumeStyles.full);
     const usedHeight = Math.max(1, resumeStyles.full.pageTop - initial.endY);
     const desiredHeight = resumeStyles.full.pageTop - (resumeStyles.full.pageBottom + 14);
     const expansionFactor = Math.min(1.22, Math.max(1, desiredHeight / usedHeight));
@@ -799,7 +932,7 @@ export function renderResumePdfBuffer(content: ResumeContent) {
     ];
     const candidates = styles.map((style) => ({
       style,
-      ...composeResumeRuns(content, style)
+      ...composeResumeRuns(canonical, style)
     }));
     const valid = candidates
       .filter((candidate) => candidate.endY >= candidate.style.pageBottom - 4 && candidate.lowestY >= candidate.style.pageBottom - 6)
@@ -807,19 +940,17 @@ export function renderResumePdfBuffer(content: ResumeContent) {
     return renderPdf((valid[0] ?? candidates[candidates.length - 1]).runsByPage);
   }
 
-  return renderPdf(composeResumeRuns(content, resumeStyles.twoPage).runsByPage);
+  return renderPdf(composeResumeRuns(canonical, resumeStyles.twoPage).runsByPage);
 }
 
-export function renderResumeWordBuffer(content: ResumeContent) {
-  const contactLine = [content.contact.phone, content.contact.email, content.contact.linkedin_url || content.contact.github_url || content.contact.portfolio_url]
-    .filter(Boolean)
-    .map(String)
-    .join(" | ");
+export function renderResumeWordBuffer(content: unknown) {
+  const canonical = canonicalResumeContent(content);
+  const contact = contactLine(canonical);
   const html = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(content.contact.name)} Resume</title>
+  <title>${escapeHtml(canonical.contact.name)} Resume</title>
   <style>
     @page { size: letter; margin: 0.45in; }
     body { font-family: "Times New Roman", serif; font-size: 11pt; color: #000; line-height: 1.18; }
@@ -835,15 +966,15 @@ export function renderResumeWordBuffer(content: ResumeContent) {
   </style>
 </head>
 <body>
-  <h1>${escapeHtml(content.contact.name)}</h1>
-  <p class="headline">${escapeHtml(content.headline || content.targetRole)}</p>
-  <p class="contact">${escapeHtml(contactLine)}</p>
+  <h1>${escapeHtml(canonical.contact.name)}</h1>
+  <p class="headline">${escapeHtml(canonical.headline || canonical.targetRole)}</p>
+  <p class="contact">${escapeHtml(contact)}</p>
   <h2>Professional Summary</h2>
-  <p>${escapeHtml(content.professionalSummary)}</p>
+  <p>${escapeHtml(canonical.professionalSummary)}</p>
   <h2>Core Skills</h2>
-  <p>${escapeHtml(content.coreSkills.join(", "))}</p>
+  <p>${escapeHtml(canonical.coreSkills.join(", "))}</p>
   <h2>Experience</h2>
-  ${content.workExperience
+  ${canonical.workExperience
     .map(
       (experience) => `
         <div>
@@ -854,7 +985,7 @@ export function renderResumeWordBuffer(content: ResumeContent) {
     )
     .join("")}
   <h2>Education</h2>
-  ${content.education
+  ${canonical.education
     .map((education) => {
       const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
       return `<div><div class="row"><strong>${escapeHtml(degree)}</strong><span>${escapeHtml(education.end_date ?? "")}</span></div><p>${escapeHtml(education.school_name)}</p></div>`;

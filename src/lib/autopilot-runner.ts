@@ -156,6 +156,10 @@ export async function buildRunnerContext(user: { id: string; email: string; full
   const preferredLanguage = typeof reusable.preferredLanguage === "string" && reusable.preferredLanguage.trim()
     ? reusable.preferredLanguage.trim()
     : "English";
+  const applicationDefaults =
+    typeof reusable.applicationDefaults === "object" && reusable.applicationDefaults && !Array.isArray(reusable.applicationDefaults)
+      ? reusable.applicationDefaults as Record<string, unknown>
+      : {};
   return {
     profile,
     connectedAccounts,
@@ -177,6 +181,7 @@ export async function buildRunnerContext(user: { id: string; email: string; full
       githubUrl: profile?.profile?.github_url ?? "",
       workAuthorization: profile?.profile?.work_authorization ?? "",
       visaStatus: profile?.profile?.visa_status ?? "",
+      defaultMissingLegalYes: applicationDefaults.defaultMissingLegalYes === true,
       yearsOfExperience: profile?.profile?.years_of_experience ?? 0,
       openToRelocation: profile?.profile?.open_to_relocation ?? null,
       expectedSalary: profile?.profile?.expected_salary ?? "",

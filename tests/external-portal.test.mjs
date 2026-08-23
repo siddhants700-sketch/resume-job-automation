@@ -564,10 +564,109 @@ test("SuccessFactors adapter requests one-time sign-in when an existing password
 test("external portal adapter has a semantic planner for unknown pages", async () => {
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /function portalAgentSnapshot\(\)/);
+  assert.match(background, /async function dismissNonApplicationPrompts\(\)/);
+  assert.match(background, /portalStepSignature\(\) !== beforeSubmitSignature/);
   assert.match(background, /id: "__portal_action__"/);
   assert.match(background, /id: "__portal_plan__"/);
   assert.match(background, /applyPortalPlan\("after_fill"\)/);
   assert.match(background, /planPortalAction\("after_fill"\)/);
+});
+
+test("Macquarie-style portal accepts cookies and starts the From Device application path", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, main, section, label, input, button { display:block; width:520px; min-height:24px; }
+      #cookie-banner { position:fixed; inset:0; background:#fff; z-index:10; }
+      #application-form { display:none; }
+    </style>
+    <main>
+      <h1>Choose your application method</h1>
+      <section>
+        <h2>Apply using your existing account</h2>
+        <label for="username">Email address</label><input id="username" autocomplete="email">
+        <label for="password">Password</label><input id="password" type="password">
+        <button id="login" type="button">Login</button>
+      </section>
+      <section>
+        <h2>Create a new account to apply by submitting your resume or applying with Seek</h2>
+        <a id="from-device" href="#" role="button">From Device</a>
+      </section>
+      <form id="application-form">
+        <label for="full-name">Full Name*</label><input id="full-name" required>
+        <label for="email">Email Address*</label><input id="email" required>
+        <label for="resume">Upload CV file*</label><input id="resume" type="file" required>
+        <label><input id="privacy" type="checkbox" required>I agree to the privacy policy for this application.</label>
+        <button id="apply" type="submit">Submit Application</button>
+      </form>
+    </main>
+    <aside id="cookie-banner" class="cookie-banner">
+      <p>We use strictly necessary, performance cookies, functional cookies and targeting cookies.</p>
+      <a id="accept-cookies" href="#" role="button">Accept all cookies</a>
+    </aside>
+  `);
+  await page.evaluate(() => {
+    globalThis.__state = {
+      acceptedCookies: false,
+      fromDeviceClicked: false,
+      submitted: null
+    };
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("accept-cookies").addEventListener("click", (event) => {
+      event.preventDefault();
+      globalThis.__state.acceptedCookies = true;
+      document.getElementById("cookie-banner").remove();
+    });
+    document.getElementById("from-device").addEventListener("click", (event) => {
+      event.preventDefault();
+      globalThis.__state.fromDeviceClicked = true;
+      document.getElementById("application-form").style.display = "block";
+      document.getElementById("from-device").setAttribute("aria-disabled", "true");
+    });
+    document.getElementById("application-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      globalThis.__state.submitted = {
+        name: document.getElementById("full-name").value,
+        email: document.getElementById("email").value,
+        resumeCount: document.getElementById("resume").files.length,
+        privacy: document.getElementById("privacy").checked
+      };
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you. We received your application.</p>";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Internal Audit Manager - Cybersecurity",
+    company: "Macquarie Group",
+    applicant: {
+      fullName: "Siddhant Singh",
+      email: "siddhantsingh@myyahoo.com"
+    },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    resume: {
+      fileName: "siddhant-singh-macquarie.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const state = await page.evaluate(() => globalThis.__state);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(state.acceptedCookies, true);
+  assert.equal(state.fromDeviceClicked, true);
+  assert.deepEqual(state.submitted, {
+    name: "Siddhant Singh",
+    email: "siddhantsingh@myyahoo.com",
+    resumeCount: 1,
+    privacy: true
+  });
 });
 
 test("Aplitrak-style portal fills contact fields, uploads resume, accepts terms, and clicks Apply Now", { skip: !chromium }, async () => {
@@ -638,6 +737,271 @@ test("Aplitrak-style portal fills contact fields, uploads resume, accepts terms,
     phone: "+1 3129346310",
     resumeCount: 1,
     terms: true
+  });
+});
+
+test("X0PA/Singpass portal pauses on identity gate instead of reporting unverifiable submit", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, button, label, [role=dialog] { display:block; width:520px; min-height:24px; }</style>
+    <main>
+      <h1>Manager (IT Audit)</h1>
+      <button id="apply-now" type="button">Apply Now</button>
+      <section id="gate" role="dialog" style="display:none">
+        <h2>Are you a current DSO employee</h2>
+        <label><input type="radio" name="employee"> Yes</label>
+        <label><input type="radio" name="employee"> No</label>
+        <h2>Apply Now</h2>
+        <p>Sign-in with Singpass to get started</p>
+        <label><input type="checkbox"> I don't have Singpass</label>
+      </section>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("apply-now").addEventListener("click", () => {
+      document.getElementById("gate").style.display = "block";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Manager (IT Audit)",
+    company: "DSO National Laboratories",
+    applicant: { fullName: "Siddhant Singh", email: "candidate@example.com" },
+    resume: {
+      fileName: "siddhant-singh-dso.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  await browser.close();
+
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(result.evidence?.reason, "portal_identity_gate", JSON.stringify(result));
+  assert.match(result.message, /Singpass/i);
+});
+
+test("Greenhouse passive reCAPTCHA footer does not pause as a security challenge", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, select, button { display:block; width:520px; min-height:24px; }</style>
+    <main>
+      <h1>IT Auditor - SOC</h1>
+      <p>This role supports SOC assessment work as a client-facing assessor.</p>
+      <form>
+        <label for="first">First Name*</label><input id="first" required>
+        <label for="last">Last Name*</label><input id="last" required>
+        <label for="email">Email*</label><input id="email" required>
+        <label for="auth">Are you legally authorized to work in India?*</label>
+        <select id="auth" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+        <button type="submit">Submit application</button>
+      </form>
+      <footer>protected by reCAPTCHA</footer>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.querySelector("form").addEventListener("submit", (event) => event.preventDefault());
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "IT Auditor - SOC",
+    company: "A-LIGN External",
+    applicant: {
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhantsingh@myyahoo.com"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  await browser.close();
+
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.doesNotMatch(result.message, /sign-in|verification|security/i);
+  assert.match(JSON.stringify(result.evidence?.blockers || []), /legally authorized/i);
+});
+
+test("Greenhouse uses explicit saved default Yes for missing legal attestations", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, select, button { display:block; width:520px; min-height:24px; }</style>
+    <main>
+      <h1>IT Auditor - SOC</h1>
+      <form>
+        <label for="first">First Name*</label><input id="first" required>
+        <label for="last">Last Name*</label><input id="last" required>
+        <label for="email">Email*</label><input id="email" required>
+        <label for="auth">Are you legally authorized to work in India?*</label>
+        <select id="auth" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+        <label for="essential">After reviewing the job description, are you able to perform the essential functions of this position, with or without reasonable accommodation?*</label>
+        <select id="essential" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+        <button type="submit">Submit application</button>
+      </form>
+      <footer>protected by reCAPTCHA</footer>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__submittedValues = null;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      globalThis.__submittedValues = {
+        first: document.getElementById("first").value,
+        last: document.getElementById("last").value,
+        email: document.getElementById("email").value,
+        auth: document.getElementById("auth").value,
+        essential: document.getElementById("essential").value
+      };
+      if (Object.values(globalThis.__submittedValues).every(Boolean)) {
+        document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+      }
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "IT Auditor - SOC",
+    company: "A-LIGN External",
+    applicant: {
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhantsingh@myyahoo.com",
+      defaultMissingLegalYes: true
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__submittedValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(values, {
+    first: "Siddhant",
+    last: "Singh",
+    email: "siddhantsingh@myyahoo.com",
+    auth: "Yes",
+    essential: "Yes"
+  });
+});
+
+test("Greenhouse ARIA comboboxes are selected as real options before submit", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>
+      body, main, label, input, button, .field, .select-control, [role=option] { display:block; width:520px; min-height:24px; }
+      [hidden] { display:none; }
+    </style>
+    <main>
+      <h1>IT Auditor - SOC</h1>
+      <form>
+        <label for="first">First Name*</label><input id="first" required>
+        <label for="last">Last Name*</label><input id="last" required>
+        <label for="email">Email*</label><input id="email" required>
+        <section class="field">
+          <label for="location">Location (City)*</label>
+          <div class="select-control" data-select-root="location"><input id="location" role="combobox" aria-required="true" aria-autocomplete="list"></div>
+          <div data-options-for="location" role="listbox" hidden><button type="button" role="option">Singapore</button></div>
+        </section>
+        <section class="field">
+          <label for="auth">Are you legally authorized to work in India?*</label>
+          <div class="select-control" data-select-root="auth"><input id="auth" role="combobox" aria-required="true" aria-autocomplete="list"></div>
+          <div data-options-for="auth" role="listbox" hidden><button type="button" role="option">Yes</button><button type="button" role="option">No</button></div>
+        </section>
+        <section class="field">
+          <label for="essential">After reviewing the job description, are you able to perform the essential functions of this position, with or without reasonable accommodation?*</label>
+          <div class="select-control" data-select-root="essential"><input id="essential" role="combobox" aria-required="true" aria-autocomplete="list"></div>
+          <div data-options-for="essential" role="listbox" hidden><button type="button" role="option">Yes</button><button type="button" role="option">No</button></div>
+        </section>
+        <button type="submit">Submit application</button>
+      </form>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__submittedValues = null;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    const openOptions = (input) => {
+      const options = document.querySelector(`[data-options-for="${input.id}"]`);
+      if (options) options.hidden = false;
+    };
+    for (const input of document.querySelectorAll("[role='combobox']")) {
+      input.addEventListener("click", () => openOptions(input));
+      input.addEventListener("focus", () => openOptions(input));
+      input.addEventListener("input", () => openOptions(input));
+    }
+    for (const option of document.querySelectorAll("[role='option']")) {
+      option.addEventListener("click", () => {
+        const list = option.closest("[data-options-for]");
+        const id = list.dataset.optionsFor;
+        const input = document.getElementById(id);
+        const root = document.querySelector(`[data-select-root="${id}"]`);
+        input.dataset.selected = option.textContent.trim();
+        input.value = "";
+        root.querySelector("[data-token]")?.remove();
+        root.querySelector("[aria-label='Clear selections']")?.remove();
+        root.insertAdjacentHTML("afterbegin", `<span data-token>${option.textContent.trim()}</span><button type="button" aria-label="Clear selections">x</button>`);
+        list.hidden = true;
+      });
+    }
+    const finish = (event) => {
+      event.preventDefault();
+      globalThis.__submittedValues = {
+        first: document.getElementById("first").value,
+        last: document.getElementById("last").value,
+        email: document.getElementById("email").value,
+        location: document.getElementById("location").dataset.selected || "",
+        auth: document.getElementById("auth").dataset.selected || "",
+        essential: document.getElementById("essential").dataset.selected || ""
+      };
+      if (Object.values(globalThis.__submittedValues).every(Boolean)) {
+        document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+      }
+    };
+    document.querySelector("form").addEventListener("submit", finish);
+    document.querySelector("button[type='submit']").addEventListener("click", finish);
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "IT Auditor - SOC",
+    company: "A-LIGN External",
+    applicant: {
+      firstName: "Siddhant",
+      lastName: "Singh",
+      email: "siddhantsingh@myyahoo.com",
+      location: "Singapore",
+      defaultMissingLegalYes: true
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__submittedValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(values, {
+    first: "Siddhant",
+    last: "Singh",
+    email: "siddhantsingh@myyahoo.com",
+    location: "Singapore",
+    auth: "Yes",
+    essential: "Yes"
   });
 });
 

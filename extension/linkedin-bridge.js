@@ -1,8 +1,11 @@
+(() => {
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.16";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.29";
+if (globalThis.__careerpilotLinkedInBridgeVersion === CAREERPILOT_LINKEDIN_BRIDGE_VERSION) return;
+globalThis.__careerpilotLinkedInBridgeVersion = CAREERPILOT_LINKEDIN_BRIDGE_VERSION;
 let careerPilotStopRequested = false;
 let careerPilotEasyApplySessionActive = false;
 let careerPilotLastApplicationRoot = null;
@@ -231,6 +234,29 @@ function isExternalCompletionPrompt(text) {
     && !/application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number|upload resume|review your application/i.test(text);
 }
 
+function isExternalProfileSharePrompt(text) {
+  return /share your profile/i.test(text)
+    && /share your full profile|increase your chance of being viewed/i.test(text)
+    && /\bcontinue\b/i.test(text)
+    && !/application powered by linkedin|submitting this application|contact info|phone country code|mobile phone number|upload resume|review your application/i.test(text);
+}
+
+function activeExternalHandoffDialog() {
+  return Array.from(document.querySelectorAll("dialog, [role='dialog'], [aria-modal='true'], .artdeco-modal, .artdeco-modal-overlay, #artdeco-modal-outlet > div"))
+    .filter(visible)
+    .find((dialog) => isExternalProfileSharePrompt(clean(dialog.innerText || dialog.textContent || ""))) || null;
+}
+
+function externalDestinationFromDialog(dialog) {
+  if (!dialog) return "";
+  for (const link of Array.from(dialog.querySelectorAll("a[href]")).filter(visible)) {
+    const label = actionText(link);
+    const externalUrl = externalDestinationFromUrl(link.href);
+    if (externalUrl && /\bcontinue\b|apply|company|website/i.test(label)) return externalUrl;
+  }
+  return "";
+}
+
 function globalApplicationStepAction(includeDisabled = false) {
   if (!careerPilotEasyApplySessionActive || !hasApplicationSessionMarkers()) return null;
   const candidates = (includeDisabled ? allControls(document) : controls(document))
@@ -376,6 +402,7 @@ function activeEasyApplyDialog() {
     .map((dialog) => {
       const text = clean(dialog.innerText || dialog.textContent || "");
       if (isExternalCompletionPrompt(text)) return { dialog, score: -999, area: Number.MAX_SAFE_INTEGER };
+      if (isExternalProfileSharePrompt(text)) return { dialog, score: -999, area: Number.MAX_SAFE_INTEGER };
       const heading = clean(dialog.querySelector("h1, h2, h3, [role='heading']")?.innerText || "");
       const classes = typeof dialog.className === "string" ? dialog.className : "";
       const fingerprint = `${classes} ${dialog.getAttribute("data-test-modal") || ""} ${dialog.getAttribute("aria-label") || ""} ${text}`.toLowerCase();
@@ -672,11 +699,33 @@ function externalDestinationFromUrl(value) {
   }
 }
 
+function linkedinJobIdFromUrl(value) {
+  try {
+    const parsed = new URL(String(value || ""), window.location.href);
+    const hostname = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (!/(^|\.)linkedin\.com$/.test(hostname)) return "";
+    return parsed.searchParams.get("currentJobId")?.match(/\d{6,}/)?.[0]
+      || parsed.pathname.match(/\/jobs\/view\/(?:[^/?#]*?-)?(\d{6,})(?:\/|$)/i)?.[1]
+      || "";
+  } catch {
+    return "";
+  }
+}
+
+function sameLinkedInJobUrl(left, right) {
+  const leftId = linkedinJobIdFromUrl(left);
+  const rightId = linkedinJobIdFromUrl(right);
+  return Boolean(leftId && rightId && leftId === rightId);
+}
+
 async function clickApplyAndObserve(job, control, applyKind) {
   const beforeUrl = window.location.href;
   const anchor = control.closest("a[href]") || (control.tagName === "A" ? control : null);
   const rawAnchorUrl = anchor?.href || "";
   const directExternalUrl = externalDestinationFromUrl(rawAnchorUrl);
+  const officialEasyApplyRoute = /linkedin\.com\/jobs\/view\/.*\/apply\/?[^#]*openSDUIApplyFlow=true/i.test(rawAnchorUrl)
+    ? rawAnchorUrl
+    : "";
 
   if (applyKind === "external" && directExternalUrl) {
     return {
@@ -696,15 +745,40 @@ async function clickApplyAndObserve(job, control, applyKind) {
     };
   }
 
+  if (applyKind === "easy" && officialEasyApplyRoute) {
+    return {
+      status: "apply_click_no_effect",
+      message: "CareerPilot found LinkedIn's official Easy Apply route and will open it directly.",
+      externalUrl: officialEasyApplyRoute,
+      evidence: {
+        portal: "linkedin",
+        url: beforeUrl,
+        reachedUrl: beforeUrl,
+        externalUrl: officialEasyApplyRoute,
+        applyKind,
+        companion: "chrome_extension",
+        externalApplyAttempted: false,
+        reason: "linkedin_easy_apply_route_available",
+        jobId: job.id
+      }
+    };
+  }
+
   retryActionClick(control);
 
   const outcome = await waitUntil(() => {
     if (careerPilotStopRequested) return { kind: "cancelled" };
+    const externalDialog = activeExternalHandoffDialog();
+    if (externalDialog) return { kind: "external_dialog", dialog: externalDialog };
     if (activeEasyApplyDialog()) return { kind: "dialog" };
     if (hasSecurityBlock()) return { kind: "security" };
     if (hasClosedApplicationSignal()) return { kind: "closed" };
     if (hasSubmittedSignal()) return { kind: "submitted" };
-    if (window.location.href !== beforeUrl) return { kind: "navigated" };
+    if (window.location.href !== beforeUrl) {
+      const reachedUrl = window.location.href;
+      if (applyKind !== "external" && sameLinkedInJobUrl(beforeUrl, reachedUrl)) return null;
+      return { kind: "navigated" };
+    }
     return null;
   }, applyKind === "external" ? 12000 : 20000, 350);
 
@@ -731,6 +805,25 @@ async function clickApplyAndObserve(job, control, applyKind) {
     }
     return { status: "linkedin_easy_apply_opened" };
   }
+  if (outcome?.kind === "external_dialog") {
+    const externalUrl = externalDestinationFromDialog(outcome.dialog) || directExternalUrl || rawAnchorUrl;
+    return {
+      status: "continue_external_apply",
+      message: "CareerPilot found LinkedIn's external application handoff for this job.",
+      externalUrl,
+      evidence: {
+        portal: "linkedin",
+        url: beforeUrl,
+        reachedUrl: window.location.href,
+        externalUrl,
+        applyKind,
+        companion: "chrome_extension",
+        externalApplyAttempted: true,
+        reason: "linkedin_external_profile_share_prompt",
+        jobId: job.id
+      }
+    };
+  }
   if (outcome?.kind === "cancelled") return cancellationResult();
   if (outcome?.kind === "security") {
     return {
@@ -756,7 +849,8 @@ async function clickApplyAndObserve(job, control, applyKind) {
   }
 
   const reachedUrl = window.location.href;
-  const externalUrl = directExternalUrl || rawAnchorUrl || (reachedUrl !== beforeUrl ? reachedUrl : "");
+  const sameLinkedInJob = sameLinkedInJobUrl(beforeUrl, reachedUrl);
+  const externalUrl = directExternalUrl || rawAnchorUrl || (!sameLinkedInJob && reachedUrl !== beforeUrl ? reachedUrl : "");
   const evidence = {
     portal: "linkedin",
     url: beforeUrl,
@@ -766,17 +860,18 @@ async function clickApplyAndObserve(job, control, applyKind) {
     companion: "chrome_extension",
     externalApplyAttempted: true,
     jobId: job.id,
-    handoff: {
+    reason: sameLinkedInJob && applyKind !== "external" ? "linkedin_same_job_tracking_navigation" : "linkedin_apply_click_no_form"
+  };
+
+  if (applyKind === "external" || outcome?.kind === "navigated") {
+    evidence.handoff = {
       kind: "portal_login",
       portal: "external",
       url: externalUrl || reachedUrl || beforeUrl,
       jobUrl: beforeUrl,
       reason: "CareerPilot opened the employer application page because this LinkedIn job does not have Easy Apply.",
       actionLabel: "Open employer portal"
-    }
-  };
-
-  if (applyKind === "external" || outcome?.kind === "navigated") {
+    };
     return {
       status: "continue_external_apply",
       message: "CareerPilot opened the external application portal for this LinkedIn job.",
@@ -966,6 +1061,27 @@ function normalizeFieldValue(input, value) {
   return String(normalized);
 }
 
+function isRequiredControl(control) {
+  return Boolean(
+    control.required ||
+    control.getAttribute("aria-required") === "true" ||
+    /\*/.test(fieldLabel(control))
+  );
+}
+
+function looksLikeTypeahead(control, label = "") {
+  const descriptor = clean([
+    control.getAttribute("role"),
+    control.getAttribute("aria-autocomplete"),
+    control.getAttribute("aria-controls"),
+    control.getAttribute("aria-owns"),
+    control.getAttribute("aria-haspopup"),
+    typeof control.className === "string" ? control.className : ""
+  ].filter(Boolean).join(" ")).toLowerCase();
+  if (/combobox|list|typeahead|autocomplete/.test(descriptor)) return true;
+  return /location|city|state|province|country/.test(label) && Boolean(control.getAttribute("aria-controls") || control.getAttribute("aria-owns"));
+}
+
 function questionRootFor(control, fallbackRoot) {
   return control.closest("[data-test-form-element], .jobs-easy-apply-form-section__grouping, .fb-dash-form-element, fieldset, [data-test-text-entity-list-form-component], [data-test-single-line-text-form-component]")
     || control.parentElement
@@ -990,6 +1106,43 @@ function questionTextFor(control, fallbackRoot) {
 function customChoiceAlreadySelected(control) {
   const value = clean(control.value || control.getAttribute("data-value") || control.getAttribute("aria-valuetext") || control.innerText || "");
   return Boolean(value && !/select|choose|please select|pick one/i.test(value));
+}
+
+async function chooseTypeaheadValue(control, value, question, job) {
+  if (!value) return "";
+  safeClick(control);
+  setNativeValue(control, value);
+  control.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true }));
+  await delay(450);
+
+  const optionElements = await waitUntil(() => {
+    const listboxId = control.getAttribute("aria-controls") || control.getAttribute("aria-owns");
+    const listbox = listboxId ? document.getElementById(listboxId) : null;
+    const candidates = Array.from((listbox || document).querySelectorAll("[role='option'], [data-test-dropdown-option], .artdeco-typeahead__result, .basic-typeahead__selectable"))
+      .filter(visible);
+    return candidates.length ? candidates : null;
+  }, 2500, 150);
+
+  if (optionElements?.length) {
+    const options = optionElements.map((element) => ({
+      element,
+      label: clean(element.innerText || element.textContent || element.getAttribute("aria-label") || ""),
+      value: element.getAttribute("data-value") || element.getAttribute("value") || clean(element.innerText || element.textContent || "")
+    }));
+    const matchedElement = matchOptionElement(optionElements, value);
+    const selected = (matchedElement ? options.find((option) => option.element === matchedElement) : null)
+      || choiceForQuestion(question, options, job)
+      || options[0];
+    if (selected?.element) {
+      safeClick(selected.element);
+      await delay(500);
+      return clean(selected.label || selected.value || control.value).slice(0, 120);
+    }
+  }
+
+  control.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+  await delay(350);
+  return customChoiceAlreadySelected(control) ? clean(control.value || value).slice(0, 120) : "";
 }
 
 async function fillCustomChoices(root, job) {
@@ -1066,7 +1219,7 @@ async function attachResume(job) {
 
 function isConfidentTextValue(value, job) {
   const fallback = job.unknownQuestionFallback || "*";
-  return Boolean(value) && value !== fallback && value !== "*";
+  return Boolean(value) && value !== fallback && value !== "*" && !/^n\/?a$/i.test(value);
 }
 
 async function fillVisibleFields(job) {
@@ -1083,11 +1236,17 @@ async function fillVisibleFields(job) {
     if (clean(input.value)) continue;
     const label = fieldLabel(input);
     const value = normalizeFieldValue(input, valueForLabel(label, job, input));
+    if (looksLikeTypeahead(input, label) && isConfidentTextValue(value, job)) {
+      const selected = await chooseTypeaheadValue(input, value, label, job);
+      if (selected) filled.push({ field: label.slice(0, 80), value: selected });
+      continue;
+    }
     if (isConfidentTextValue(value, job)) {
       setNativeValue(input, value);
       filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
       continue;
     }
+    const required = isRequiredControl(input);
     pending.push({
       id: `q${pending.length}`,
       label,
@@ -1095,7 +1254,7 @@ async function fillVisibleFields(job) {
       options: undefined,
       apply: (answer) => {
         const next = normalizeFieldValue(input, answer || value);
-        if (!next) return null;
+        if (!next || (!required && !isConfidentTextValue(next, job))) return null;
         setNativeValue(input, next);
         return String(next).slice(0, 120);
       }
@@ -1320,7 +1479,7 @@ async function clickStepAndVerify(action, root) {
       if (careerPilotStopRequested) return { kind: "cancelled" };
       if (hasSecurityBlock()) return { kind: "security" };
       if (hasClosedApplicationSignal()) return { kind: "closed" };
-      if (hasAppliedJobSignal()) return { kind: "submitted" };
+      if (hasSubmittedSignal() || hasAppliedJobSignal()) return { kind: "submitted" };
       const nextRoot = activeApplicationRoot();
       if (!nextRoot) return null;
       const nextAction = findStepAction(nextRoot) || globalApplicationStepAction();
@@ -1339,7 +1498,13 @@ async function clickStepAndVerify(action, root) {
     if (finalAction && actionRank[finalAction.kind] > actionRank[action.kind]) {
       return { changed: true, transition: { kind: "step_changed", root: activeApplicationRoot() || currentRoot, reason: "action_advanced_after_wait" } };
     }
-    if (action.kind === "submit" && hasAppliedJobSignal()) return { changed: true, transition: { kind: "submitted" } };
+    if (action.kind === "submit" && (hasSubmittedSignal() || hasAppliedJobSignal())) return { changed: true, transition: { kind: "submitted" } };
+    const finalRoot = activeApplicationRoot() || currentRoot;
+    const blockers = requiredBlockers(finalRoot);
+    const validation = validationMessages(finalRoot);
+    if (blockers.length || validation.length) {
+      return { changed: false, reason: "validation_blocked", blockers, validation };
+    }
     await delay(700);
   }
 
@@ -1352,7 +1517,7 @@ async function completeLinkedInEasyApply(job) {
   // has been clicked, keep recognizing later form steps even when the original
   // "Apply to" heading and legacy Easy Apply classes disappear.
   careerPilotEasyApplySessionActive = true;
-  const initialDialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 15000, 350);
+  const initialDialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal() || hasAppliedJobSignal(), 15000, 350);
   if (careerPilotStopRequested) return cancellationResult();
   if (hasSecurityBlock()) {
     return {
@@ -1370,7 +1535,7 @@ async function completeLinkedInEasyApply(job) {
       evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed" }
     };
   }
-  if (hasAppliedJobSignal() && !activeApplicationRoot()) {
+  if (hasSubmittedSignal() || (hasAppliedJobSignal() && !activeApplicationRoot())) {
     careerPilotEasyApplySessionActive = false;
     careerPilotLastApplicationRoot = null;
     return {
@@ -1394,7 +1559,7 @@ async function completeLinkedInEasyApply(job) {
 
   for (let step = 0; step < 12; step += 1) {
     if (careerPilotStopRequested) return cancellationResult();
-    const dialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasAppliedJobSignal(), 12000, 300);
+    const dialog = await waitUntil(() => careerPilotStopRequested || activeApplicationRoot() || hasSecurityBlock() || hasClosedApplicationSignal() || hasSubmittedSignal() || hasAppliedJobSignal(), 12000, 300);
     if (careerPilotStopRequested) return cancellationResult();
     if (hasSecurityBlock()) {
       return {
@@ -1412,7 +1577,7 @@ async function completeLinkedInEasyApply(job) {
         evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", reason: "applications_closed", filledFields, attachedResume, actionTrace }
       };
     }
-    if (hasAppliedJobSignal() && !activeApplicationRoot()) {
+    if (hasSubmittedSignal() || (hasAppliedJobSignal() && !activeApplicationRoot())) {
       careerPilotEasyApplySessionActive = false;
       careerPilotLastApplicationRoot = null;
       return {
@@ -1491,7 +1656,7 @@ async function completeLinkedInEasyApply(job) {
     if (result.transition?.kind === "cancelled") return cancellationResult();
     if (result.transition?.kind === "security") continue;
     if (result.transition?.kind === "closed") continue;
-    if (result.transition?.kind === "submitted" || (action.kind === "submit" && hasAppliedJobSignal())) {
+    if (result.transition?.kind === "submitted" || (action.kind === "submit" && (hasSubmittedSignal() || hasAppliedJobSignal()))) {
       careerPilotEasyApplySessionActive = false;
       careerPilotLastApplicationRoot = null;
       return {
@@ -1502,6 +1667,14 @@ async function completeLinkedInEasyApply(job) {
       };
     }
     if (!result.changed) {
+      if (result.reason === "validation_blocked" && (result.blockers?.length || result.validation?.length)) {
+        const namedIssues = Array.from(new Set([...(result.blockers || []), ...(result.validation || [])])).slice(0, 5);
+        return {
+          status: "needs_user_info",
+          message: `LinkedIn needs an answer for: ${namedIssues.join("; ")}.`,
+          evidence: { portal: "linkedin", url: window.location.href, companion: "chrome_extension", attachedResume, filledFields, blockers: result.blockers || [], validation: result.validation || [], actionTrace }
+        };
+      }
       return {
         status: "failed",
         message: `CareerPilot clicked ${action.kind === "next" ? "Next" : action.kind === "review" ? "Review" : "Submit"}, but LinkedIn did not advance the form.`,
@@ -1625,3 +1798,4 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   return undefined;
 });
+})();

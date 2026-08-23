@@ -15,6 +15,40 @@ test("drafts can be removed with their non-submitted queue attempt", async () =>
   assert.match(button, /method: "DELETE"/);
 });
 
+test("dashboard action list shows a delete control before each job", async () => {
+  const component = await readFile(new URL("../src/components/application-dashboard-charts.tsx", import.meta.url), "utf8");
+  const route = await readFile(new URL("../src/app/api/applications/[id]/route.ts", import.meta.url), "utf8");
+
+  assert.match(route, /export async function DELETE/);
+  assert.match(component, /async function deleteRow\(row: ApplicationRow\)/);
+  assert.match(component, /fetch\(`\/api\/applications\/\$\{row\.id\}`,\s*\{\s*method: "DELETE"/s);
+
+  const rowStart = component.indexOf("<article key={row.id}");
+  assert.notEqual(rowStart, -1);
+  const rowSource = component.slice(rowStart, component.indexOf("<Link href={row.jobHref}", rowStart));
+  const deleteControlIndex = rowSource.indexOf("aria-label={`Delete ${row.title} from the action list`}");
+  const titleIndex = rowSource.indexOf(">{row.title}</p>");
+
+  assert.ok(deleteControlIndex >= 0);
+  assert.ok(titleIndex > deleteControlIndex);
+  assert.match(rowSource, /<Trash2/);
+  assert.match(rowSource, /<span>Delete<\/span>/);
+});
+
+test("closed source jobs use a clean requisition-closed dashboard label", async () => {
+  const component = await readFile(new URL("../src/components/application-dashboard-charts.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../src/app/(workspace)/dashboard/page.tsx", import.meta.url), "utf8");
+  const availability = await readFile(new URL("../src/lib/job-availability.ts", import.meta.url), "utf8");
+  const callback = await readFile(new URL("../src/app/api/autopilot/runner-callback/route.ts", import.meta.url), "utf8");
+
+  assert.match(component, /JOB_REQUISITION_CLOSED_TEXT/);
+  assert.match(page, /application\.job_listing\.status === "unavailable"[\s\S]*JOB_REQUISITION_CLOSED_TEXT/);
+  assert.match(availability, /reason: JOB_REQUISITION_CLOSED_TEXT/);
+  assert.match(callback, /callbackIndicatesRequisitionClosed/);
+  assert.match(callback, /sourceClosed \? "unavailable" : "failed"/);
+  assert.doesNotMatch(component, /Job no longer available to apply/);
+});
+
 test("technical runner failures do not create irrelevant input drafts", async () => {
   const callback = await readFile(new URL("../src/app/api/autopilot/runner-callback/route.ts", import.meta.url), "utf8");
   assert.match(callback, /hasActionableUserInput/);
@@ -41,5 +75,5 @@ test("autopilot stop and queue removal notify the current Chrome companion", asy
   assert.match(background, /sendResponse\(\{ ok: true, started: true, runId: payload\?\.runId \|\| null \}\)/);
   assert.doesNotMatch(background, /activeBatchPromise\.then\(\(result\) => sendResponse/);
   assert.match(background, /isStopRequested\(job\.__careerpilotRunId/);
-  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.16"/);
+  assert.match(siteBridge, /const EXTENSION_VERSION = "0\.5\.29"/);
 });

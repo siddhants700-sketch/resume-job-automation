@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>CP:starting</title>
+  </head>
+  <body>
+    <pre id="status">starting</pre>
+    <script>
+      const lines = [];
+      const out = document.getElementById("status");
+      function setStatus(label, detail) {
+        const text = `CP:${label}${detail ? `:${detail}` : ""}`.slice(0, 180);
+        document.title = text;
+        lines.push(`${new Date().toISOString()} ${text}`);
+        out.textContent = lines.slice(-20).join("\n");
+      }
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data || {};
+        if (data.source !== "careerpilot-extension") return;
+        const payload = data.payload || {};
+        setStatus(data.type || "extension", payload.message || payload.error || JSON.stringify(payload).slice(0, 100));
+      });
+
+      async function main() {
+        const me = await fetch("/api/auth/me", { cache: "no-store" }).then((response) => response.json().catch(() => ({}))).catch((error) => ({ error: String(error) }));
+        if (!me.user) {
+          setStatus("not-authenticated");
+          return;
+        }
+        setStatus("user", `${me.user.email || me.user.full_name || me.user.id}`);
+        window.postMessage({ source: "careerpilot-web", type: "CAREERPILOT_EXTENSION_PING", payload: {} }, window.location.origin);
+      }
+      main();
+    </script>
+  </body>
+</html>

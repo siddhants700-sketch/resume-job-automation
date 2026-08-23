@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, ClipboardList, ExternalLink, Gauge, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, ExternalLink, Gauge, Loader2, Search, Trash2 } from "lucide-react";
+import { JOB_REQUISITION_CLOSED_TEXT } from "@/lib/application-status";
 
 type Outcome = {
   key: "all" | "submitted" | "needs_user_info" | "failed";
@@ -28,9 +29,11 @@ type TrendPoint = {
 
 type ApplicationRow = {
   id: string;
+  jobId: string;
   title: string;
   company: string;
   location: string;
+  availability: "available" | "unavailable";
   status: "submitted" | "needs_user_info" | "failed";
   statusLabel: string;
   method: string;
@@ -71,13 +74,77 @@ export function ApplicationDashboardCharts({
 }) {
   const router = useRouter();
   const [activeStatus, setActiveStatus] = useState<Outcome["key"]>("all");
+  const [visibleRows, setVisibleRows] = useState(rows);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
   const total = outcomes.find((outcome) => outcome.key === "all")?.value ?? 0;
   const maxMethod = Math.max(1, ...methods.map((item) => item.value));
   const maxTrend = Math.max(1, ...trend.map((item) => item.applied + item.needsInput + item.unable));
   const filteredRows = useMemo(
-    () => rows.filter((row) => activeStatus === "all" || row.status === activeStatus),
-    [activeStatus, rows]
+    () => visibleRows.filter((row) => activeStatus === "all" || row.status === activeStatus),
+    [activeStatus, visibleRows]
   );
+
+  useEffect(() => {
+    setVisibleRows(rows);
+  }, [rows]);
+
+  useEffect(() => {
+    const checkableRows = rows.filter((row) => row.status !== "submitted" && row.availability !== "unavailable");
+    if (!checkableRows.length) return;
+
+    let cancelled = false;
+    async function checkAvailability() {
+      setCheckingAvailability(true);
+      try {
+        const response = await fetch("/api/jobs/availability/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ applicationIds: checkableRows.map((row) => row.id) })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error ?? "Could not check job availability.");
+        const unavailableIds = new Set(Array.isArray(data.unavailableApplicationIds) ? data.unavailableApplicationIds : []);
+        if (!cancelled && unavailableIds.size) {
+          setVisibleRows((current) =>
+            current.map((row) =>
+              unavailableIds.has(row.id)
+                ? { ...row, availability: "unavailable", reason: JOB_REQUISITION_CLOSED_TEXT }
+                : row
+            )
+          );
+        }
+      } catch {
+        if (!cancelled) setMessage("Could not refresh job availability right now.");
+      } finally {
+        if (!cancelled) setCheckingAvailability(false);
+      }
+    }
+
+    void checkAvailability();
+    return () => {
+      cancelled = true;
+    };
+  }, [rows]);
+
+  async function deleteRow(row: ApplicationRow) {
+    const confirmed = window.confirm(`Remove "${row.title}" from the dashboard?`);
+    if (!confirmed) return;
+    setDeletingId(row.id);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/applications/${row.id}`, { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Could not delete this job result.");
+      setVisibleRows((current) => current.filter((item) => item.id !== row.id));
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not delete this job result.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -180,46 +247,83 @@ export function ApplicationDashboardCharts({
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Action list</p>
             <h2 className="mt-2 text-xl font-semibold text-ink">Recent application results</h2>
             <p className="mt-1 text-sm text-slate-600">Click Needs input to answer the question; failed jobs stay here without sending an email.</p>
+            {checkingAvailability ? (
+              <p className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                Checking saved jobs...
+              </p>
+            ) : null}
+            {message ? <p className="mt-2 text-xs font-semibold text-rose-700">{message}</p> : null}
           </div>
           <Link href="/applications/applied" className="focus-ring glass-secondary inline-flex w-fit items-center gap-2 px-3 py-2 text-sm font-semibold hover:bg-white">
             All records
           </Link>
         </div>
         <div className="mt-5 space-y-3">
-          {filteredRows.length ? filteredRows.map((row) => (
-            <article key={row.id} className="rounded-2xl border border-white/65 bg-white/64 p-4 shadow-sm backdrop-blur-xl">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold text-ink">{row.title}</p>
-                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusPills[row.status]}`}>{row.statusLabel}</span>
+          {filteredRows.length ? filteredRows.map((row) => {
+            const unavailable = row.availability === "unavailable";
+            return (
+              <article key={row.id} className={`rounded-2xl border p-4 shadow-sm backdrop-blur-xl transition ${unavailable ? "border-slate-200 bg-slate-100/72" : "border-white/65 bg-white/64"}`}>
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="flex min-w-0 flex-1 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void deleteRow(row)}
+                      disabled={deletingId === row.id}
+                      aria-label={`Delete ${row.title} from the action list`}
+                      title={`Delete ${row.title} from the action list`}
+                      className="focus-ring glass-secondary inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-55"
+                    >
+                      {deletingId === row.id ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />}
+                      <span>Delete</span>
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className={`font-semibold ${unavailable ? "text-slate-500" : "text-ink"}`}>{row.title}</p>
+                        <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusPills[row.status]}`}>{row.statusLabel}</span>
+                        {unavailable ? (
+                          <span className="inline-flex rounded-full border border-slate-300 bg-slate-200/80 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                            {JOB_REQUISITION_CLOSED_TEXT}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600">{row.company} - {row.location}</p>
+                      <p className={`mt-2 text-sm leading-6 ${unavailable ? "font-semibold text-slate-500" : "text-slate-600"}`}>
+                        {unavailable ? JOB_REQUISITION_CLOSED_TEXT : row.reason}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold capitalize text-slate-500">{formatMethod(row.method)}</p>
+                    </div>
                   </div>
-                  <p className="mt-1 text-sm text-slate-600">{row.company} - {row.location}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{row.reason}</p>
-                  <p className="mt-1 text-xs font-semibold capitalize text-slate-500">{formatMethod(row.method)}</p>
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  {row.inputHref ? (
-                    <Link href={row.inputHref} className="focus-ring glass-primary px-3 py-2 text-xs font-semibold hover:brightness-105">
-                      Give input
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {row.inputHref ? (
+                      <Link href={row.inputHref} className="focus-ring glass-primary px-3 py-2 text-xs font-semibold hover:brightness-105">
+                        Give input
+                      </Link>
+                    ) : null}
+                    <Link href={row.jobHref} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
+                      Job
                     </Link>
-                  ) : null}
-                  <Link href={row.jobHref} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
-                    Job
-                  </Link>
-                  {row.resumeHref ? (
-                    <Link href={row.resumeHref} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
-                      Resume
-                    </Link>
-                  ) : null}
-                  <a href={row.siteUrl} target="_blank" rel="noreferrer" className="focus-ring glass-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold hover:bg-white">
-                    Site
-                    <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-                  </a>
+                    {row.resumeHref ? (
+                      <Link href={row.resumeHref} className="focus-ring glass-secondary px-3 py-2 text-xs font-semibold hover:bg-white">
+                        Resume
+                      </Link>
+                    ) : null}
+                    {unavailable ? (
+                      <span aria-disabled="true" className="glass-secondary inline-flex cursor-not-allowed items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-400">
+                        Site
+                        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                      </span>
+                    ) : (
+                      <a href={row.siteUrl} target="_blank" rel="noreferrer" className="focus-ring glass-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold hover:bg-white">
+                        Site
+                        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </article>
-          )) : (
+              </article>
+            );
+          }) : (
             <p className="rounded-2xl border border-dashed border-line bg-white/50 p-5 text-sm text-slate-600">No records match this filter yet.</p>
           )}
         </div>

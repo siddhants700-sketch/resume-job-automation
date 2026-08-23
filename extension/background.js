@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.16";
+const EXTENSION_VERSION = "0.5.29";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -240,6 +240,19 @@ async function linkedInFrameIds(tabId) {
   }
 }
 
+async function injectLinkedInBridge(tabId) {
+  if (!tabId) return false;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      files: ["linkedin-bridge.js"]
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function usefulLinkedInResponse(response) {
   if (!response || typeof response !== "object") return false;
   if (response.open) return true;
@@ -249,12 +262,26 @@ function usefulLinkedInResponse(response) {
 
 async function messageLinkedInFrames(tabId, message) {
   const frameIds = await linkedInFrameIds(tabId);
+  const runId = message?.job?.__careerpilotRunId || "";
+  const frameTimeoutMs = message.type === "LINKEDIN_EASY_APPLY_STATE"
+    ? 1600
+    : ["APPLY_LINKEDIN_JOB", "CONTINUE_LINKEDIN_EASY_APPLY"].includes(message.type)
+      ? 120000
+      : 45000;
+  const sendFrameMessage = (frameId, payload, timeoutMs = frameTimeoutMs) => Promise.race([
+    chrome.tabs.sendMessage(tabId, payload, { frameId }).catch(() => null),
+    waitForStopOrTimeout(timeoutMs, runId).then((stopped) => stopped ? stoppedResultForJob(message?.job) : null)
+  ]);
   const stateResponses = await Promise.all(
     frameIds.map(async (frameId) => ({
       frameId,
-      response: await chrome.tabs.sendMessage(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }, { frameId }).catch(() => null)
+      response: await sendFrameMessage(frameId, { type: "LINKEDIN_EASY_APPLY_STATE" }, 1600)
     }))
   );
+  const stoppedState = stateResponses.find((item) => item.response?.status === "cancelled");
+  if (stoppedState?.response) return stoppedState.response;
+  const hasBridgeResponse = stateResponses.some((item) => usefulLinkedInResponse(item.response));
+  if (message.type !== "LINKEDIN_EASY_APPLY_STATE" && !hasBridgeResponse) return null;
   const openFrame = stateResponses.find((item) => item.response?.open);
   const targetFrames = openFrame
     ? [openFrame.frameId]
@@ -267,7 +294,7 @@ async function messageLinkedInFrames(tabId, message) {
   const responses = await Promise.all(
     targetFrames.map(async (frameId) => ({
       frameId,
-      response: await chrome.tabs.sendMessage(tabId, nextMessage, { frameId }).catch(() => null)
+      response: await sendFrameMessage(frameId, nextMessage)
     }))
   );
   const preferred = responses.find((item) => item.response?.status === "submitted")
@@ -282,14 +309,20 @@ async function messageLinkedInFrames(tabId, message) {
 
 async function sendTabMessageWithRetry(tabId, message) {
   let lastError = null;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  const runId = message?.job?.__careerpilotRunId || "";
+  const maxAttempts = message.type === "LINKEDIN_EASY_APPLY_STATE" ? 5 : 6;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (runId && await isStopRequested(runId)) return stoppedResultForJob(message?.job);
     try {
       const response = await messageLinkedInFrames(tabId, message);
       if (response) return response;
     } catch (error) {
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 650));
+    if (attempt === 0 && message.type !== "LINKEDIN_EASY_APPLY_STATE") {
+      await injectLinkedInBridge(tabId);
+    }
+    if (await waitForStopOrTimeout(650, runId)) return stoppedResultForJob(message?.job);
   }
   throw lastError || new Error("Could not reach CareerPilot content script.");
 }
@@ -298,12 +331,18 @@ async function ensureCurrentLinkedInBridge(tabId) {
   const current = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
   if (current?.version === EXTENSION_VERSION) return { reloaded: false, diagnostics: current };
 
+  await injectLinkedInBridge(tabId);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const injected = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
+  if (injected?.version === EXTENSION_VERSION) return { reloaded: false, injected: true, diagnostics: injected };
+
   // Chrome does not replace content scripts inside tabs that were already open
   // when an unpacked extension was updated. Reload once so every batch uses the
   // bridge packaged with this service worker.
   await chrome.tabs.reload(tabId).catch(() => null);
   await waitForTab(tabId);
   await new Promise((resolve) => setTimeout(resolve, 900));
+  await injectLinkedInBridge(tabId);
   const diagnostics = await sendTabMessageWithRetry(tabId, { type: "LINKEDIN_EASY_APPLY_STATE" }).catch(() => null);
   return { reloaded: true, diagnostics };
 }
@@ -622,6 +661,23 @@ async function isJobExcluded(jobId) {
   return Array.isArray(state.excludedJobIds) && state.excludedJobIds.includes(jobId);
 }
 
+function stoppedResultForJob(job, url = "") {
+  return {
+    status: "cancelled",
+    message: "Batch stopped before CareerPilot submitted this application.",
+    evidence: { portal: "linkedin", url: url || job?.url || "", companion: "chrome_extension", stopped: true }
+  };
+}
+
+async function waitForStopOrTimeout(timeoutMs, runId = "") {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (runId && await isStopRequested(runId)) return true;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(350, Math.max(0, deadline - Date.now()))));
+  }
+  return Boolean(runId && await isStopRequested(runId));
+}
+
 async function stopActiveLinkedInApply(tabId) {
   if (!tabId) return;
   await chrome.tabs.sendMessage(tabId, { type: "STOP_LINKEDIN_APPLY" }).catch(() => null);
@@ -766,7 +822,24 @@ async function runGenericPortalApply(job) {
     /portalcareer/i.test(window.location.pathname)
     || /career opportunities:\s*apply|apply for|my documents|profile information/i.test(pageText())
   );
-  const hasSecurityBlock = () => /captcha|verification code|one-time password|otp|security check|verify your identity|verify your email|check your email|authenticator|single sign-on|sso/i.test(pageText());
+  const hasSecurityBlock = () => {
+    const text = pageText();
+    const activeCaptcha = /captcha/i.test(text)
+      && !/protected by\s+recaptcha/i.test(text)
+      && /captcha|i'm not a robot|select all|verify|challenge|security check|unusual traffic/i.test(text);
+    return activeCaptcha || /verification code|one-time password|\botp\b|security check|verify your identity|verify your email|check your email|authenticator|\bsingle[-\s]?sign[-\s]?on\b|\bsso\b/i.test(text);
+  };
+  const portalIdentityBlocker = () => {
+    const text = pageText();
+    if (/singpass/i.test(text)) return "Singpass identity sign-in is required.";
+    if (/are you a current .*employee|current .*employee/i.test(text) && /sign[- ]?in|login|identity/i.test(text)) {
+      return "The portal needs you to answer the current-employee or identity sign-in prompt.";
+    }
+    if (/identity provider|government digital identity|national digital identity|saml|openid/i.test(text)) {
+      return "The portal requires an identity-provider sign-in step.";
+    }
+    return "";
+  };
   const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
   const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
   const hasLoginFailure = () => /incorrect (?:email|username|password)|invalid (?:email|username|password|credentials)|password.*(?:incorrect|invalid)|unable to sign in|login failed|sign-in failed|we could not sign you in/i.test(pageText());
@@ -881,14 +954,50 @@ async function runGenericPortalApply(job) {
       .filter((control) => pattern.test(controlText(control)) && !control.disabled);
   }
 
+  async function acceptCookiePrompts() {
+    const controls = findControls(/^(accept all(?: cookies)?|accept(?: cookies)?|agree|allow all|save cookie settings)$/i)
+      .filter((control) => {
+        const label = controlText(control);
+        const container = control.closest("[role='dialog'], .modal, .cookie, .cookies, .cookie-banner, .privacy, .consent, .cmp, .ot-sdk-container")
+          || control.parentElement;
+        const text = clean(container?.innerText || container?.textContent || label);
+        return /cookie|cookies|tracking|strictly necessary|performance cookies|functional cookies|targeting cookies|privacy and cookies/i.test(text)
+          && !/application.*privacy|candidate privacy|data privacy statement|terms and conditions/i.test(text);
+      });
+    for (const control of controls.slice(0, 2)) {
+      activateControl(control);
+      await delay(500);
+    }
+    return controls.length > 0;
+  }
+
+  async function dismissNonApplicationPrompts() {
+    await acceptCookiePrompts();
+    const prompts = findControls(/^later$|^not now$|^maybe later$|^dismiss$|^close$/i)
+      .filter((control) => {
+        const label = controlText(control);
+        const container = control.closest("[role='dialog'], .modal, .toast, .notification, .snackbar, .alert, .bx--modal, .bx--toast-notification, .swal2-container")
+          || control.parentElement;
+        const text = clean(container?.innerText || container?.textContent || label);
+        if (/application|apply|candidate|question|resume|upload|sign in|log in|login/i.test(text) && !/update|new version|refresh|cookie|notice/i.test(text)) return false;
+        return /later|not now|maybe later/i.test(label)
+          || /update now|new version|refresh required|cookie notice|cookies policy/i.test(text);
+      });
+    for (const prompt of prompts.slice(0, 3)) {
+      activateControl(prompt);
+      await delay(400);
+    }
+  }
+
   function findApplicationEntryControl(includeGenericApply = false) {
     const controls = findControls(includeGenericApply
-      ? /apply manually|start application|continue application|apply now|^apply$/i
+      ? /apply manually|start application|continue application|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i
       : /apply manually|start application|continue application/i)
       .filter((control) => !/submit/i.test(controlText(control)));
     return (
       controls.find((control) => /apply manually/i.test(controlText(control))) ||
       controls.find((control) => /start application|continue application/i.test(controlText(control))) ||
+      controls.find((control) => /from device|upload (?:cv|resume)|submit your resume/i.test(controlText(control))) ||
       controls.find((control) => /^apply now$|^apply$/i.test(controlText(control))) ||
       null
     );
@@ -896,8 +1005,13 @@ async function runGenericPortalApply(job) {
 
   function activateControl(control) {
     if (!control) return false;
+    const hrefAttr = control instanceof HTMLAnchorElement ? control.getAttribute("href") || "" : "";
     const href = control instanceof HTMLAnchorElement ? control.href : "";
-    if (href && !/^javascript:/i.test(href)) {
+    const buttonLikeAnchor = control instanceof HTMLAnchorElement && (
+      !hrefAttr
+      || hrefAttr === "#"
+    );
+    if (href && !buttonLikeAnchor && !/^javascript:/i.test(href)) {
       window.location.assign(href);
       return true;
     }
@@ -956,6 +1070,23 @@ async function runGenericPortalApply(job) {
     };
   }
 
+  function portalStepSignature() {
+    const fields = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
+      .filter(visible)
+      .map((field) => {
+        const tag = field.tagName.toLowerCase();
+        const type = (field.getAttribute("type") || tag).toLowerCase();
+        return `${tag}:${type}:${fieldLabel(field).slice(0, 80)}:${clean(field.value).slice(0, 40)}:${field.checked ? "checked" : ""}`;
+      })
+      .join("|");
+    const actions = Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
+      .filter(visible)
+      .map((control) => controlText(control).slice(0, 80))
+      .filter(Boolean)
+      .join("|");
+    return clean(`${window.location.href} ${document.title} ${fields} ${actions} ${pageText().slice(0, 1000)}`);
+  }
+
   function continuationResult(reason) {
     const snapshot = portalAgentSnapshot();
     return {
@@ -1001,6 +1132,8 @@ async function runGenericPortalApply(job) {
     if (/github/.test(label)) return applicant.githubUrl || "";
     if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || job.unknownQuestionFallback || "*";
     if (/notice/.test(label)) return applicant.noticePeriod || job.unknownQuestionFallback || "*";
+    if (applicant.defaultMissingLegalYes === true && /authori|legally.*work|eligible.*work|right to work|work permit/.test(label)) return "Yes";
+    if (applicant.defaultMissingLegalYes === true && /essential functions|reasonable accommodation|perform.*function|perform.*duties/.test(label)) return "Yes";
     if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || job.unknownQuestionFallback || "*";
     if (/preferred language|language preference/.test(label)) return applicant.preferredLanguage || "English";
     if (/previously employed|previous employee|former employee|worked.*(?:for|at).*company/.test(label)) {
@@ -1194,6 +1327,29 @@ async function runGenericPortalApply(job) {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  const isAriaCombobox = (field) => {
+    if (!field || field.tagName?.toLowerCase() === "select") return false;
+    return field.getAttribute("role") === "combobox" || field.getAttribute("aria-autocomplete") === "list";
+  };
+
+  function comboboxRoot(field) {
+    return field.closest("[class*='select'], [data-testid*='select'], [data-automation-id], .form-field, .field, .application-question")
+      || field.parentElement?.parentElement
+      || field.parentElement
+      || field;
+  }
+
+  function comboboxHasSelection(field) {
+    const root = comboboxRoot(field);
+    if (!root) return false;
+    if (clean(field.dataset?.selected)) return true;
+    if (root.querySelector("[data-token]")) return true;
+    const hasClear = Array.from(root.querySelectorAll("button, [role='button']"))
+      .filter(visible)
+      .some((control) => /clear selection|clear selections|remove/i.test(controlText(control)));
+    return hasClear;
+  }
+
   async function attachResume() {
     if (!job.resume?.pdfBase64) return { uploaded: false, reason: "No generated resume was available." };
     const inputs = Array.from(document.querySelectorAll("input[type='file']"));
@@ -1252,6 +1408,47 @@ async function runGenericPortalApply(job) {
       opts.find((option) => text(option).includes(target) || target.includes(text(option))) ||
       null
     );
+  }
+
+  async function selectAriaComboboxOption(field, answer) {
+    if (!field || !answer || field.disabled || field.readOnly) return null;
+    const target = clean(answer);
+    if (!target) return null;
+    const beforeSelection = comboboxHasSelection(field);
+    const current = clean(field.value);
+    if (beforeSelection && current && normOpt(current) === normOpt(target)) return current;
+
+    field.click();
+    field.focus?.();
+    await delay(250);
+    if (!clean(field.value) || !normOpt(field.value).includes(normOpt(target))) {
+      setNativeValue(field, "");
+      await delay(100);
+      setNativeValue(field, target);
+      await delay(450);
+    }
+
+    const container = field.closest(".field, .form-field, .application-question, section, fieldset") || document.body;
+    const scopedOptions = Array.from(container.querySelectorAll("[role='option']")).filter(visible);
+    const options = scopedOptions.length ? scopedOptions : Array.from(document.querySelectorAll("[role='option']")).filter(visible);
+    const match = matchRadioOption(options.map((option) => ({
+      input: option,
+      label: clean(option.innerText || option.textContent || option.getAttribute("aria-label")),
+      value: clean(option.getAttribute("data-value") || option.textContent || "")
+    })), target);
+    if (!match?.input) return null;
+    match.input.click();
+    await delay(500);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.dispatchEvent(new Event("blur", { bubbles: true }));
+    if (!comboboxHasSelection(field)) {
+      field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      field.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
+      await delay(300);
+    }
+    if (!comboboxHasSelection(field)) return null;
+    return clean(match.label || match.value || target).slice(0, 120);
   }
 
   // Round-trips the uncertain questions through the background worker to the
@@ -1543,9 +1740,20 @@ async function runGenericPortalApply(job) {
     const filled = [];
     const pending = [];
 
+    const comboboxes = Array.from(document.querySelectorAll("[role='combobox'], input[aria-autocomplete='list']")).filter(visible);
+    for (const combobox of comboboxes) {
+      if (!isAriaCombobox(combobox) || combobox.disabled || combobox.readOnly) continue;
+      const label = fieldLabel(combobox);
+      const value = valueForInput(combobox, label);
+      if (!isConfidentValue(value)) continue;
+      const selected = await selectAriaComboboxOption(combobox, value);
+      if (selected) filled.push({ field: label.slice(0, 80), value: selected });
+    }
+
     const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
     for (const input of inputs) {
       const type = (input.getAttribute("type") || "").toLowerCase();
+      if (isAriaCombobox(input)) continue;
       if (type === "checkbox" || type === "radio" || input.disabled || input.readOnly || clean(input.value)) continue;
       const label = fieldLabel(input);
       if (type === "password" || /password/.test(label)) {
@@ -1622,6 +1830,13 @@ async function runGenericPortalApply(job) {
         label: fieldLabel(radio) || clean(radio.closest("label")?.innerText || radio.value),
         value: radio.value
       }));
+      const knownValue = valueForInput(radios[0], question);
+      const knownMatch = matchRadioOption(opts, knownValue);
+      if (knownMatch?.input && !knownMatch.input.disabled) {
+        (knownMatch.input.closest("label") || knownMatch.input).click();
+        filled.push({ field: question.slice(0, 80), value: clean(knownMatch.label || knownMatch.value).slice(0, 120) });
+        continue;
+      }
       pending.push({
         id: `q${pending.length}`,
         label: question,
@@ -1673,6 +1888,7 @@ async function runGenericPortalApply(job) {
         const label = fieldLabel(input) || "required field";
         if ((type === "checkbox" || type === "radio") && !input.checked) return label;
         if (type === "file" && !input.files?.length) return label;
+        if (isAriaCombobox(input) && comboboxHasSelection(input)) return "";
         if (tag === "select" && !input.value) return label;
         if (type !== "checkbox" && type !== "radio" && type !== "file" && !clean(input.value)) return label;
         return "";
@@ -1687,6 +1903,7 @@ async function runGenericPortalApply(job) {
 
   try {
     await delay(1000);
+    await dismissNonApplicationPrompts();
     const entry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(true);
     if (entry) {
       activateControl(entry);
@@ -1694,6 +1911,7 @@ async function runGenericPortalApply(job) {
     }
 
     for (let step = 0; step < 9; step += 1) {
+      await dismissNonApplicationPrompts();
       if (hasClosedApplicationSignal()) {
         return {
           status: "failed",
@@ -1707,6 +1925,29 @@ async function runGenericPortalApply(job) {
           confirmationNumber: `CP-PORTAL-${Date.now()}`,
           message: "CareerPilot verified that the employer portal already shows this application as submitted.",
           evidence: { portal, reachedUrl: window.location.href, confirmationText: pageText().slice(0, 500), filledFields, resumeUpload, companion: "chrome_extension" }
+        };
+      }
+      const identityBlocker = portalIdentityBlocker();
+      if (identityBlocker) {
+        return {
+          status: "needs_user_info",
+          message: `The employer portal needs your input: ${identityBlocker}`,
+          evidence: {
+            portal,
+            reachedUrl: window.location.href,
+            filledFields,
+            resumeUpload,
+            companion: "chrome_extension",
+            reason: "portal_identity_gate",
+            blocker: identityBlocker,
+            handoff: {
+              kind: "portal_login",
+              portal,
+              url: window.location.href,
+              reason: identityBlocker,
+              actionLabel: "Open employer portal"
+            }
+          }
         };
       }
       if (hasSecurityBlock()) {
@@ -1861,7 +2102,8 @@ async function runGenericPortalApply(job) {
           };
         }
         submitAttempts += 1;
-        submit.click();
+        const beforeSubmitSignature = portalStepSignature();
+        activateControl(submit);
         await delay(2500);
         if (hasSubmittedSignal()) {
           return {
@@ -1872,6 +2114,7 @@ async function runGenericPortalApply(job) {
           };
         }
         if (hasValidationError() && submitAttempts < 2) continue;
+        if (portalStepSignature() !== beforeSubmitSignature && submitAttempts < 4) continue;
         const remaining = requiredBlockers();
         if (remaining.length) {
           return {
@@ -2149,6 +2392,11 @@ async function applyJob(job) {
       const routedResult = await sendTabMessageWithRetry(tab.id, { type: "CONTINUE_LINKEDIN_EASY_APPLY", job }).catch(() => null);
       if (routedResult?.status) return routedResult;
     }
+  }
+
+  if (job.method === "easy_apply" && ["apply_click_no_effect", "continue_external_apply"].includes(result?.status || "")) {
+    const routedResult = await tryOfficialLinkedInApplyRoutes(tab, job);
+    if (routedResult?.status && routedResult.status !== "linkedin_easy_apply_not_found") return routedResult;
   }
 
   if (result?.evidence?.reason === "apply_control_not_found" && directPortalUrl) {

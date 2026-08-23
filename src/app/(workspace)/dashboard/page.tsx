@@ -1,5 +1,5 @@
 import { ApplicationDashboardCharts } from "@/components/application-dashboard-charts";
-import { applicationIssueReason, friendlyStatusLabel } from "@/lib/application-status";
+import { applicationIssueReason, friendlyStatusLabel, JOB_REQUISITION_CLOSED_TEXT } from "@/lib/application-status";
 import { prisma } from "@/lib/prisma";
 import { requirePageUser } from "@/lib/page-auth";
 
@@ -79,20 +79,24 @@ export default async function DashboardPage() {
         trend={trend}
         rows={applications.slice(0, 30).map((application) => ({
           id: application.id,
+          jobId: application.job_listing_id,
           title: application.job_listing.job_title,
           company: application.job_listing.company_name,
           location: application.job_listing.location ?? "Location not listed",
+          availability: application.job_listing.status === "unavailable" ? "unavailable" : "available",
           status: application.application_status as "submitted" | "needs_user_info" | "failed",
           statusLabel: friendlyStatusLabel(application.application_status),
           method: application.application_method,
           reason:
-            application.application_status === "submitted"
+            application.job_listing.status === "unavailable"
+              ? JOB_REQUISITION_CLOSED_TEXT
+              : application.application_status === "submitted"
               ? "CareerPilot recorded a successful submitted application."
               : applicationIssueReason({ notes: application.notes, snapshot: application.confirmation_snapshot }),
           jobHref: `/jobs/${application.job_listing_id}`,
           inputHref: application.application_status === "needs_user_info" ? `/drafts${draftByJobId.get(application.job_listing_id) ? `#draft-${draftByJobId.get(application.job_listing_id)}` : ""}` : undefined,
           resumeHref: application.generated_resume ? `/resumes/${application.generated_resume.id}` : undefined,
-          siteUrl: application.job_listing.job_url
+          siteUrl: application.job_listing.external_apply_url || application.job_listing.job_url
         }))}
       />
     </div>

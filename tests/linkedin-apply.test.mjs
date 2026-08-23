@@ -43,7 +43,8 @@ test("classifies direct apply postings as easy apply", () => {
 
 test("falls back to offsite and onsite markers", () => {
   assert.equal(classifyLinkedInApply("<div data-tracking='offsite-apply'></div>").kind, "external");
-  assert.equal(classifyLinkedInApply("<div class='onsite-apply'></div>").kind, "easy_apply");
+  assert.equal(classifyLinkedInApply("<a href='/jobs/view/123/apply/?openSDUIApplyFlow=true'>Apply</a>").kind, "easy_apply");
+  assert.equal(classifyLinkedInApply("<div class='onsite-apply'></div>").kind, "unknown");
   assert.equal(classifyLinkedInApply("").kind, "unknown");
   assert.equal(classifyLinkedInApply("<div>plain job page</div>").kind, "unknown");
 });

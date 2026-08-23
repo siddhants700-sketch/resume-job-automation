@@ -32,6 +32,25 @@ const knownSkillTerms = [
   "product collaboration"
 ];
 
+const weakKeywordTerms = new Set([
+  "senior",
+  "open",
+  "source",
+  "page",
+  "complete",
+  "description",
+  "before",
+  "selecting",
+  "financial services consulting technology",
+  "bank",
+  "contract",
+  "6-month"
+]);
+
+export function hasPlaceholderJobDescription(description: string) {
+  return /open the source page to review the complete job description before selecting/i.test(description);
+}
+
 export type AtsProfile = {
   profile?: {
     desired_title?: string | null;
@@ -113,17 +132,22 @@ function extractYears(description: string) {
   return matches.length ? Math.min(...matches) : null;
 }
 
+function keywordAllowed(term: string) {
+  const normalized = term.toLowerCase().trim();
+  return normalized.length >= 3 && !weakKeywordTerms.has(normalized);
+}
+
 export function extractImportantKeywords(job: AtsJob) {
-  const explicitTerms = [...job.requirements, ...(job.preferred_qualifications ?? [])];
+  const explicitTerms = [...job.requirements, ...(job.preferred_qualifications ?? [])].filter(keywordAllowed);
   const corpusMatches = knownSkillTerms.filter((term) => job.description.toLowerCase().includes(term));
-  const descriptionTokens = keywordTokens(job.description).slice(0, 35);
+  const descriptionTokens = hasPlaceholderJobDescription(job.description) ? [] : keywordTokens(job.description).slice(0, 35).filter(keywordAllowed);
   return unique([...explicitTerms, ...corpusMatches, ...descriptionTokens]).slice(0, 40);
 }
 
 export function scoreAtsMatch(profile: AtsProfile, job: AtsJob): AtsReport {
   const searchText = profileSearchText(profile);
-  const required = unique(job.requirements);
-  const preferred = unique(job.preferred_qualifications ?? []);
+  const required = unique(job.requirements.filter(keywordAllowed));
+  const preferred = unique((job.preferred_qualifications ?? []).filter(keywordAllowed));
   const importantKeywords = extractImportantKeywords(job);
   const requiredMatches = required.filter((term) => termMatches(searchText, term));
   const preferredMatches = preferred.filter((term) => termMatches(searchText, term));

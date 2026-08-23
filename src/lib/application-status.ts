@@ -34,6 +34,8 @@ const fieldLabels: Record<string, string> = {
   total_experience: "Total experience"
 };
 
+export const JOB_REQUISITION_CLOSED_TEXT = "Job Requisition Closed";
+
 export function friendlyStatusLabel(value?: string | null) {
   if (!value) return "Unknown";
   return statusLabels[value] ?? value.replace(/_/g, " ");
@@ -43,13 +45,23 @@ export function friendlyFieldLabel(value: string) {
   return fieldLabels[value] ?? value.replace(/_/g, " ");
 }
 
+export function isJobRequisitionClosedSignal(value?: string | null) {
+  const message = String(value || "").replace(/\s+/g, " ").trim();
+  if (!message) return false;
+  return /^applications_closed$/i.test(message)
+    || /^job requisition closed$/i.test(message)
+    || /\bjob requisition\s+(is\s+)?(closed|no longer available)\b/i.test(message)
+    || /\b(no longer accepting applications|not accepting applications|applications (are )?closed)\b/i.test(message)
+    || /\b(posting|job|position|role)\s+(has\s+)?(expired|closed|been filled|is no longer available|is not available)\b/i.test(message)
+    || /\b(this|the)\s+(job|position|posting|vacancy|role)\s+(has\s+)?(expired|closed|been filled)\b/i.test(message);
+}
+
 export function friendlyRunnerMessage(value?: string | null) {
   const message = String(value || "").replace(/\s+/g, " ").trim();
   if (!message) return "CareerPilot could not finish this application.";
-  if (/^applications_closed$/i.test(message)) return "This employer is no longer accepting applications for this job.";
-  if (/no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled/i.test(message)) {
-    return "This employer is no longer accepting applications for this job.";
-  }
+  if (isJobRequisitionClosedSignal(message)) return JOB_REQUISITION_CLOSED_TEXT;
+  if (/^portal_page_connection_lost$/i.test(message)) return "CareerPilot lost connection to the employer portal before it could finish.";
+  if (/^page_did_not_change$/i.test(message)) return "CareerPilot clicked the next step, but the page did not move forward.";
   if (/no visible submit button|no apply control|no generated resume|resume upload field/i.test(message)) return message;
   if (/runner_exception/i.test(message)) return "CareerPilot needs you to review this application before retrying.";
   if (/RUNNER_SUBMIT_APPLICATIONS=false/i.test(message)) return "CareerPilot filled the form, but final submit is turned off in runner settings.";
@@ -87,5 +99,6 @@ export function applicationIssueReason(input: { message?: string | null; notes?:
     typeof evidence?.textSnippet === "string" ? evidence.textSnippet : "",
     lastRunnerNote(input.notes)
   ];
+  if (candidates.some((candidate) => isJobRequisitionClosedSignal(candidate))) return JOB_REQUISITION_CLOSED_TEXT;
   return friendlyRunnerMessage(candidates.find((candidate) => String(candidate || "").trim()) ?? "");
 }

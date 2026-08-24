@@ -59,6 +59,64 @@ test("employer portal adapter creates an account with consent and generated cred
   assert.ok(filledFields.some((field) => /privacy notice/i.test(field.field) && field.value === "Checked"), JSON.stringify(filledFields));
 });
 
+test("Workday account creation leaves robot-only honeypots blank and clicks create account", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main>
+      <h1>Create Account</h1>
+      <p>Password Requirements: uppercase, lowercase, number, special character.</p>
+      <label for="email">Email Address*</label><input id="email" autocomplete="email" required>
+      <label for="password">Password*</label><input id="password" type="password" autocomplete="new-password" required>
+      <label for="verify-password">Verify New Password*</label><input id="verify-password" type="password" autocomplete="new-password" required>
+      <label for="website">Enter website. This input is for robots only, do not enter if you're human.</label>
+      <input id="website">
+      <button id="create-account" type="button">Create Account</button>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__created = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({ answers: {} }); }
+      }
+    };
+    document.getElementById("create-account").addEventListener("click", () => {
+      globalThis.__created = {
+        email: document.getElementById("email").value,
+        honeypot: document.getElementById("website").value
+      };
+      if (!globalThis.__created.honeypot) {
+        document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+      }
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  assert.ok(start >= 0 && end > start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk Manager",
+    company: "AIG",
+    applicant: {
+      email: "candidate@example.com",
+      linkedinUrl: "https://linkedin.com/in/example"
+    },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+  const created = await page.evaluate(() => globalThis.__created);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(created, { email: "candidate@example.com", honeypot: "" });
+});
+
 test("employer portal adapter reinjects after multi-page navigation", async () => {
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /for \(let navigationPass = 0; navigationPass < 14; navigationPass \+= 1\)/);

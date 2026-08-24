@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.30";
+const EXTENSION_VERSION = "0.5.31";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -1099,6 +1099,21 @@ async function runGenericPortalApply(job) {
     ).toLowerCase();
   }
 
+  function isBotTrapField(field) {
+    const label = fieldLabel(field);
+    const meta = clean([
+      label,
+      field.id,
+      field.name,
+      field.getAttribute("autocomplete"),
+      field.getAttribute("aria-label"),
+      field.getAttribute("placeholder"),
+      field.closest("label")?.innerText,
+      field.closest(".form-field, .field, [data-automation-id]")?.innerText
+    ].filter(Boolean).join(" ")).toLowerCase();
+    return /robots? only|do not enter|do not fill|leave (?:this )?(?:field )?blank|if you'?re human|if you are human|honeypot|bot trap|spam prevention/i.test(meta);
+  }
+
   function portalAgentSnapshot() {
     const controls = Array.from(document.querySelectorAll("button, a[href], [role='button'], input[type='button'], input[type='submit']"))
       .filter(visible)
@@ -1107,6 +1122,7 @@ async function runGenericPortalApply(job) {
       .slice(0, 24);
     const fields = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
       .filter(visible)
+      .filter((field) => !isBotTrapField(field))
       .map((field) => {
         const tag = field.tagName.toLowerCase();
         const type = (field.getAttribute("type") || tag).toLowerCase();
@@ -1134,6 +1150,7 @@ async function runGenericPortalApply(job) {
   function portalStepSignature() {
     const fields = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
       .filter(visible)
+      .filter((field) => !isBotTrapField(field))
       .map((field) => {
         const tag = field.tagName.toLowerCase();
         const type = (field.getAttribute("type") || tag).toLowerCase();
@@ -1388,6 +1405,22 @@ async function runGenericPortalApply(job) {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  function clearBotTrapFields() {
+    const traps = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea"))
+      .filter(visible)
+      .filter(isBotTrapField);
+    for (const trap of traps) {
+      const type = (trap.getAttribute("type") || "").toLowerCase();
+      if ((type === "checkbox" || type === "radio") && trap.checked) {
+        trap.checked = false;
+        trap.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (clean(trap.value)) {
+        setNativeValue(trap, "");
+      }
+    }
+    return traps.length;
+  }
+
   const isAriaCombobox = (field) => {
     if (!field || field.tagName?.toLowerCase() === "select") return false;
     return field.getAttribute("role") === "combobox" || field.getAttribute("aria-autocomplete") === "list";
@@ -1548,6 +1581,7 @@ async function runGenericPortalApply(job) {
   function portalPlannerInventory() {
     const fieldElements = Array.from(document.querySelectorAll("input:not([type='hidden']), textarea, select"))
       .filter(visible)
+      .filter((field) => !isBotTrapField(field))
       .filter((field) => !field.disabled && !field.readOnly);
     const fields = fieldElements.map((field, index) => {
       const tag = field.tagName.toLowerCase();
@@ -1815,7 +1849,7 @@ async function runGenericPortalApply(job) {
     const filled = [];
     const pending = [];
 
-    const comboboxes = Array.from(document.querySelectorAll("[role='combobox'], input[aria-autocomplete='list']")).filter(visible);
+    const comboboxes = Array.from(document.querySelectorAll("[role='combobox'], input[aria-autocomplete='list']")).filter(visible).filter((field) => !isBotTrapField(field));
     for (const combobox of comboboxes) {
       if (!isAriaCombobox(combobox) || combobox.disabled || combobox.readOnly) continue;
       const label = fieldLabel(combobox);
@@ -1825,7 +1859,7 @@ async function runGenericPortalApply(job) {
       if (selected) filled.push({ field: label.slice(0, 80), value: selected });
     }
 
-    const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible);
+    const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible).filter((field) => !isBotTrapField(field));
     for (const input of inputs) {
       const type = (input.getAttribute("type") || "").toLowerCase();
       if (isAriaCombobox(input)) continue;
@@ -1859,7 +1893,7 @@ async function runGenericPortalApply(job) {
       });
     }
 
-    const selects = Array.from(document.querySelectorAll("select")).filter(visible);
+    const selects = Array.from(document.querySelectorAll("select")).filter(visible).filter((field) => !isBotTrapField(field));
     for (const select of selects) {
       const label = fieldLabel(select);
       const selectedText = clean(select.selectedOptions?.[0]?.textContent || "");
@@ -1892,7 +1926,7 @@ async function runGenericPortalApply(job) {
     }
 
     const radioGroups = new Map();
-    Array.from(document.querySelectorAll("input[type='radio']")).filter(visible).forEach((radio) => {
+    Array.from(document.querySelectorAll("input[type='radio']")).filter(visible).filter((field) => !isBotTrapField(field)).forEach((radio) => {
       const name = radio.name || radio.getAttribute("aria-label") || radio.id || Math.random().toString(36);
       radioGroups.set(name, [...(radioGroups.get(name) || []), radio]);
     });
@@ -1934,7 +1968,7 @@ async function runGenericPortalApply(job) {
       }
     }
 
-    const consentCheckboxes = Array.from(document.querySelectorAll("input[type='checkbox']")).filter(visible);
+    const consentCheckboxes = Array.from(document.querySelectorAll("input[type='checkbox']")).filter(visible).filter((field) => !isBotTrapField(field));
     for (const checkbox of consentCheckboxes) {
       if (checkbox.checked || checkbox.disabled) continue;
       const label = fieldLabel(checkbox);
@@ -1957,6 +1991,7 @@ async function runGenericPortalApply(job) {
       : [];
     return Array.from(new Set([...nativeRequired, ...successFactorsRequired]))
       .filter(visible)
+      .filter((field) => !isBotTrapField(field))
       .map((input) => {
         const tag = input.tagName.toLowerCase();
         const type = (input.getAttribute("type") || "").toLowerCase();
@@ -2002,6 +2037,7 @@ async function runGenericPortalApply(job) {
   try {
     await delay(1000);
     await dismissNonApplicationPrompts();
+    clearBotTrapFields();
     const entry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(true);
     if (entry) {
       activateControl(entry);
@@ -2010,6 +2046,7 @@ async function runGenericPortalApply(job) {
 
     for (let step = 0; step < 9; step += 1) {
       await dismissNonApplicationPrompts();
+      clearBotTrapFields();
       if (hasClosedApplicationSignal()) {
         return {
           status: "failed",
@@ -2131,6 +2168,37 @@ async function runGenericPortalApply(job) {
             }
           }
         };
+      }
+
+      if (!successFactorsPortal && isAccountCreationPage()) {
+        const createAccount = findControls(/^create (?:an? )?account$|^register$|^sign up$/i)
+          .find((control) => !/already have|sign in|log in|forgot|reset/i.test(clean(control.parentElement?.innerText || controlText(control))));
+        if (createAccount) {
+          const blockers = requiredBlockers();
+          if (blockers.length) {
+            return {
+              status: "needs_user_info",
+              message: `The employer account form still needs: ${blockers.join("; ")}.`,
+              evidence: { portal, reachedUrl: window.location.href, blockers, filledFields, resumeUpload, companion: "chrome_extension", reason: "portal_account_validation" }
+            };
+          }
+          clearBotTrapFields();
+          activateControl(createAccount);
+          await delay(2500);
+          const accountSecurityGate = portalSecurityGate();
+          if (accountSecurityGate) return securityGateResult(accountSecurityGate);
+          if (hasValidationError()) {
+            const nextBlockers = requiredBlockers();
+            return {
+              status: "needs_user_info",
+              message: nextBlockers.length
+                ? `The employer account form still needs: ${nextBlockers.join("; ")}.`
+                : "The employer rejected part of the account form. Review the highlighted field in the opened tab.",
+              evidence: { portal, reachedUrl: window.location.href, blockers: nextBlockers, textSnippet: pageText().slice(0, 900), filledFields, resumeUpload, companion: "chrome_extension", reason: "portal_account_validation" }
+            };
+          }
+          continue;
+        }
       }
 
       if (isSuccessFactorsCreatePage()) {

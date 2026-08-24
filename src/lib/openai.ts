@@ -1,4 +1,9 @@
 export type OpenAIMessage = { role: "system" | "user" | "assistant"; content: string };
+type CallOpenAIOptions = {
+  temperature?: number;
+  timeoutMs?: number;
+  webSearch?: boolean;
+};
 
 export function isOpenAIConfigured() {
   return Boolean(process.env.OPENAI_API_KEY);
@@ -27,7 +32,7 @@ export function parseOpenAIText(data: unknown) {
 // Calls the OpenAI Responses API and returns raw model text, or null when the
 // provider is not configured or the request fails. Callers must always have a
 // deterministic fallback so the feature degrades gracefully without a key.
-export async function callOpenAIJson(input: OpenAIMessage[], options: { temperature?: number; timeoutMs?: number } = {}) {
+export async function callOpenAIJson(input: OpenAIMessage[], options: CallOpenAIOptions = {}) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
 
@@ -35,6 +40,16 @@ export async function callOpenAIJson(input: OpenAIMessage[], options: { temperat
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8000);
 
   try {
+    const body: Record<string, unknown> = {
+      model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+      input,
+      text: { format: { type: "json_object" } },
+      temperature: options.temperature ?? 0.2
+    };
+    if (options.webSearch) {
+      body.tools = [{ type: "web_search", search_context_size: "low" }];
+    }
+
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       signal: controller.signal,
@@ -42,12 +57,7 @@ export async function callOpenAIJson(input: OpenAIMessage[], options: { temperat
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
-        input,
-        text: { format: { type: "json_object" } },
-        temperature: options.temperature ?? 0.2
-      })
+      body: JSON.stringify(body)
     });
 
     if (!response.ok) {

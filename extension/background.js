@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.31";
+const EXTENSION_VERSION = "0.5.33";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -1185,6 +1185,98 @@ async function runGenericPortalApply(job) {
     };
   }
 
+  function roleContext(applicant = {}) {
+    return clean([
+      job.title,
+      job.company,
+      job.location,
+      job.description,
+      applicant.country,
+      applicant.location,
+      applicant.currentTitle
+    ].join(" ")).toLowerCase();
+  }
+
+  function isTechnologyRiskContext(text) {
+    return /technology risk|it audit|internal audit|external audit|information security|cyber|governance|grc|risk.*manager|audit/.test(text);
+  }
+
+  function marketSalaryExpectation(applicant = {}) {
+    if (applicant.expectedSalary) return applicant.expectedSalary;
+    if (job.marketSalaryExpectation) return job.marketSalaryExpectation;
+    const text = roleContext(applicant);
+    if ((/\bsingapore\b|\bsg\b/.test(text)) && isTechnologyRiskContext(text)) {
+      return "SGD 150,000 per annum, negotiable based on total compensation and benefits.";
+    }
+    if ((/\baustralia\b|\bsydney\b|\bmelbourne\b|\bbrisbane\b|\bperth\b|\badelaide\b|\bcanberra\b|\bau\b/.test(text)) && isTechnologyRiskContext(text)) {
+      return "AUD 140,000 per annum, negotiable based on total compensation and benefits.";
+    }
+    if ((/\bindia\b|\bbengaluru\b|\bbangalore\b|\bmumbai\b|\bdelhi\b|\bgurgaon\b|\bhyderabad\b|\bchennai\b|\bpune\b/.test(text)) && isTechnologyRiskContext(text)) {
+      return "INR 35,00,000 per annum, negotiable based on total compensation and benefits.";
+    }
+    return "Negotiable based on market range, total compensation, and benefits.";
+  }
+
+  function noticeExpectation(applicant = {}) {
+    return applicant.noticePeriod || "30 days negotiable";
+  }
+
+  function authDecision(applicant = {}) {
+    const text = clean(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`).toLowerCase();
+    const positive = /citizen|permanent|green card|authorized|authorised|do not require|no sponsorship|without sponsorship|not require|pr\b/.test(text);
+    const needsSponsor = /need|require|sponsor|h-?1b|visa|work permit/.test(text) && !positive;
+    return {
+      needsSponsor,
+      authorized: positive || applicant.defaultMissingLegalYes === true || !needsSponsor
+    };
+  }
+
+  function highestEducationAnswer(applicant = {}) {
+    const normalizeEducationLevel = (value) => {
+      const text = clean(value).toLowerCase();
+      if (/doctor|phd/.test(text)) return "Doctorate";
+      if (/master|mba|msc|m\.s\.|mtech|m\.tech/.test(text)) return "Master's Degree";
+      if (/bachelor|b\.s\.|bsc|b\.e\.|btech|b\.tech|engineering/.test(text)) return "Bachelor's Degree";
+      return clean(value);
+    };
+    if (applicant.highestEducation) return normalizeEducationLevel(applicant.highestEducation);
+    const education = Array.isArray(applicant.education) ? applicant.education : [];
+    const resumeEducation = Array.isArray(job.resume?.education) ? job.resume.education : [];
+    const entries = [...education, ...resumeEducation];
+    const scored = entries
+      .map((entry) => {
+        const text = clean([entry.degree, entry.field, entry.field_of_study].join(" ")).toLowerCase();
+        const score = /doctor|phd/.test(text) ? 5
+          : /master|mba|msc|m\.s\.|mtech|m\.tech/.test(text) ? 4
+          : /bachelor|b\.s\.|bsc|b\.e\.|btech|b\.tech|engineering/.test(text) ? 3
+          : /associate|diploma/.test(text) ? 2
+          : /high school|secondary/.test(text) ? 1
+          : 0;
+        return { entry, score };
+      })
+      .sort((left, right) => right.score - left.score);
+    const best = scored[0]?.entry;
+    if (!best) return "";
+    const degree = clean(best.degree || "");
+    const field = clean(best.field || best.field_of_study || "");
+    return normalizeEducationLevel([degree, field ? `in ${field}` : ""].filter(Boolean).join(" "));
+  }
+
+  function hasWorkedForLabel(applicant = {}, label = "") {
+    const history = clean([
+      applicant.currentEmployer,
+      ...(Array.isArray(applicant.employmentCompanies) ? applicant.employmentCompanies : []),
+      job.resume?.currentEmployer
+    ].join(" ")).toLowerCase();
+    if (!history) return false;
+    const text = clean(label).toLowerCase();
+    if (/pricewaterhouse|pwc/.test(text)) return /pricewaterhouse|pwc/.test(history);
+    const explicit = text.match(/worked\s+(?:for|at)\s+([^?.,;]+)/);
+    const target = clean(explicit?.[1] || job.company || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!target || /company|employer|organization|organisation/.test(target)) return false;
+    return history.includes(target) || target.split(/\s+/).filter((part) => part.length > 3).some((part) => history.includes(part));
+  }
+
   function valueForInput(input, label) {
     const applicant = job.applicant || {};
     const resumeContact = job.resume?.contact || {};
@@ -1202,26 +1294,22 @@ async function runGenericPortalApply(job) {
     if (/first name/.test(label)) return applicant.firstName || applicant.fullName?.split(/\s+/)[0] || "";
     if (/last name/.test(label)) return applicant.lastName || applicant.fullName?.split(/\s+/).slice(1).join(" ") || "";
     if (/full name|legal name|your name|^name$|applicant.*name|candidate.*name/.test(label)) return applicant.fullName || "";
+    if (/salary|compensation|pay|ctc/.test(label)) return marketSalaryExpectation(applicant);
+    if (/notice/.test(label)) return noticeExpectation(applicant);
+    if (/sponsor|sponsorship|employment visa/.test(label)) return authDecision(applicant).needsSponsor ? "Yes" : "No";
+    if (/authori|legally.*work|eligible.*work|right to work|work permit/.test(label)) return authDecision(applicant).authorized ? "Yes" : "No";
+    if (/highest.*education|education.*completed|highest.*degree|degree.*completed|education level/.test(label)) return highestEducationAnswer(applicant);
+    if (/career returner|career break|break for 12 months|12 months plus/.test(label)) return "No";
+    if (/previously employed|previous employee|former employee|worked.*(?:for|at)|current.*employee/.test(label)) return hasWorkedForLabel(applicant, label) ? "Yes" : "No";
     if (/country|region of residence/.test(label)) return applicant.country || "";
     if (/phone|mobile|telephone/.test(label)) return applicant.phone || resumeContact.phone || "";
     if (/city|location|address/.test(label)) return applicant.location || resumeContact.location || "";
     if (/linkedin/.test(label)) return applicant.linkedinUrl || resumeContact.linkedin_url || "";
     if (/portfolio|website/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl || "";
     if (/github/.test(label)) return applicant.githubUrl || "";
-    if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || job.unknownQuestionFallback || "*";
-    if (/notice/.test(label)) return applicant.noticePeriod || job.unknownQuestionFallback || "*";
-    if (applicant.defaultMissingLegalYes === true && /authori|legally.*work|eligible.*work|right to work|work permit/.test(label)) return "Yes";
     if (applicant.defaultMissingLegalYes === true && /essential functions|reasonable accommodation|perform.*function|perform.*duties/.test(label)) return "Yes";
-    if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || job.unknownQuestionFallback || "*";
+    if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || "";
     if (/preferred language|language preference/.test(label)) return applicant.preferredLanguage || "English";
-    if (/previously employed|previous employee|former employee|worked.*(?:for|at).*company/.test(label)) {
-      const target = clean(job.company).toLowerCase().replace(/[^a-z0-9]+/g, " ");
-      const workedThere = (applicant.employmentCompanies || []).some((company) => {
-        const candidate = clean(company).toLowerCase().replace(/[^a-z0-9]+/g, " ");
-        return candidate && target && (candidate.includes(target) || target.includes(candidate));
-      });
-      return workedThere ? "Yes" : "No";
-    }
     if (/company name of current or last employer|current.*employer|last.*employer|employer name/.test(label)) return applicant.currentEmployer || resumeEmployer;
     if (/current title|current.*job|last.*job|job title|headline/.test(label)) return applicant.currentTitle || resumeTitle;
     if (/target company|company.*applying/.test(label)) return job.company || "";
@@ -1845,6 +1933,27 @@ async function runGenericPortalApply(job) {
     return Boolean(value) && value !== fallback && value !== "*";
   }
 
+  function shouldAskAIForField(label) {
+    return /salary|compensation|pay|ctc|notice|sponsor|sponsorship|employment visa|authori|legally.*work|eligible.*work|right to work|work permit|highest.*education|education.*completed|highest.*degree|degree.*completed|education level|career returner|career break|worked.*(?:for|at)|previously employed|previous employee|former employee|current.*employee|relocat|years? of experience|total experience|why.*(?:interest|apply|role|company)|motivat|describe|explain|tell us|provide an example|relevant experience|additional information|gender|race|ethnic|veteran|disability|hispanic/i.test(label);
+  }
+
+  function looksLikeSalaryAnswer(value) {
+    const text = clean(value).toLowerCase();
+    if (!text || text.length > 140) return false;
+    if (/information security|professional with|supporting global|experienced in|responsible for/.test(text)) return false;
+    const hasCurrency = /\b(sgd|usd|aud|eur|gbp|inr|jpy|cad|hkd|s\$|a\$)\b|[$€£¥]/.test(text);
+    const hasSalaryUnit = /\b(per annum|annually|annual|monthly|month|pa|p\.a\.|k)\b/.test(text);
+    return /\d/.test(text) && (hasCurrency || hasSalaryUnit);
+  }
+
+  function usableAIAnswer(label, answer) {
+    const text = clean(answer);
+    if (!text) return "";
+    if (/salary|compensation|pay|ctc/i.test(label) && !looksLikeSalaryAnswer(text)) return "";
+    if (shouldAskAIForField(label) && /information security|professional with|supporting global|experienced in|responsible for/i.test(text)) return "";
+    return text;
+  }
+
   async function fillFields() {
     const filled = [];
     const pending = [];
@@ -1854,9 +1963,25 @@ async function runGenericPortalApply(job) {
       if (!isAriaCombobox(combobox) || combobox.disabled || combobox.readOnly) continue;
       const label = fieldLabel(combobox);
       const value = valueForInput(combobox, label);
-      if (!isConfidentValue(value)) continue;
-      const selected = await selectAriaComboboxOption(combobox, value);
-      if (selected) filled.push({ field: label.slice(0, 80), value: selected });
+      const fallbackValue = isConfidentValue(value) ? value : "";
+      if (fallbackValue && !shouldAskAIForField(label)) {
+        const selected = await selectAriaComboboxOption(combobox, value);
+        if (selected) filled.push({ field: label.slice(0, 80), value: selected });
+        continue;
+      }
+      if (fallbackValue || shouldAskAIForField(label)) {
+        pending.push({
+          id: `q${pending.length}`,
+          label,
+          type: "text",
+          options: undefined,
+          apply: async (answer) => {
+            const next = usableAIAnswer(label, answer) || fallbackValue;
+            if (!next) return null;
+            return await selectAriaComboboxOption(combobox, next);
+          }
+        });
+      }
     }
 
     const inputs = Array.from(document.querySelectorAll("input:not([type='hidden']):not([type='file']), textarea")).filter(visible).filter((field) => !isBotTrapField(field));
@@ -1874,18 +1999,20 @@ async function runGenericPortalApply(job) {
         continue;
       }
       const value = valueForInput(input, label);
-      if (isConfidentValue(value)) {
+      const askAIFirst = shouldAskAIForField(label);
+      if (isConfidentValue(value) && !askAIFirst) {
         setNativeValue(input, value);
         filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
         continue;
       }
+      const fallbackValue = isConfidentValue(value) ? value : "";
       pending.push({
         id: `q${pending.length}`,
         label,
         type: input.tagName.toLowerCase() === "textarea" ? "textarea" : "text",
         options: undefined,
         apply: (answer) => {
-          const next = answer || (isConfidentValue(value) ? value : "");
+          const next = usableAIAnswer(label, answer) || fallbackValue;
           if (!next) return null;
           setNativeValue(input, next);
           return String(next).slice(0, 120);
@@ -1902,7 +2029,8 @@ async function runGenericPortalApply(job) {
       if (!optionEls.length) continue;
       const knownValue = valueForInput(select, label);
       const knownMatch = matchSelectOption(optionEls, knownValue);
-      if (knownMatch) {
+      const askAIFirst = shouldAskAIForField(label);
+      if (knownMatch && !askAIFirst) {
         select.value = knownMatch.value;
         select.dispatchEvent(new Event("input", { bubbles: true }));
         select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1915,7 +2043,7 @@ async function runGenericPortalApply(job) {
         type: "select",
         options: optionEls.map((item) => clean(item.textContent || item.value)),
         apply: (answer) => {
-          const match = matchSelectOption(optionEls, answer);
+          const match = matchSelectOption(optionEls, answer) || knownMatch;
           if (!match) return null;
           select.value = match.value;
           select.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1933,15 +2061,17 @@ async function runGenericPortalApply(job) {
     for (const radios of radioGroups.values()) {
       if (radios.some((radio) => radio.checked)) continue;
       const groupRoot = radios[0].closest("fieldset, .form-field, .field, .application-question") || radios[0].parentElement || document.body;
-      const question = clean(groupRoot.innerText || radios.map(fieldLabel).join(" "));
+      const legend = clean(groupRoot.querySelector?.("legend")?.innerText || "");
+      const question = clean([legend, groupRoot.innerText, radios.map(fieldLabel).join(" ")].filter(Boolean).join(" "));
       const opts = radios.map((radio) => ({
         input: radio,
-        label: fieldLabel(radio) || clean(radio.closest("label")?.innerText || radio.value),
+        label: clean(radio.closest("label")?.innerText || radio.getAttribute("aria-label") || radio.value || fieldLabel(radio)),
         value: radio.value
       }));
       const knownValue = valueForInput(radios[0], question);
       const knownMatch = matchRadioOption(opts, knownValue);
-      if (knownMatch?.input && !knownMatch.input.disabled) {
+      const askAIFirst = shouldAskAIForField(question);
+      if (knownMatch?.input && !knownMatch.input.disabled && !askAIFirst) {
         (knownMatch.input.closest("label") || knownMatch.input).click();
         filled.push({ field: question.slice(0, 80), value: clean(knownMatch.label || knownMatch.value).slice(0, 120) });
         continue;
@@ -1952,7 +2082,7 @@ async function runGenericPortalApply(job) {
         type: "radio",
         options: opts.map((option) => option.label || option.value),
         apply: (answer) => {
-          const match = matchRadioOption(opts, answer);
+          const match = matchRadioOption(opts, answer) || knownMatch;
           if (!match?.input || match.input.disabled) return null;
           (match.input.closest("label") || match.input).click();
           return clean(match.label || match.value).slice(0, 120);
@@ -1963,7 +2093,7 @@ async function runGenericPortalApply(job) {
     if (pending.length) {
       const answers = await askAI(pending.map(({ id, label, type, options }) => ({ id, label, type, options })));
       for (const item of pending) {
-        const applied = item.apply(answers[item.id]);
+        const applied = await item.apply(answers[item.id]);
         if (applied) filled.push({ field: item.label.slice(0, 80), value: applied });
       }
     }

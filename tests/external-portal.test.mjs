@@ -117,6 +117,179 @@ test("Workday account creation leaves robot-only honeypots blank and clicks crea
   assert.deepEqual(created, { email: "candidate@example.com", honeypot: "" });
 });
 
+test("application questions prefer usable AI answers before deterministic fallback", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, textarea, button { display:block; width:650px; min-height:24px; margin:8px; }</style>
+    <main>
+      <h1>Application Questions</h1>
+      <form>
+        <label for="salary">What are your Salary expectations for this Position? Include relevant currency (e.g. USD, EUR, JPY) *</label>
+        <textarea id="salary" required></textarea>
+        <button id="continue" type="button">Save and Continue</button>
+      </form>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__submittedSalary = "";
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) {
+          callback({ answers: { q0: "SGD 175,000 per annum, negotiable based on total compensation and benefits." } });
+        }
+      }
+    };
+    document.getElementById("continue").addEventListener("click", () => {
+      globalThis.__submittedSalary = document.getElementById("salary").value;
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  assert.ok(start >= 0 && end > start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk Manager / Assistant Vice President",
+    company: "AIG",
+    location: "Singapore",
+    description: "Technology Risk, IT Audit, governance, controls, and information security risk management.",
+    applicant: { country: "Singapore", location: "Singapore", currentTitle: "Technology Risk Manager" },
+    unknownQuestionFallback: "*"
+  }));
+  const salary = await page.evaluate(() => globalThis.__submittedSalary);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(salary, "SGD 175,000 per annum, negotiable based on total compensation and benefits.");
+});
+
+test("Workday application questions use structured answers instead of resume-summary filler", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, input, textarea, select, button, fieldset { display:block; width:650px; min-height:24px; margin:8px; }</style>
+    <main>
+      <h1>Application Questions</h1>
+      <form>
+        <label for="salary">What are your Salary expectations for this Position? Include relevant currency (e.g. USD, EUR, JPY) *</label>
+        <textarea id="salary" required></textarea>
+
+        <fieldset id="auth">
+          <legend>Are you legally authorized to work in the country to which you are applying? *</legend>
+          <label><input type="radio" name="auth" value="Yes">Yes</label>
+          <label><input type="radio" name="auth" value="No">No</label>
+        </fieldset>
+
+        <fieldset id="sponsor">
+          <legend>Will you now or in the future require sponsorship for employment visa status? *</legend>
+          <label><input type="radio" name="sponsor" value="Yes">Yes</label>
+          <label><input type="radio" name="sponsor" value="No">No</label>
+        </fieldset>
+
+        <label for="notice">Notice Period *</label>
+        <input id="notice" required>
+
+        <label for="education">Highest level of education completed *</label>
+        <select id="education" required>
+          <option value="">Select One</option>
+          <option>Bachelor's Degree</option>
+          <option>Master's Degree</option>
+        </select>
+
+        <fieldset id="pwc">
+          <legend>Have you worked for Pricewaterhouse Coopers (PwC)? *</legend>
+          <label><input type="radio" name="pwc" value="Yes">Yes</label>
+          <label><input type="radio" name="pwc" value="No">No</label>
+        </fieldset>
+
+        <fieldset id="returner">
+          <legend>Are you a Career Returner? A Career Returner applies to any individual who has taken career break for 12 months plus *</legend>
+          <label><input type="radio" name="returner" value="Yes">Yes</label>
+          <label><input type="radio" name="returner" value="No">No</label>
+        </fieldset>
+
+        <button id="continue" type="button">Save and Continue</button>
+      </form>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__submittedValues = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) {
+          callback({
+            answers: {
+              q0: "Information Security and IT Audit professional with over 6 years of experience supporting global audits.",
+              q1: "Information Security and IT Audit professional with over 6 years of experience supporting global audits.",
+              q2: "Information Security and IT Audit professional with over 6 years of experience supporting global audits.",
+              q3: "Information Security and IT Audit professional with over 6 years of experience supporting global audits."
+            }
+          });
+        }
+      }
+    };
+    document.getElementById("continue").addEventListener("click", () => {
+      globalThis.__submittedValues = {
+        salary: document.getElementById("salary").value,
+        auth: document.querySelector("input[name='auth']:checked")?.value || "",
+        sponsor: document.querySelector("input[name='sponsor']:checked")?.value || "",
+        notice: document.getElementById("notice").value,
+        education: document.getElementById("education").selectedOptions[0]?.textContent || "",
+        pwc: document.querySelector("input[name='pwc']:checked")?.value || "",
+        returner: document.querySelector("input[name='returner']:checked")?.value || ""
+      };
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  assert.ok(start >= 0 && end > start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk Manager / Assistant Vice President",
+    company: "AIG",
+    location: "Singapore",
+    description: "Technology Risk, IT Audit, governance, controls, and information security risk management.",
+    applicant: {
+      fullName: "Siddhant Singh",
+      email: "candidate@example.com",
+      country: "Singapore",
+      location: "Singapore",
+      currentEmployer: "PwC Singapore",
+      currentTitle: "Technology Risk Manager",
+      employmentCompanies: ["PwC Singapore", "EY India"],
+      education: [{ degree: "Bachelor of Engineering", school: "University of Mumbai", field: "Information Technology" }],
+      highestEducation: "Bachelor of Engineering in Information Technology",
+      workAuthorization: "",
+      visaStatus: "",
+      noticePeriod: "30 days negotiable",
+      defaultMissingLegalYes: true
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__submittedValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.match(values.salary, /^SGD 150,000 per annum/i, JSON.stringify(values));
+  assert.doesNotMatch(values.salary, /Information Security and IT Audit professional/i, JSON.stringify(values));
+  assert.equal(values.auth, "Yes", JSON.stringify(values));
+  assert.equal(values.sponsor, "No", JSON.stringify(values));
+  assert.equal(values.notice, "30 days negotiable", JSON.stringify(values));
+  assert.equal(values.education, "Bachelor's Degree", JSON.stringify(values));
+  assert.equal(values.pwc, "Yes", JSON.stringify(values));
+  assert.equal(values.returner, "No", JSON.stringify(values));
+});
+
 test("employer portal adapter reinjects after multi-page navigation", async () => {
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /for \(let navigationPass = 0; navigationPass < 14; navigationPass \+= 1\)/);
@@ -868,7 +1041,10 @@ test("Greenhouse passive reCAPTCHA footer does not pause as a security challenge
   `);
   await page.evaluate(() => {
     globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
-    document.querySelector("form").addEventListener("submit", (event) => event.preventDefault());
+    document.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+    });
   });
 
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
@@ -887,9 +1063,9 @@ test("Greenhouse passive reCAPTCHA footer does not pause as a security challenge
   }));
   await browser.close();
 
-  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(result.status, "submitted", JSON.stringify(result));
   assert.doesNotMatch(result.message, /sign-in|verification|security/i);
-  assert.match(JSON.stringify(result.evidence?.blockers || []), /legally authorized/i);
+  assert.match(JSON.stringify(result.evidence?.filledFields || []), /legally authorized/i);
 });
 
 test("visible CAPTCHA challenge pauses for user handoff without attempting bypass", { skip: !chromium }, async () => {

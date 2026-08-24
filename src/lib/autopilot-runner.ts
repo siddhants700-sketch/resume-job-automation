@@ -125,6 +125,11 @@ export async function resumePayload(userId: string, resumeId: string | null, inc
     contact: content.contact,
     currentEmployer: content.workExperience[0]?.company_name ?? "",
     currentTitle: content.workExperience[0]?.job_title ?? "",
+    education: content.education.map((entry) => ({
+      degree: entry.degree,
+      school: entry.school_name,
+      field: entry.field_of_study ?? ""
+    })),
     pdfBase64: includePdf ? Buffer.from(renderResumePdfBuffer(content)).toString("base64") : ""
   };
 }
@@ -148,6 +153,14 @@ export async function buildRunnerContext(user: { id: string; email: string; full
   const preferredLanguage = typeof reusable.preferredLanguage === "string" && reusable.preferredLanguage.trim()
     ? reusable.preferredLanguage.trim()
     : "English";
+  const education = profile?.education.map((entry) => ({
+    degree: entry.degree,
+    school: entry.school_name,
+    field: entry.field_of_study ?? ""
+  })) ?? [];
+  const highestEducation = education[0]
+    ? [education[0].degree, education[0].field ? `in ${education[0].field}` : ""].filter(Boolean).join(" ")
+    : "";
   const applicationDefaults =
     typeof reusable.applicationDefaults === "object" && reusable.applicationDefaults && !Array.isArray(reusable.applicationDefaults)
       ? reusable.applicationDefaults as Record<string, unknown>
@@ -167,6 +180,8 @@ export async function buildRunnerContext(user: { id: string; email: string; full
       currentTitle: profile?.profile?.current_title ?? currentExperience?.job_title ?? profile?.profile?.desired_title ?? profile?.profile?.profession ?? "",
       currentEmployer: currentExperience?.company_name ?? "",
       employmentCompanies: profile?.workExperience.map((experience) => experience.company_name).filter(Boolean) ?? [],
+      education,
+      highestEducation,
       preferredLanguage,
       linkedinUrl: profile?.profile?.linkedin_url ?? "",
       portfolioUrl: profile?.profile?.portfolio_url ?? "",

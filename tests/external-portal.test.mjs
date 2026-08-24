@@ -117,6 +117,73 @@ test("Workday account creation leaves robot-only honeypots blank and clicks crea
   assert.deepEqual(created, { email: "candidate@example.com", honeypot: "" });
 });
 
+test("Workday sign-in page enters Create Account before filling generated credentials", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, input, button { display:block; width:500px; min-height:24px; }</style>
+    <main id="app">
+      <h1>Sign In</h1>
+      <label for="login-email">Email Address*</label><input id="login-email">
+      <label for="login-password">Password*</label><input id="login-password" type="password">
+      <button id="sign-in" type="button">Sign In</button>
+      <p>Don't have an account yet?</p>
+      <button id="create-link" type="button" data-automation-id="createAccountLink">Create Account</button>
+      <label for="website">Enter website. This input is for robots only, do not enter if you're human.</label>
+      <input id="website">
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__created = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) { callback({ answers: {} }); }
+      }
+    };
+    document.getElementById("create-link").addEventListener("click", () => {
+      document.getElementById("app").innerHTML = `
+        <h1>Create Account</h1>
+        <label for="email">Email Address*</label><input id="email" autocomplete="email" required>
+        <label for="password">Password*</label><input id="password" type="password" autocomplete="new-password" required>
+        <label for="verify-password">Verify New Password*</label><input id="verify-password" type="password" autocomplete="new-password" required>
+        <label for="website2">Enter website. This input is for robots only, do not enter if you're human.</label>
+        <input id="website2">
+        <button id="create-account" type="button">Create Account</button>
+      `;
+      document.getElementById("create-account").addEventListener("click", () => {
+        globalThis.__created = {
+          email: document.getElementById("email").value,
+          loginEmail: document.getElementById("login-email")?.value || "",
+          honeypot: document.getElementById("website2").value
+        };
+        if (!globalThis.__created.honeypot) {
+          document.getElementById("app").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+        }
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  assert.ok(start >= 0 && end > start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Internal Audit Manager",
+    company: "Commonwealth Bank",
+    applicant: { email: "candidate@example.com" },
+    portalCredentials: { password: "Cp!TemporaryPass4" },
+    unknownQuestionFallback: "*"
+  }));
+  const created = await page.evaluate(() => globalThis.__created);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.deepEqual(created, { email: "candidate@example.com", loginEmail: "", honeypot: "" });
+});
+
 test("application questions prefer usable AI answers before deterministic fallback", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
@@ -641,6 +708,7 @@ test("SuccessFactors adapter reuses a saved employer login before creating a reg
   assert.equal(second.reason, "successfactors_login_submitted");
   assert.equal(state.requests.length, 1);
   assert.equal(state.requests[0].forceScoped, false);
+  assert.equal(state.requests[0].aliasStyle, "dot");
   assert.deepEqual(state.login, {
     email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
     password: "Cp!SavedPassword4"
@@ -745,6 +813,7 @@ test("SuccessFactors adapter registers a prepared alias when its saved login was
   assert.equal(second.reason, "successfactors_saved_account_registration");
   assert.equal(third.reason, "successfactors_account_submitted");
   assert.deepEqual(state.requests.map((request) => request.forceScoped), [false]);
+  assert.deepEqual(state.requests.map((request) => request.aliasStyle), ["dot"]);
   assert.deepEqual(state.created, {
     email: "siddhants700+careerpilot-colgate-123abc@gmail.com",
     password: "Cp!SavedPassword4"
@@ -1351,6 +1420,72 @@ test("Workday-style job detail activates the Apply anchor before filling the for
 
   assert.equal(result.status, "submitted", JSON.stringify(result));
   assert.equal(new URL(result.evidence.reachedUrl).hash, "#apply-start");
+  assert.deepEqual(values, {
+    name: "Siddhant Singh",
+    email: "siddhants700@gmail.com",
+    resumeCount: 1
+  });
+});
+
+test("Deloitte-style Apply now anchor with trailing glyph starts the application", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, main, label, input, a { display:block; width:500px; min-height:24px; }</style>
+    <main id="app">
+      <h1>Manager | Control Assurance - IT Audit | Brisbane</h1>
+      <a id="apply-now" href="#apply-form">Apply now »</a>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__applicationValues = null;
+    globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+    document.getElementById("apply-now").addEventListener("click", (event) => {
+      event.preventDefault();
+      window.history.pushState({}, "", "#apply-form");
+      document.getElementById("app").innerHTML = `
+        <h1>Apply now</h1>
+        <form id="application">
+          <label for="name">Full Name</label><input id="name" required>
+          <label for="email">Email</label><input id="email" type="email" required>
+          <label for="resume">Resume</label><input id="resume" type="file" required>
+          <input id="submit" type="submit" value="Submit Application">
+        </form>`;
+      document.getElementById("application").addEventListener("submit", (event) => {
+        event.preventDefault();
+        globalThis.__applicationValues = {
+          name: document.getElementById("name").value,
+          email: document.getElementById("email").value,
+          resumeCount: document.getElementById("resume").files.length
+        };
+        document.getElementById("app").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+      });
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Manager | Control Assurance - IT Audit | Brisbane",
+    company: "Deloitte",
+    applicant: {
+      fullName: "Siddhant Singh",
+      email: "siddhants700@gmail.com"
+    },
+    resume: {
+      fileName: "siddhant-singh-deloitte.pdf",
+      mimeType: "application/pdf",
+      pdfBase64: "JVBERi0xLjQKJSVFT0YK"
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__applicationValues);
+  await browser.close();
+
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+  assert.equal(new URL(result.evidence.reachedUrl).hash, "#apply-form");
   assert.deepEqual(values, {
     name: "Siddhant Singh",
     email: "siddhants700@gmail.com",

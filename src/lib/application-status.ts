@@ -71,6 +71,7 @@ export function friendlyRunnerMessage(value?: string | null) {
   if (/^portal_ai_review_needed$/i.test(message)) return "CareerPilot needs your review before it can continue this employer portal form.";
   if (/^portal_page_connection_lost$/i.test(message)) return "CareerPilot lost connection to the employer portal before it could finish.";
   if (/^page_did_not_change$/i.test(message)) return "CareerPilot clicked the next step, but the page did not move forward.";
+  if (/^submit_step_not_found$/i.test(message)) return "CareerPilot opened the employer portal but could not reach the final submit step.";
   if (/no visible submit button|no apply control|no generated resume|resume upload field/i.test(message)) return message;
   if (/runner_exception/i.test(message)) return "CareerPilot needs you to review this application before retrying.";
   if (/RUNNER_SUBMIT_APPLICATIONS=false/i.test(message)) return "CareerPilot filled the form, but final submit is turned off in runner settings.";

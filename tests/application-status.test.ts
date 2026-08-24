@@ -38,4 +38,8 @@ test("internal runner reason codes are not shown raw", () => {
     friendlyRunnerMessage("portal_ai_review_needed"),
     "CareerPilot needs your review before it can continue this employer portal form."
   );
+  assert.equal(
+    friendlyRunnerMessage("submit_step_not_found"),
+    "CareerPilot opened the employer portal but could not reach the final submit step."
+  );
 });

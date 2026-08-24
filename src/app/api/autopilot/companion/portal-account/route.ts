@@ -11,6 +11,7 @@ type PortalAccountRequest = {
   company?: unknown;
   scope?: unknown;
   forceScoped?: unknown;
+  aliasStyle?: unknown;
 };
 
 function asString(value: unknown, max = 200) {
@@ -33,9 +34,10 @@ export async function POST(request: NextRequest) {
   const company = asString(body.company);
   const scope = asString(body.scope, 240);
   const forceScoped = body.forceScoped === true;
+  const aliasStyle = body.aliasStyle === "dot" ? "dot" : "plus";
   if (!portal) return apiError("Employer portal is required.", 400);
 
-  const credentials = await getOrCreatePortalAliasCredentials(user, { portal, company, scope, forceScoped });
+  const credentials = await getOrCreatePortalAliasCredentials(user, { portal, company, scope, forceScoped, aliasStyle });
   if (!credentials) {
     return ok({
       available: false,

@@ -11,7 +11,10 @@ export type PortalCredentials = {
   reused?: boolean;
   scopeMatched?: boolean;
   canCreateScoped?: boolean;
+  aliasStyle?: PortalAliasStyle;
 };
+
+export type PortalAliasStyle = "plus" | "dot";
 
 type StoredPortalCredentials = {
   password?: unknown;
@@ -24,6 +27,7 @@ type StoredPortalAliasCredentials = StoredPortalCredentials & {
   portal?: unknown;
   company?: unknown;
   scope?: unknown;
+  aliasStyle?: unknown;
 };
 
 export function generatePortalPassword() {
@@ -63,18 +67,48 @@ function portalAliases(reusable: Record<string, unknown>): Record<string, Stored
     : {};
 }
 
-function portalAccountKey(portal: string, company: string, scope = "") {
+function portalAccountKey(portal: string, company: string, scope = "", aliasStyle: PortalAliasStyle = "plus") {
   return createHash("sha256")
-    .update(`${portal.trim().toLowerCase()}|${company.trim().toLowerCase()}|${scope.trim().toLowerCase()}`)
+    .update(`${portal.trim().toLowerCase()}|${company.trim().toLowerCase()}|${scope.trim().toLowerCase()}|${aliasStyle}`)
     .digest("hex")
     .slice(0, 20);
 }
 
-export function userOwnedPortalAlias(email: string, company: string, portal: string, scope = "") {
+function dottedGmailAlias(local: string, salt: string) {
+  const compact = local.split("+")[0].replace(/\./g, "");
+  if (compact.length < 4) return "";
+  const boundaries = Array.from({ length: compact.length - 1 }, (_, index) => index + 1);
+  const digest = createHash("sha256").update(salt).digest();
+  const desired = Math.min(3, Math.max(1, Math.floor(compact.length / 4)));
+  const selected = new Set<number>();
+  for (const byte of digest) {
+    if (selected.size >= desired) break;
+    const boundary = boundaries[byte % boundaries.length];
+    if (boundary > 0 && boundary < compact.length) selected.add(boundary);
+  }
+  if (!selected.size) selected.add(Math.floor(compact.length / 2));
+  return compact
+    .split("")
+    .map((character, index) => (selected.has(index) ? `.${character}` : character))
+    .join("");
+}
+
+export function userOwnedPortalAlias(
+  email: string,
+  company: string,
+  portal: string,
+  scope = "",
+  options: { style?: PortalAliasStyle } = {}
+) {
   const [local, rawDomain] = email.trim().toLowerCase().split("@");
   const domain = rawDomain === "googlemail.com" ? "gmail.com" : rawDomain;
   if (!local || domain !== "gmail.com") return "";
+  const style = options.style === "dot" ? "dot" : "plus";
   const baseLocal = local.split("+")[0];
+  if (style === "dot") {
+    const dotted = dottedGmailAlias(baseLocal, `${portal}|${company}|${scope}`);
+    return dotted ? `${dotted}@gmail.com` : "";
+  }
   const companySlug = company.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 18);
   const suffix = createHash("sha256").update(`${portal}|${company}|${scope}`).digest("hex").slice(0, 6);
   return `${baseLocal}+careerpilot-${companySlug || "portal"}-${suffix}@gmail.com`;
@@ -185,16 +219,17 @@ export async function getOrCreatePortalCredentials(user: { id: string; email: st
 
 export async function getOrCreatePortalAliasCredentials(
   user: { id: string; email: string; full_name: string },
-  input: { portal: string; company: string; scope?: string; forceScoped?: boolean }
+  input: { portal: string; company: string; scope?: string; forceScoped?: boolean; aliasStyle?: PortalAliasStyle }
 ): Promise<PortalCredentials | null> {
   const profile = await prisma.userProfile.findUnique({ where: { user_id: user.id }, select: { reusable_answers: true } });
   const reusable = reusableAnswersRecord(profile?.reusable_answers);
   const aliases = portalAliases(reusable);
   const scope = input.scope?.trim().slice(0, 240) || "";
-  const baseKey = portalAccountKey(input.portal, input.company);
-  const scopedKey = scope ? portalAccountKey(input.portal, input.company, scope) : baseKey;
+  const aliasStyle = input.aliasStyle === "dot" ? "dot" : "plus";
+  const baseKey = portalAccountKey(input.portal, input.company, "", aliasStyle);
+  const scopedKey = scope ? portalAccountKey(input.portal, input.company, scope, aliasStyle) : baseKey;
   const matchingEntry = Object.entries(aliases).find(([, value]) =>
-    value.portal === input.portal && value.company === input.company
+    value.portal === input.portal && value.company === input.company && (value.aliasStyle || "plus") === aliasStyle
   );
   const selectedEntry = input.forceScoped
     ? aliases[scopedKey] ? [scopedKey, aliases[scopedKey]] as const : null
@@ -206,7 +241,13 @@ export async function getOrCreatePortalAliasCredentials(
   const key = input.forceScoped ? scopedKey : selectedEntry?.[0] || baseKey;
   const stored = selectedEntry?.[1] ?? {};
   const storedEmail = typeof stored.email === "string" ? stored.email : "";
-  const loginEmail = storedEmail || userOwnedPortalAlias(user.email, input.company, input.portal, key === scopedKey && key !== baseKey ? scope : "");
+  const loginEmail = storedEmail || userOwnedPortalAlias(
+    user.email,
+    input.company,
+    input.portal,
+    key === scopedKey && key !== baseKey ? scope : "",
+    { style: aliasStyle }
+  );
   if (!loginEmail) return null;
   const reused = Boolean(storedEmail && typeof stored.password === "string" && stored.password.length >= 8);
   const scopeMatched = Boolean(selectedEntry && selectedEntry[0] === scopedKey);
@@ -251,7 +292,8 @@ export async function getOrCreatePortalAliasCredentials(
       emailedAt,
       portal: input.portal,
       company: input.company,
-      scope: key === scopedKey && key !== baseKey ? scope : ""
+      scope: key === scopedKey && key !== baseKey ? scope : "",
+      aliasStyle
     };
     const nextReusable = prismaJson({ ...reusable, portalAliasCredentials: aliases });
     await prisma.userProfile.upsert({
@@ -261,5 +303,5 @@ export async function getOrCreatePortalAliasCredentials(
     });
   }
 
-  return { email: loginEmail, password, createdAt, emailedAt, reused, scopeMatched, canCreateScoped };
+  return { email: loginEmail, password, createdAt, emailedAt, reused, scopeMatched, canCreateScoped, aliasStyle };
 }

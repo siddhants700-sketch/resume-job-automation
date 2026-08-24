@@ -39,7 +39,7 @@ export async function sendAutopilotBatchEmail(input: BatchEmailInput): Promise<E
     "",
     `Automation status: ${input.runnerStatus}`,
     "",
-    "CareerPilot will still pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information."
+    "CareerPilot will ask AI to answer application questions first, use fallback only when AI cannot answer, and pause for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact information."
   ].join("\n");
 
   const html = `
@@ -55,7 +55,7 @@ export async function sendAutopilotBatchEmail(input: BatchEmailInput): Promise<E
           : "<li>No best-guess answers were needed for this batch.</li>"
       }</ul>
       <p><strong>Automation status:</strong> ${escapeHtml(input.runnerStatus)}</p>
-      <p style="color:#5c6b66">CareerPilot will still pause for login, OTP, CAPTCHA, legal attestations, or sensitive missing information.</p>
+      <p style="color:#5c6b66">CareerPilot asks AI to answer application questions first, uses fallback only when AI cannot answer, and pauses for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact information.</p>
     </div>
   `;
 

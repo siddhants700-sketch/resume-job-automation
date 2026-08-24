@@ -28,6 +28,29 @@ test("regional portal aliases stay stable while remaining separate from the main
   );
 });
 
+test("dot aliases stay inside Gmail inboxes for portals that reject plus aliases", () => {
+  const alias = userOwnedPortalAlias(
+    "siddhants700@gmail.com",
+    "Deloitte Australia",
+    "career10.successfactors.com",
+    "manager-control-assurance-it-audit-brisbane",
+    { style: "dot" }
+  );
+  assert.match(alias, /^[a-z0-9.]+@gmail\.com$/);
+  assert.doesNotMatch(alias, /\+/);
+  assert.equal(alias.split("@")[0].replace(/\./g, ""), "siddhants700");
+  assert.equal(
+    alias,
+    userOwnedPortalAlias(
+      "siddhants700@gmail.com",
+      "Deloitte Australia",
+      "career10.successfactors.com",
+      "manager-control-assurance-it-audit-brisbane",
+      { style: "dot" }
+    )
+  );
+});
+
 test("portal aliases are not fabricated for providers without a known alias contract", () => {
   assert.equal(userOwnedPortalAlias("candidate@example.com", "Example", "jobs.example.com"), "");
 });

@@ -15,7 +15,7 @@ export type ResolvedAnswers = {
 
 type ProfileBundle = NonNullable<Awaited<ReturnType<typeof getProfileBundle>>>;
 
-type Applicant = {
+export type Applicant = {
   fullName: string;
   firstName: string;
   lastName: string;
@@ -81,8 +81,16 @@ function norm(value: string) {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function canonicalOptionText(value: string) {
+  return norm(value)
+    .replace(/\b(aud|sgd|usd|eur|gbp|inr|jpy|cad|hkd)\b/g, "")
+    .replace(/[$€£¥]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
 function isPlaceholderOption(value: string) {
-  return /^(select|choose|please select|pick one|prefer not|--|none)/i.test(value.trim()) || !value.trim();
+  return /^(select|choose|please select|pick one|--|none)$/i.test(value.trim()) || !value.trim();
 }
 
 function realOptions(options: string[]) {
@@ -92,10 +100,15 @@ function realOptions(options: string[]) {
 function matchOption(options: string[], wanted: string) {
   const target = norm(wanted);
   if (!target) return "";
+  const canonicalTarget = canonicalOptionText(wanted);
   return (
     options.find((option) => norm(option) === target) ||
     options.find((option) => norm(option).startsWith(target) || target.startsWith(norm(option))) ||
     options.find((option) => norm(option).includes(target) || target.includes(norm(option))) ||
+    options.find((option) => {
+      const canonicalOption = canonicalOptionText(option);
+      return canonicalOption && canonicalTarget && (canonicalOption.includes(canonicalTarget) || canonicalTarget.includes(canonicalOption));
+    }) ||
     ""
   );
 }
@@ -104,6 +117,13 @@ function yesNo(options: string[], wantYes: boolean) {
   const yes = options.find((option) => /^y(es)?\b/i.test(option.trim()));
   const no = options.find((option) => /^no?\b/i.test(option.trim()));
   return wantYes ? yes ?? "" : no ?? "";
+}
+
+function nonDisclosureOption(options: string[]) {
+  return (
+    options.find((option) => /prefer not|choose not|decline|do not wish|not disclose|rather not/i.test(option)) ||
+    ""
+  );
 }
 
 function optionNumber(option: string) {
@@ -131,8 +151,21 @@ function authoritativeAuth(applicant: Applicant) {
   return { positive, needsSponsor };
 }
 
+function hasExplicitWorkAuthFact(applicant: Applicant) {
+  return Boolean(norm(`${applicant.workAuthorization} ${applicant.visaStatus}`));
+}
+
 function jobText(job: { title?: string; company?: string; description?: string; location?: string }) {
   return norm(`${job.title ?? ""} ${job.company ?? ""} ${job.location ?? ""} ${job.description ?? ""}`);
+}
+
+function hasAustraliaContext(
+  applicant: Applicant,
+  job: { title?: string; company?: string; description?: string; location?: string }
+) {
+  return /\baustralia\b|\bsydney\b|\bmelbourne\b|\bbrisbane\b|\bperth\b|\badelaide\b|\bcanberra\b|\bau\b/.test(
+    `${jobText(job)} ${norm(applicant.location)}`
+  );
 }
 
 function isSalaryQuestion(label: string) {
@@ -185,9 +218,24 @@ function marketSalaryExpectation(applicant: Applicant, job: { title?: string; co
   const isIndia = /\bindia\b|\bbengaluru\b|\bbangalore\b|\bmumbai\b|\bdelhi\b|\bgurgaon\b|\bhyderabad\b|\bchennai\b|\bpune\b/.test(text);
   const isTechnologyRisk = /technology risk|it audit|internal audit|external audit|information security|cyber|governance|grc|risk.*manager|audit/.test(text);
   if (isSingapore && isTechnologyRisk) return "SGD 150,000 per annum, negotiable based on total compensation and benefits.";
-  if (isAustralia && isTechnologyRisk) return "AUD 140,000 per annum, negotiable based on total compensation and benefits.";
+  if (isAustralia && isTechnologyRisk) return "AUD 150,000 - 200,000 per annum, negotiable based on total compensation and benefits.";
   if (isIndia && isTechnologyRisk) return "INR 35,00,000 per annum, negotiable based on total compensation and benefits.";
   return "Negotiable based on market range, total compensation, and benefits.";
+}
+
+function salaryExpectationForQuestion(
+  question: ApplicationQuestion,
+  applicant: Applicant,
+  job: { title?: string; company?: string; description?: string; location?: string }
+) {
+  if (applicant.expectedSalary && looksLikeSalaryExpectation(applicant.expectedSalary)) return applicant.expectedSalary;
+  const label = norm(question.label);
+  if (/current|present|existing|last drawn|last salary/.test(label)) return "Prefer not to disclose";
+  if (hasAustraliaContext(applicant, job)) {
+    if (/base|excluding super|excl(?:uding)? super/.test(label)) return "AUD 150,000 - 200,000 base salary, excluding superannuation, negotiable.";
+    if (/including super|incl(?:uding)? super|total remuneration|package/.test(label)) return "AUD 180,000 including superannuation, negotiable.";
+  }
+  return marketSalaryExpectation(applicant, job);
 }
 
 function noticeExpectation(applicant: Applicant) {
@@ -262,6 +310,42 @@ function looksLikeSalaryExpectation(value: string) {
   return /\d/.test(text) && (hasCurrency || hasSalaryUnit);
 }
 
+function workAuthorizationChoice(
+  question: ApplicationQuestion,
+  applicant: Applicant,
+  job: { title?: string; company?: string; description?: string; location?: string }
+) {
+  const options = question.options ?? [];
+  const label = norm(question.label);
+  const { positive, needsSponsor } = authoritativeAuth(applicant);
+  const explicit = hasExplicitWorkAuthFact(applicant);
+  const assumeSponsorNeeded = !positive && (needsSponsor || (!explicit && hasAustraliaContext(applicant, job)));
+  if (isSponsorshipQuestion(label)) {
+    const sponsorOption = options.find((option) => /require sponsorship|need sponsorship|will require|yes/i.test(option));
+    if (assumeSponsorNeeded && sponsorOption) return sponsorOption;
+    return yesNo(options, assumeSponsorNeeded) || matchOption(options, assumeSponsorNeeded ? "yes" : "no");
+  }
+  const sponsorAwareOption = options.find((option) => /require sponsorship|sponsorship|do not have|no.*visa|not currently authorised|not authorized/i.test(option));
+  if (assumeSponsorNeeded && sponsorAwareOption) return sponsorAwareOption;
+  const positiveOption = options.find((option) => /citizen|permanent resident|current visa|have.*right|authori[sz]ed/i.test(option));
+  if (positive && positiveOption) return positiveOption;
+  if (options.some((option) => /^no\b/i.test(option.trim())) || options.some((option) => /^y(es)?\b/i.test(option.trim()))) {
+    return yesNo(options, positive && !needsSponsor) || "";
+  }
+  return assumeSponsorNeeded ? sponsorAwareOption || "" : positiveOption || "";
+}
+
+function workAuthorizationText(
+  applicant: Applicant,
+  job: { title?: string; company?: string; description?: string; location?: string }
+) {
+  const auth = authoritativeAuth(applicant);
+  if (auth.needsSponsor) return applicant.workAuthorization || applicant.visaStatus || "I require sponsorship for employment visa status.";
+  if (auth.positive) return applicant.workAuthorization || applicant.visaStatus || "Yes, I am legally authorized to work without sponsorship.";
+  if (hasAustraliaContext(applicant, job)) return "No - I require employer sponsorship to work in Australia.";
+  return "";
+}
+
 function canAiOverrideProtected(question: ApplicationQuestion, applicant: Applicant, value: string) {
   const label = norm(question.label);
   if (isSalaryQuestion(label) && !applicant.expectedSalary) return looksLikeSalaryExpectation(value);
@@ -285,22 +369,25 @@ function deterministicAnswer(
   if (question.id === "__portal_action__" || question.id === "__portal_plan__" || /portal action planner|portal form planner/.test(label)) return "";
 
   if (isChoice) {
-    const { positive, needsSponsor } = authoritativeAuth(applicant);
-    if (isSalaryQuestion(label)) return matchOption(options, marketSalaryExpectation(applicant, job)) || choices[0] || "";
+    if (isSalaryQuestion(label)) {
+      const salary = salaryExpectationForQuestion(question, applicant, job);
+      return matchOption(options, salary) || nonDisclosureOption(options) || choices[0] || "";
+    }
     if (isNoticeQuestion(label)) return matchOption(options, noticeExpectation(applicant)) || matchOption(options, "30 days") || choices[0] || "";
-    if (/sponsor|sponsorship/.test(label)) return yesNo(options, needsSponsor) || matchOption(options, needsSponsor ? "yes" : "no");
-    if (/authori|legally.*work|eligible.*work|right to work/.test(label)) return yesNo(options, positive || !needsSponsor) || choices[0] || "";
+    if (isSponsorshipQuestion(label) || isWorkAuthorizationQuestion(label)) return workAuthorizationChoice(question, applicant, job) || choices[0] || "";
     if (isEducationQuestion(label)) return educationAnswer(question, applicant);
     if (isPriorEmployerQuestion(label)) return yesNo(options, hasWorkedForTarget(applicant, label, job)) || choices[0] || "";
     if (isCareerReturnerQuestion(label)) return yesNo(options, false) || matchOption(options, "no");
     if (/relocat/.test(label)) return yesNo(options, applicant.openToRelocation);
     if (/agree|acknowledge|certify|consent|terms|privacy|confirm|understand/.test(label)) return yesNo(options, true) || matchOption(options, "accept") || choices[0] || "";
+    if (/adjustment|reasonable accommodation|accommodation/.test(label)) return yesNo(options, false) || matchOption(options, "no") || choices[0] || "";
+    if (/holiday|leave|vacation|planned absence|time off/.test(label)) return yesNo(options, false) || matchOption(options, "no") || choices[0] || "";
     if (/year|experience/.test(label)) {
       const numeric = numericOption(options, applicant.yearsOfExperience);
       if (numeric) return numeric;
     }
-    if (/gender|race|ethnic|veteran|disability|hispanic/.test(label)) {
-      return matchOption(options, "prefer not") || matchOption(options, "decline") || choices.at(-1) || options[0] || "";
+    if (/gender|race|ethnic|veteran|disability|hispanic|nationality/.test(label)) {
+      return nonDisclosureOption(options) || choices.at(-1) || options[0] || "";
     }
     return yesNo(options, true) || choices[0] || options[0] || "";
   }
@@ -314,13 +401,15 @@ function deterministicAnswer(
   if (/linkedin/.test(label)) return applicant.linkedinUrl;
   if (/github/.test(label)) return applicant.githubUrl;
   if (/portfolio|website|personal site/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl;
-  if (isSalaryQuestion(label)) return marketSalaryExpectation(applicant, job);
-  if (isSponsorshipQuestion(label)) return authoritativeAuth(applicant).needsSponsor ? "Yes" : "No";
-  if (isWorkAuthorizationQuestion(label)) return authoritativeAuth(applicant).needsSponsor ? applicant.workAuthorization || "Yes" : "Yes";
+  if (isSalaryQuestion(label)) return salaryExpectationForQuestion(question, applicant, job);
+  if (isSponsorshipQuestion(label)) return authoritativeAuth(applicant).needsSponsor || (!hasExplicitWorkAuthFact(applicant) && hasAustraliaContext(applicant, job)) ? "Yes" : "No";
+  if (isWorkAuthorizationQuestion(label)) return workAuthorizationText(applicant, job);
   if (isNoticeQuestion(label)) return noticeExpectation(applicant);
   if (isEducationQuestion(label)) return educationAnswer(question, applicant);
   if (isPriorEmployerQuestion(label)) return hasWorkedForTarget(applicant, label, job) ? "Yes" : "No";
   if (isCareerReturnerQuestion(label)) return "No";
+  if (/adjustment|reasonable accommodation|accommodation/.test(label)) return "No";
+  if (/holiday|leave|vacation|planned absence|time off/.test(label)) return "No";
   if (/years? of experience|total experience|how many years/.test(label)) {
     return applicant.yearsOfExperience !== null ? String(applicant.yearsOfExperience) : "";
   }
@@ -356,7 +445,7 @@ async function aiAnswers(
       {
         role: "system",
         content:
-          "You fill job-application form fields for a candidate using ONLY the provided profile facts plus live market research when a salary question requires a market-standard answer. Answer every non-sensitive question with the single best truthful answer instead of leaving it blank. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Salary/compensation answers must be a compact currency value or range, never a resume summary or biography. Notice-period answers must be short, such as '30 days negotiable'. Education answers must be the highest degree or the exact matching option. Use the summary and experience highlights only for open-ended narrative questions such as motivation or relevant experience. Special case: if the question id is __portal_action__, choose the safest next browser action from the options based only on the provided page state; prefer pause_needs_review over risky final submission when the page state is unclear. Special case: if the question id is __portal_plan__, return the answer as a compact JSON string with schema {\"actions\":[{\"kind\":\"fill|select|check|upload_resume\",\"target\":\"field id from pageState\",\"value\":\"string or boolean\",\"reason\":\"short\"}],\"nextAction\":\"submit_application|continue_application|pause_needs_review|none\",\"control\":\"optional control id from pageState\",\"reason\":\"short\"}. Use only field/control ids that exist in pageState. Set control when nextAction should click a visible Continue, Next, Review, or final Submit control. Do not include actions for CAPTCHA, OTP, SSO, legal attestations, work authorization, sponsorship, veteran/disability/race/gender/demographic questions, or any fact missing from the profile; choose pause_needs_review instead. Use upload_resume when the page has a resume/CV file input and the candidate has a generated resume. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
+          "You fill job-application form fields for a candidate using ONLY the provided profile facts plus live market research when a salary question requires a market-standard answer. Answer every application question with the single best truthful answer instead of leaving it blank when the profile, resume, job context, or visible options support it. For select or radio questions the answer MUST be copied exactly from that question's options list. Never claim work authorization, sponsorship status, degrees, certifications, or years of experience the profile does not support. Salary/compensation answers must be a compact currency value or range, never a resume summary or biography. Notice-period answers must be short, such as '30 days negotiable'. Education answers must be the highest degree or the exact matching option. Use the summary and experience highlights only for open-ended narrative questions such as motivation or relevant experience. Special case: if the question id is __portal_action__, choose the safest next browser action from the options based only on the provided page state; prefer pause_needs_review over risky final submission when the page state is unclear. Special case: if the question id is __portal_plan__, return the answer as a compact JSON string with schema {\"actions\":[{\"kind\":\"fill|select|check|upload_resume\",\"target\":\"field id from pageState\",\"value\":\"string or boolean\",\"reason\":\"short\"}],\"nextAction\":\"submit_application|continue_application|pause_needs_review|none\",\"control\":\"optional control id from pageState\",\"reason\":\"short\"}. Use only field/control ids that exist in pageState. Set control when nextAction should click a visible Continue, Next, Review, or final Submit control. For ordinary application questions such as salary, work authorization, sponsorship, notice period, education, previous employer, and career-returner status, choose the best supported answer. Do not include actions for CAPTCHA, OTP, SSO, legal attestations, veteran/disability/race/gender/demographic questions, background-check questions, criminal-history questions, or any fact missing from the profile/resume/job context; choose pause_needs_review instead. Use upload_resume when the page has a resume/CV file input and the candidate has a generated resume. Respond as JSON: {\"answers\":{\"<id>\":\"<value>\"}}."
       },
       {
         role: "user",
@@ -447,3 +536,10 @@ export async function resolveApplicationAnswers(input: {
 
   return { answers: merged, source };
 }
+
+export const __testing = {
+  deterministicAnswer,
+  marketSalaryExpectation,
+  salaryExpectationForQuestion,
+  userOwnedWorkAuthorizationChoice: workAuthorizationChoice
+};

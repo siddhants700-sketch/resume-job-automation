@@ -65,7 +65,7 @@ export function profileFieldMap(profile: ApplicationProfile) {
 }
 
 export function requiredFieldsForMethod(method: ApplicationMethod) {
-  const common = ["first_name", "last_name", "email", "phone", "work_authorization"];
+  const common = ["first_name", "last_name", "email", "phone"];
   if (method === "workday") {
     return [...common, "location", "current_title", "total_experience", "degree", "school"];
   }

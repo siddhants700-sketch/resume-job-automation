@@ -314,7 +314,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Choose what CareerPilot can do</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch, fill best-guess answers when safe, and email you what it used.</p>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch, ask AI to answer application questions, and fall back only when AI cannot produce a usable answer.</p>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -348,8 +348,8 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
           <GlassSwitch
             name="useFallbackForNonSensitiveUnknowns"
             defaultChecked={rules.useFallbackForNonSensitiveUnknowns}
-            label="Fill safe best-guess answers"
-            description="CareerPilot can answer missing non-sensitive fields and email what it used. Sponsorship, work authorization, name, email, and phone still stop the run."
+            label="Use fallback only after AI"
+            description="CareerPilot asks AI first for application questions, including salary, work authorization, sponsorship, notice period, education, and employer-history fields. The saved fallback is only used when AI cannot answer."
           />
           <label className="block max-w-xs">
             <span className="text-sm font-semibold text-slate-700">Fallback value</span>
@@ -395,7 +395,7 @@ export function AutopilotAuthorizeForm({
   const batchRunning = isActiveBatchProgress(visibleProgress);
   const authorization =
     defaultAuthorization?.trim() ||
-    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot may create employer career-site accounts with my email, generated portal password, and saved identity details, and may accept the career site's required privacy notice for account creation. CareerPilot should fill best-guess non-sensitive answers when needed, record issues in the dashboard, send email only for successful submissions, and pause for OTP, CAPTCHA, identity verification, or sensitive missing information.`;
+    `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot may create employer career-site accounts with my email, generated portal password, and saved identity details, and may accept the career site's required privacy notice for account creation. CareerPilot should ask AI to answer application questions first, use saved fallback only when AI cannot answer, record issues in the dashboard, send email only for successful submissions, and pause for OTP, CAPTCHA, identity verification, legal consent that requires fresh approval, or missing identity/contact information.`;
   const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
   const selectedJobIds = (searchParams.get("jobIds") ?? "")
     .split(",")
@@ -487,7 +487,7 @@ export function AutopilotAuthorizeForm({
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 3</p>
       <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
-        One approval covers the eligible jobs in this run. CareerPilot pauses instead of guessing when a site asks for login, OTP, CAPTCHA, legal consent, or missing sensitive details.
+        One approval covers the eligible jobs in this run. CareerPilot pauses when a site asks for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact details.
       </p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/65 bg-white/52 p-4 text-sm text-slate-700 backdrop-blur-xl">
         <p><span className="font-semibold text-ink">{connectedAccountCount}</span> connected account{connectedAccountCount === 1 ? "" : "s"}.</p>

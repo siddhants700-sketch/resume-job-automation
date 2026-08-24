@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.33";
+const EXTENSION_VERSION = "0.5.36";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -572,7 +572,8 @@ async function resolvePortalAccount(payload = {}) {
         portal: payload.portal || "",
         company: payload.company || "",
         scope: payload.scope || "",
-        forceScoped: payload.forceScoped === true
+        forceScoped: payload.forceScoped === true,
+        aliasStyle: payload.aliasStyle === "dot" ? "dot" : "plus"
       })
     });
     if (!response.ok) return { available: false, reason: "CareerPilot could not prepare an alternate portal login." };
@@ -980,7 +981,6 @@ async function runGenericPortalApply(job) {
     return successFactorsPortal && (/create an account/.test(mode) || (currentQuery().get("login_ns") === "register" && !/sign in/.test(mode)));
   };
   const isSuccessFactorsSignInPage = () => successFactorsPortal && !isSuccessFactorsCreatePage() && (/sign in/.test(successFactorsMode()) || currentQuery().get("loginFlowRequired") === "true");
-  const isAccountCreationPage = () => isSuccessFactorsCreatePage() || /create account|register|sign up|new account|set password|choose a password|confirm password/i.test(pageText());
   const visiblePasswordInputs = () => Array.from(document.querySelectorAll("input[type='password'], input[name*='password' i], input[id*='password' i]")).filter(visible);
   const hasVisiblePasswordInput = () => visiblePasswordInputs().length > 0;
   const hasAccountCreationForm = () => {
@@ -988,6 +988,13 @@ async function runGenericPortalApply(job) {
     return passwordInputs.length >= 2
       || passwordInputs.some((input) => /new-password/i.test(input.getAttribute("autocomplete") || ""))
       || /verify new password|confirm password|repeat password|re-enter password/i.test(pageText());
+  };
+  const isAccountCreationPage = () => {
+    if (isSuccessFactorsCreatePage()) return true;
+    if (hasAccountCreationForm()) return true;
+    const heading = clean(document.querySelector("h1, h2")?.innerText || "");
+    if (/create (?:an? )?account|register|sign up|new account/i.test(heading) && !/sign in|log in|login/i.test(heading)) return true;
+    return /set password|choose a password|confirm password/i.test(pageText()) && hasVisiblePasswordInput();
   };
 
   function controlText(control) {
@@ -1059,24 +1066,45 @@ async function runGenericPortalApply(job) {
       controls.find((control) => /apply manually/i.test(controlText(control))) ||
       controls.find((control) => /start application|continue application/i.test(controlText(control))) ||
       controls.find((control) => /from device|upload (?:cv|resume)|submit your resume/i.test(controlText(control))) ||
-      controls.find((control) => /^apply now$|^apply$/i.test(controlText(control))) ||
+      controls.find((control) => /^apply now\b|^apply$/i.test(controlText(control))) ||
       null
     );
   }
 
   function activateControl(control) {
     if (!control) return false;
+    const label = controlText(control);
     const hrefAttr = control instanceof HTMLAnchorElement ? control.getAttribute("href") || "" : "";
     const href = control instanceof HTMLAnchorElement ? control.href : "";
     const buttonLikeAnchor = control instanceof HTMLAnchorElement && (
       !hrefAttr
       || hrefAttr === "#"
     );
-    if (href && !buttonLikeAnchor && !/^javascript:/i.test(href)) {
+    const applicationEntryAnchor = control instanceof HTMLAnchorElement
+      && /apply manually|start application|continue application|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i.test(label);
+    if (href && !buttonLikeAnchor && !applicationEntryAnchor && !/^javascript:/i.test(href)) {
       window.location.assign(href);
       return true;
     }
     control.click();
+    return true;
+  }
+
+  async function activateApplicationEntryControl(control, waitMs = 1600) {
+    if (!control) return false;
+    const href = control instanceof HTMLAnchorElement ? control.href : "";
+    const beforeSignature = portalStepSignature();
+    const beforeUrl = window.location.href;
+    activateControl(control);
+    await delay(waitMs);
+    if (
+      href &&
+      href !== beforeUrl &&
+      portalStepSignature() === beforeSignature
+    ) {
+      window.location.assign(href);
+      await delay(waitMs);
+    }
     return true;
   }
 
@@ -1368,7 +1396,8 @@ async function runGenericPortalApply(job) {
               portal,
               company: job.company || "",
               scope: portalAccountScope(),
-              forceScoped
+              forceScoped,
+              aliasStyle: successFactorsPortal ? "dot" : "plus"
             }
           },
           (response) => {
@@ -1745,7 +1774,9 @@ async function runGenericPortalApply(job) {
         instructions: [
           "Return only safe form actions using field/control ids from pageState.",
           "Use candidate facts from the server-side profile only; do not invent missing facts.",
-          "Do not answer CAPTCHA, OTP, SSO, legal attestation, work authorization, sponsorship, veteran/disability/race/gender/demographic, background-check, or criminal-history questions.",
+          "For ordinary application questions such as salary, work authorization, sponsorship, notice period, education level, previous employer, and career-returner status, choose the best truthful answer from candidate facts, resume facts, job context, and the visible options.",
+          "Salary/compensation answers must be compact currency values or ranges, never resume summaries.",
+          "Do not answer CAPTCHA, OTP, SSO, legal attestation, veteran/disability/race/gender/demographic, background-check, or criminal-history questions.",
           "Use upload_resume when a resume/CV file field exists.",
           "Set control to the matching pageState control id when the safe next step is Continue, Next, Review, or final Submit.",
           "Choose submit_application only when the visible form appears ready to submit after the actions."
@@ -1756,6 +1787,12 @@ async function runGenericPortalApply(job) {
           phone: Boolean(applicant.phone || job.resume?.contact?.phone),
           location: Boolean(applicant.location || job.resume?.contact?.location),
           linkedin: Boolean(applicant.linkedinUrl || job.resume?.contact?.linkedin_url),
+          workAuthorization: Boolean(applicant.workAuthorization),
+          visaStatus: Boolean(applicant.visaStatus),
+          expectedSalary: Boolean(applicant.expectedSalary),
+          noticePeriod: Boolean(applicant.noticePeriod),
+          education: Boolean(applicant.highestEducation || applicant.education?.length || job.resume?.education?.length),
+          employmentHistory: Boolean(applicant.currentEmployer || applicant.employmentCompanies?.length || job.resume?.currentEmployer),
           resume: Boolean(job.resume?.pdfBase64)
         },
         pageState: inventory.pageState
@@ -2170,8 +2207,7 @@ async function runGenericPortalApply(job) {
     clearBotTrapFields();
     const entry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(true);
     if (entry) {
-      activateControl(entry);
-      await delay(1800);
+      await activateApplicationEntryControl(entry, 1800);
     }
 
     for (let step = 0; step < 9; step += 1) {
@@ -2252,6 +2288,15 @@ async function runGenericPortalApply(job) {
       }
       if (beforeFillPlan.action === "wait_for_verification") {
         return securityGateResult(beforeFillPlan.securityGate || portalSecurityGate());
+      }
+      if (beforeFillPlan.action === "create_account") {
+        const createAccount = findControl(/^create (?:an? )?account$|register|sign up|new account/i);
+        if (createAccount) {
+          if (successFactorsPortal) sessionSet("careerpilot:successfactors:mode", "create");
+          activateControl(createAccount);
+          await delay(1800);
+          continue;
+        }
       }
       if (beforeFillPlan.action === "sign_in_existing_account" && !alternatePreparedThisPass) {
         return switchToExistingPortalAccount("successfactors_existing_account");
@@ -2407,8 +2452,7 @@ async function runGenericPortalApply(job) {
 
       const applicationEntry = isSuccessFactorsApplicationPage() ? null : findApplicationEntryControl(false);
       if (applicationEntry) {
-        activateControl(applicationEntry);
-        await delay(1600);
+        await activateApplicationEntryControl(applicationEntry, 1600);
         continue;
       }
 
@@ -2451,7 +2495,12 @@ async function runGenericPortalApply(job) {
         };
       }
 
-      const next = findApplicationEntryControl(false) || findControl(/save and continue|next|continue|review|create account|register/i);
+      const nextEntry = findApplicationEntryControl(false);
+      if (nextEntry) {
+        await activateApplicationEntryControl(nextEntry, 1600);
+        continue;
+      }
+      const next = findControl(/save and continue|next|continue|review|create account|register/i);
       if (!next) break;
       activateControl(next);
       await delay(1600);

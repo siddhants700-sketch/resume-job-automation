@@ -996,11 +996,17 @@ function choiceForQuestion(question, options, job) {
   };
   const yes = findOption(/^yes\b|^y$/i);
   const no = findOption(/^no\b|^n$/i);
-  const positiveAuth = /citizen|permanent|green card|authorized|do not require|no sponsorship|without sponsorship|not require/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`);
+  const authText = `${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`;
+  const hasAuthFact = Boolean(clean(authText));
+  const positiveAuth = /citizen|permanent|green card|authorized|authorised|do not require|no sponsorship|without sponsorship|not require|pr\b/i.test(authText);
   const needsSponsor = /need|require|sponsor|h-?1b|visa/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`) && !positiveAuth;
+  const australiaContext = /\baustralia\b|\bsydney\b|\bmelbourne\b|\bbrisbane\b|\bperth\b|\badelaide\b|\bcanberra\b|\bau\b/i.test(
+    clean([job.title, job.company, job.location, job.description, applicant.location].join(" "))
+  );
+  const assumeSponsorNeeded = !positiveAuth && (needsSponsor || (!hasAuthFact && australiaContext));
 
-  if (/sponsor|visa sponsorship|require.*sponsorship/.test(text)) return needsSponsor ? yes || findOption(/sponsor/i) : no || findOption(/no/i);
-  if (/authorized|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth || !needsSponsor ? yes || findOption(/authorized|yes/i) : no || findOption(/no/i);
+  if (/sponsor|visa sponsorship|require.*sponsorship/.test(text)) return assumeSponsorNeeded ? yes || findOption(/sponsor/i) : no || findOption(/no/i);
+  if (/authorized|authorised|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth && !needsSponsor ? yes || findOption(/authorized|authorised|yes/i) : no || findOption(/no/i);
   if (/phone country|country code/.test(text)) {
     const phonePrefix = clean(applicant.phone || "").match(/^\+\d{1,4}/)?.[0] || "";
     return (phonePrefix ? findTextOption(phonePrefix) || findOption(new RegExp(phonePrefix.replace("+", "\\+"))) : null) || options[0] || null;

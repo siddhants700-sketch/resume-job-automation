@@ -652,7 +652,7 @@ function linkedinCode(value: string | null | undefined, map: Record<string, stri
   return map[value.toLowerCase()] ?? "";
 }
 
-async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobCandidate[]> {
+async function fetchLinkedInGuestJobs(input: JobSearchInput, options: { easyApplyOnly?: boolean } = {}): Promise<SearchJobCandidate[]> {
   if (!directCrawlersEnabled()) return [];
 
   const target = discoveryTargetCount(input);
@@ -666,6 +666,7 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
   const experienceCode = linkedinCode(input.experience_level, { internship: "1", "entry level": "2", associate: "3", senior: "4", director: "5", executive: "6" });
   if (remoteCode) baseUrl.searchParams.set("f_WT", remoteCode);
   if (experienceCode) baseUrl.searchParams.set("f_E", experienceCode);
+  if (options.easyApplyOnly) baseUrl.searchParams.set("f_AL", "true");
   baseUrl.searchParams.set("f_TPR", "r604800");
 
   const htmlPages: string[] = [];
@@ -698,7 +699,7 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
       if (!title || !company || !jobUrl) return null;
 
       return {
-        source: "LinkedIn",
+        source: options.easyApplyOnly ? "LinkedIn Easy Apply" : "LinkedIn",
         company_name: company,
         job_title: title,
         location: location || input.location || null,
@@ -710,7 +711,7 @@ async function fetchLinkedInGuestJobs(input: JobSearchInput): Promise<SearchJobC
         employment_type: null,
         remote_type: input.remote_type || null,
         date_posted: normalizeDate(date),
-        application_method: methodFromUrl(jobUrl)
+        application_method: options.easyApplyOnly ? "easy_apply" : methodFromUrl(jobUrl)
       };
     })
     .filter((job): job is SearchJobCandidate => Boolean(job))
@@ -813,6 +814,7 @@ async function providerJobs(input: JobSearchInput): Promise<SearchJobCandidate[]
     () => fetchArbeitnowJobs(input),
     () => fetchJobicyJobs(input),
     () => fetchMuseJobs(input),
+    () => fetchLinkedInGuestJobs(input, { easyApplyOnly: true }),
     () => fetchLinkedInGuestJobs(input),
     () => fetchSerpApiJobs(input),
     () => fetchGoogleCustomSearchJobs(input),

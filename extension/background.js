@@ -1237,7 +1237,7 @@ async function runGenericPortalApply(job) {
       return "SGD 150,000 per annum, negotiable based on total compensation and benefits.";
     }
     if ((/\baustralia\b|\bsydney\b|\bmelbourne\b|\bbrisbane\b|\bperth\b|\badelaide\b|\bcanberra\b|\bau\b/.test(text)) && isTechnologyRiskContext(text)) {
-      return "AUD 140,000 per annum, negotiable based on total compensation and benefits.";
+      return "AUD 150,000 - 200,000 per annum, negotiable based on total compensation and benefits.";
     }
     if ((/\bindia\b|\bbengaluru\b|\bbangalore\b|\bmumbai\b|\bdelhi\b|\bgurgaon\b|\bhyderabad\b|\bchennai\b|\bpune\b/.test(text)) && isTechnologyRiskContext(text)) {
       return "INR 35,00,000 per annum, negotiable based on total compensation and benefits.";
@@ -1991,6 +1991,23 @@ async function runGenericPortalApply(job) {
     return text;
   }
 
+  function semanticFallbackValue(label, value) {
+    const text = clean(value);
+    if (!shouldAskAIForField(label)) return isConfidentValue(text) ? text : "";
+    const applicant = job.applicant || {};
+    if (/salary|compensation|pay|ctc/i.test(label)) return looksLikeSalaryAnswer(text) ? text : marketSalaryExpectation(applicant);
+    if (/notice/i.test(label)) return text || noticeExpectation(applicant);
+    if (/sponsor|sponsorship|employment visa/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authDecision(applicant).needsSponsor ? "Yes" : "No";
+    if (/authori|legally.*work|eligible.*work|right to work|work permit/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authDecision(applicant).authorized ? "Yes" : "No";
+    if (/highest.*education|education.*completed|highest.*degree|degree.*completed|education level/i.test(label)) return text || highestEducationAnswer(applicant);
+    if (/career returner|career break|break for 12 months|12 months plus/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : "No";
+    if (/previously employed|previous employee|former employee|worked.*(?:for|at)|current.*employee/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : hasWorkedForLabel(applicant, label) ? "Yes" : "No";
+    if (/relocat|commute|travel/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : applicant.openToRelocation === false ? "No" : "Yes";
+    if (/years? of experience|total experience|how many years/i.test(label)) return text || (Number.isFinite(Number(applicant.yearsOfExperience)) ? String(applicant.yearsOfExperience) : "");
+    if (/gender|race|ethnic|veteran|disability|hispanic|demographic|sexual orientation/i.test(label)) return "";
+    return isConfidentValue(text) ? text : "";
+  }
+
   async function fillFields() {
     const filled = [];
     const pending = [];
@@ -2000,7 +2017,7 @@ async function runGenericPortalApply(job) {
       if (!isAriaCombobox(combobox) || combobox.disabled || combobox.readOnly) continue;
       const label = fieldLabel(combobox);
       const value = valueForInput(combobox, label);
-      const fallbackValue = isConfidentValue(value) ? value : "";
+      const fallbackValue = semanticFallbackValue(label, value);
       if (fallbackValue && !shouldAskAIForField(label)) {
         const selected = await selectAriaComboboxOption(combobox, value);
         if (selected) filled.push({ field: label.slice(0, 80), value: selected });
@@ -2042,7 +2059,7 @@ async function runGenericPortalApply(job) {
         filled.push({ field: label.slice(0, 80), value: value.slice(0, 120) });
         continue;
       }
-      const fallbackValue = isConfidentValue(value) ? value : "";
+      const fallbackValue = semanticFallbackValue(label, value);
       pending.push({
         id: `q${pending.length}`,
         label,
@@ -2065,8 +2082,9 @@ async function runGenericPortalApply(job) {
       const optionEls = Array.from(select.options).filter((item) => item.value && !item.disabled);
       if (!optionEls.length) continue;
       const knownValue = valueForInput(select, label);
-      const knownMatch = matchSelectOption(optionEls, knownValue);
       const askAIFirst = shouldAskAIForField(label);
+      const fallbackValue = askAIFirst ? semanticFallbackValue(label, knownValue) : isConfidentValue(knownValue) ? knownValue : "";
+      const knownMatch = matchSelectOption(optionEls, fallbackValue || knownValue);
       if (knownMatch && !askAIFirst) {
         select.value = knownMatch.value;
         select.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2106,8 +2124,9 @@ async function runGenericPortalApply(job) {
         value: radio.value
       }));
       const knownValue = valueForInput(radios[0], question);
-      const knownMatch = matchRadioOption(opts, knownValue);
       const askAIFirst = shouldAskAIForField(question);
+      const fallbackValue = askAIFirst ? semanticFallbackValue(question, knownValue) : isConfidentValue(knownValue) ? knownValue : "";
+      const knownMatch = matchRadioOption(opts, fallbackValue || knownValue);
       if (knownMatch?.input && !knownMatch.input.disabled && !askAIFirst) {
         (knownMatch.input.closest("label") || knownMatch.input).click();
         filled.push({ field: question.slice(0, 80), value: clean(knownMatch.label || knownMatch.value).slice(0, 120) });

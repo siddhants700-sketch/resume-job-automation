@@ -1,4 +1,4 @@
-import { type PdfRun, renderPdf, wrapText } from "@/lib/pdf";
+import { type PdfRun, renderPdf, wrapText, approximateTextWidth } from "@/lib/pdf";
 import { escapeHtml, keywordTokens, unique } from "@/lib/text";
 import { extractImportantKeywords, hasPlaceholderJobDescription, scoreAtsMatch, type AtsJob, type AtsProfile } from "@/lib/ats";
 
@@ -44,6 +44,7 @@ export type ResumeContent = {
   }[];
   format: {
     targetPages: 1 | 2;
+    yearsOfExperience?: number;
     reason: string;
     generationMode: "openai" | "deterministic_fallback";
     templateKey: typeof CAREERPILOT_RESUME_TEMPLATE_KEY;
@@ -140,6 +141,7 @@ function fixedResumeFormat(
 ): ResumeContent["format"] {
   return {
     targetPages: targetPageCount(profile),
+    yearsOfExperience: profile.profile?.years_of_experience ?? 0,
     reason: formatReason(profile),
     generationMode,
     templateKey: CAREERPILOT_RESUME_TEMPLATE_KEY,
@@ -155,6 +157,24 @@ function targetPageCount(profile: ProfileBundle): 1 | 2 {
 function formatReason(profile: ProfileBundle) {
   const years = profile.profile?.years_of_experience ?? 0;
   return years >= 10 ? "10 or more years of experience, targeting a 2-page resume." : "Fewer than 10 years of experience, targeting a 1-page resume.";
+}
+
+// The original template uses 11pt body text. Fit content, never shrink it.
+const resumeBodyFontSize = 11;
+const resumeContentWidth = 554.4;
+function conciseCoreSkills(skills: string[]) {
+  const seen = new Set<string>();
+  const selected: string[] = [];
+  for (const raw of skills) {
+    const skill = raw.trim();
+    const key = skill.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key || seen.has(key) || /^(analytical|collaboration|communication(?: & presentations)?|mentorship|problem solving|tech-savvy|applications)$/i.test(skill)) continue;
+    seen.add(key);
+    if (wrapText([...selected, skill].join(", "), resumeContentWidth, resumeBodyFontSize).length > 4) continue;
+    selected.push(skill);
+    if (selected.length >= 24) break;
+  }
+  return selected;
 }
 
 function pageLimits(pages: 1 | 2) {
@@ -434,7 +454,7 @@ function generateDeterministicResume(profile: ProfileBundle, job: AtsJob, warnin
     targetRole: job.job_title,
     headline: profile.profile?.desired_title || profile.profile?.current_title || profile.profile?.profession || job.job_title,
     professionalSummary: buildSummary(profile, job, ats),
-    coreSkills: sortedSkills.slice(0, limits.skills),
+    coreSkills: conciseCoreSkills(sortedSkills),
     workExperience,
     projects: profile.projects.slice(0, limits.projects),
     education,
@@ -476,7 +496,7 @@ function normalizeAiResume(candidate: unknown, fallback: ResumeContent): ResumeC
     ...fallback,
     headline: typeof value.headline === "string" && value.headline.trim() ? value.headline.trim() : fallback.headline,
     professionalSummary: typeof value.professionalSummary === "string" && value.professionalSummary.trim() ? value.professionalSummary.trim() : fallback.professionalSummary,
-    coreSkills: aiSkills.length ? aiSkills : fallback.coreSkills,
+    coreSkills: conciseCoreSkills(aiSkills.length ? aiSkills : fallback.coreSkills),
     workExperience: Array.isArray(value.workExperience)
       ? value.workExperience
           .filter((experience) => typeof experience === "object" && experience)
@@ -515,7 +535,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return fallback;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_RESUME_TIMEOUT_MS ?? 8000));
+  const timeout = setTimeout(() => controller.abort(), Number(process.env.OPENAI_RESUME_TIMEOUT_MS ?? 30000));
 
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -530,7 +550,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
         {
           role: "system",
           content:
-            "You generate dense ATS-friendly resume JSON in the provided template. Use only facts present in the profile, job description, and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. A 1-page resume must look complete and use the page well: prefer 5-7 specific bullets across the strongest roles, a substantial summary, and a broad but truthful skills line. If the profile is thin, keep honest draft/placeholders from the fallback instead of leaving sections blank. Return JSON only."
+            "You generate dense ATS-friendly resume JSON in the provided template. Use only facts present in the profile, job description, and fallback resume. Do not invent employers, dates, credentials, tools, degrees, metrics, or contact details. A 1-page resume must look complete and use the page well: prefer 5-7 specific bullets across the strongest roles, a substantial summary, and 2–4 lines of relevant verified core skills without generic soft-skill filler. If the profile is thin, keep honest draft/placeholders from the fallback instead of leaving sections blank. Return JSON only."
         },
         {
           role: "user",
@@ -582,11 +602,14 @@ export function canonicalResumeContent(content: unknown): ResumeContent {
   const raw = plainObject(content);
   const rawContact = plainObject(raw.contact);
   const rawFormat = plainObject(raw.format);
-  const targetPages = rawFormat.targetPages === 2 ? 2 : 1;
+  const years = rawFormat.yearsOfExperience ?? raw.years_of_experience;
+  const targetPages = typeof years === "number" && Number.isFinite(years)
+    ? years >= 10 ? 2 : 1
+    : rawFormat.targetPages === 2 ? 2 : 1;
   const limits = pageLimits(targetPages);
   const targetRole = cleanString(raw.targetRole, cleanString(raw.targetTitle, cleanString(raw.target_role, cleanString(raw.headline, "Target Role"))));
   const headline = cleanString(raw.headline, targetRole);
-  const coreSkills = (cleanStringArray(raw.coreSkills).length ? cleanStringArray(raw.coreSkills) : cleanStringArray(raw.skills)).slice(0, limits.skills);
+  const coreSkills = conciseCoreSkills(cleanStringArray(raw.coreSkills).length ? cleanStringArray(raw.coreSkills) : cleanStringArray(raw.skills));
   const workExperience = (Array.isArray(raw.workExperience) ? raw.workExperience : [])
     .slice(0, limits.experiences)
     .map((experience) => {
@@ -801,27 +824,6 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
   }
 };
 
-function expandedOnePageStyle(style: ResumePdfStyle, factor: number): ResumePdfStyle {
-  const fontFactor = 1 + Math.max(0, factor - 1) * 0.22;
-  return {
-    ...style,
-    small: Math.min(12.1, style.small * fontFactor),
-    bodyGap: style.bodyGap * factor,
-    paragraphAfter: style.paragraphAfter * factor,
-    sectionSize: Math.min(14.6, style.sectionSize * fontFactor),
-    sectionGap: style.sectionGap * factor,
-    sectionAfter: style.sectionAfter * factor,
-    headerName: Math.min(17.2, style.headerName * fontFactor),
-    headerTitle: Math.min(12.8, style.headerTitle * fontFactor),
-    headerContact: Math.min(11, style.headerContact * fontFactor),
-    headerNameGap: style.headerNameGap * factor,
-    headerTitleGap: style.headerTitleGap * factor,
-    headerContactGap: style.headerContactGap * factor,
-    titleGap: style.titleGap * factor,
-    bulletGap: style.bulletGap * factor,
-    experienceAfter: style.experienceAfter * factor
-  };
-}
 
 function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
   const canonical = canonicalResumeContent(content);
@@ -884,7 +886,9 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
 
   line(canonical.contact.name, { x: 306, align: "center", size: style.headerName, bold: true, gap: style.headerNameGap });
   line(canonical.headline || canonical.targetRole, { x: 306, align: "center", size: style.headerTitle, gap: style.headerTitleGap });
-  line(contactLine(canonical), { x: 306, align: "center", size: style.headerContact, gap: style.headerContactGap });
+  for (const contact of wrapText(contactLine(canonical), width, style.headerContact)) {
+    line(contact, { x: 306, align: "center", size: style.headerContact, gap: style.headerContactGap });
+  }
 
   section("Professional Summary");
   paragraph(canonical.professionalSummary);
@@ -895,22 +899,31 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
   section("Experience");
   canonical.workExperience.forEach((experience) => {
     ensureSpace(90);
-    line([experience.company_name, experience.location].filter(Boolean).join(", "), { size: style.small, bold: true, gap: 0 });
-    pushRun({ text: experience.dates, x: style.right, y, size: style.small, align: "right" });
-    y -= style.bodyGap;
-    line(experience.job_title, { size: style.small, italic: true, gap: style.titleGap });
+    const companyWidth = Math.max(100, width - approximateTextWidth(experience.dates, style.small) - 16);
+    const companyLines = wrapText([experience.company_name, experience.location].filter(Boolean).join(", "), companyWidth, style.small, "bold");
+    companyLines.forEach((companyLine, index) => {
+      if (index === 0) pushRun({ text: experience.dates, x: style.right, y, size: style.small, align: "right" });
+      line(companyLine, { size: style.small, bold: true, gap: style.bodyGap });
+    });
+    for (const title of wrapText(experience.job_title, width, style.small, "italic")) {
+      line(title, { size: style.small, italic: true, gap: style.titleGap });
+    }
     experience.bullets.forEach(bullet);
     y -= style.experienceAfter;
   });
 
-  section("Education");
+  if (canonical.education.length) section("Education");
   canonical.education.forEach((education) => {
     ensureSpace(32);
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
-    line(degree, { size: style.small, bold: true, gap: 0 });
-    if (education.end_date) pushRun({ text: education.end_date, x: style.right, y, size: style.small, align: "right" });
-    y -= style.bodyGap;
-    line(education.school_name, { size: style.small, gap: style.bodyGap });
+    const degreeWidth = Math.max(100, width - approximateTextWidth(education.end_date || "", style.small) - 16);
+    wrapText(degree, degreeWidth, style.small, "bold").forEach((degreeLine, index) => {
+      if (index === 0 && education.end_date) pushRun({ text: education.end_date, x: style.right, y, size: style.small, align: "right" });
+      line(degreeLine, { size: style.small, bold: true, gap: style.bodyGap });
+    });
+    for (const school of wrapText(education.school_name, width, style.small)) {
+      line(school, { size: style.small, gap: style.bodyGap });
+    }
   });
 
   return { runsByPage, endY: y, lowestY };
@@ -920,27 +933,43 @@ export function renderResumePdfBuffer(content: unknown) {
   const canonical = canonicalResumeContent(content);
   const pages = canonical.format?.targetPages ?? 1;
   if (pages === 1) {
-    const initial = composeResumeRuns(canonical, resumeStyles.full);
-    const usedHeight = Math.max(1, resumeStyles.full.pageTop - initial.endY);
-    const desiredHeight = resumeStyles.full.pageTop - (resumeStyles.full.pageBottom + 14);
-    const expansionFactor = Math.min(1.22, Math.max(1, desiredHeight / usedHeight));
-    const styles = [
-      expandedOnePageStyle(resumeStyles.full, expansionFactor),
-      resumeStyles.full,
-      resumeStyles.balanced,
-      resumeStyles.compact
-    ];
-    const candidates = styles.map((style) => ({
-      style,
-      ...composeResumeRuns(canonical, style)
-    }));
-    const valid = candidates
-      .filter((candidate) => candidate.endY >= candidate.style.pageBottom - 4 && candidate.lowestY >= candidate.style.pageBottom - 6)
-      .sort((left, right) => Math.abs(left.endY - (left.style.pageBottom + 14)) - Math.abs(right.endY - (right.style.pageBottom + 14)));
-    return renderPdf((valid[0] ?? candidates[candidates.length - 1]).runsByPage);
+    // Measure the last actual glyph baseline, not the trailing paragraph gap.
+    // 26pt is 9.17mm from the physical bottom edge (under the 10mm limit).
+    const bottomBaseline = 26;
+    const styles = [{ ...resumeStyles.full, small: resumeBodyFontSize, headerName: 16, headerTitle: 11, headerContact: 9.5, sectionSize: 12 }];
+    let layout = styles.map((style) => composeResumeRuns(canonical, style))
+      .find((candidate) => candidate.lowestY >= bottomBaseline);
+    if (!layout) {
+      const style = { ...styles[0], bodyGap: 12.5, bulletGap: 12.5, titleGap: 12.5 };
+      // Skills and bullets are ordered by relevance during generation. Reduce
+      // secondary material before considering an unreadably small font.
+      const fitted = structuredClone(canonical);
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const candidate = composeResumeRuns(fitted, style);
+        if (candidate.lowestY >= bottomBaseline) { layout = candidate; break; }
+        if (fitted.coreSkills.length > 12) { fitted.coreSkills.pop(); continue; }
+        const role = [...fitted.workExperience].reverse().find((entry) => entry.bullets.length > 1);
+        if (role) { role.bullets.pop(); continue; }
+        const words = fitted.professionalSummary.split(/\s+/);
+        if (words.length > 45) {
+          fitted.professionalSummary = words.slice(0, Math.max(45, words.length - 15)).join(" ").replace(/[,;:]$/, "") + ".";
+          continue;
+        }
+        throw new Error("Resume content exceeds one readable page. Shorten the experience descriptions or education entries and regenerate.");
+      }
+    }
+    if (!layout) throw new Error("Unable to fit resume to one page.");
+    const top = resumeStyles.full.pageTop;
+    const factor = (top - bottomBaseline) / Math.max(1, top - layout.lowestY);
+    // Distribute unused space throughout the page; never add fabricated text.
+    const stretchY = (y: number) => top - (top - y) * factor;
+    const runs = layout.runsByPage[0].map((run): PdfRun => "type" in run
+      ? { ...run, y1: stretchY(run.y1), y2: stretchY(run.y2) }
+      : { ...run, y: stretchY(run.y) });
+    return renderPdf([runs]);
   }
 
-  return renderPdf(composeResumeRuns(canonical, resumeStyles.twoPage).runsByPage);
+  return renderPdf(composeResumeRuns(canonical, { ...resumeStyles.twoPage, small: resumeBodyFontSize }).runsByPage);
 }
 
 export function renderResumeWordBuffer(content: unknown) {

@@ -29,7 +29,7 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
       </div>
       {content.format?.warning ? <p className="mt-3 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{content.format.warning}</p> : null}
 
-      <article className="rounded-lg border border-line bg-white px-6 py-6 font-serif text-[13px] leading-[1.34] text-black shadow-sm sm:px-10">
+      <article className="rounded-lg border border-line bg-white px-6 py-6 font-serif text-[11pt] leading-[1.34] text-black shadow-sm sm:px-10">
         <header className="text-center">
           <h2 className="text-xl font-bold leading-tight">{content.contact?.name}</h2>
           <p className="leading-tight">{content.headline ?? content.targetRole}</p>

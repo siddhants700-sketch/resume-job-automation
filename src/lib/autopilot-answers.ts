@@ -145,14 +145,16 @@ function numericOption(options: string[], years: number | null) {
 }
 
 function authoritativeAuth(applicant: Applicant) {
-  const text = `${applicant.workAuthorization} ${applicant.visaStatus}`;
-  const positive = /citizen|permanent|green card|authorized|do not require|no sponsorship|without sponsorship|not require|pr\b/i.test(text);
-  const needsSponsor = /need|require|sponsor|h-?1b|visa|work permit/i.test(text) && !positive;
-  return { positive, needsSponsor };
+  const text = norm(`${applicant.workAuthorization} ${applicant.visaStatus}`);
+  const noSponsor = /(?:do not|does not|will not|not|never) require (?:\w+ )*sponsorship|no sponsorship|without sponsorship/.test(text);
+  const needsSponsor = !noSponsor && /(?:need|require)(?:s)? (?:\w+ )*sponsorship/.test(text);
+  const denied = /not (?:legally )?authori[sz]ed|no (?:current )?(?:work rights|right to work)/.test(text);
+  const positive = !denied && (/^(yes)$/i.test(applicant.workAuthorization.trim()) || /(?:legally )?authori[sz]ed|citizen|permanent resident|green card/.test(text));
+  return { positive, denied, sponsorship: noSponsor ? false : needsSponsor ? true : null };
 }
 
-function hasExplicitWorkAuthFact(applicant: Applicant) {
-  return Boolean(norm(`${applicant.workAuthorization} ${applicant.visaStatus}`));
+function requiresPersonalConfirmation(label: string) {
+  return /conflict.? of interests?|conflict of interest|relatives?|related to|criminal|conviction|background check|certify|attest|agree|consent|terms/.test(label);
 }
 
 function jobText(job: { title?: string; company?: string; description?: string; location?: string }) {
@@ -313,41 +315,27 @@ function looksLikeSalaryExpectation(value: string) {
 function workAuthorizationChoice(
   question: ApplicationQuestion,
   applicant: Applicant,
-  job: { title?: string; company?: string; description?: string; location?: string }
+  _job: { title?: string; company?: string; description?: string; location?: string }
 ) {
-  const options = question.options ?? [];
-  const label = norm(question.label);
-  const { positive, needsSponsor } = authoritativeAuth(applicant);
-  const explicit = hasExplicitWorkAuthFact(applicant);
-  const assumeSponsorNeeded = !positive && (needsSponsor || (!explicit && hasAustraliaContext(applicant, job)));
-  if (isSponsorshipQuestion(label)) {
-    const sponsorOption = options.find((option) => /require sponsorship|need sponsorship|will require|yes/i.test(option));
-    if (assumeSponsorNeeded && sponsorOption) return sponsorOption;
-    return yesNo(options, assumeSponsorNeeded) || matchOption(options, assumeSponsorNeeded ? "yes" : "no");
+  const options = realOptions(question.options ?? []);
+  const auth = authoritativeAuth(applicant);
+  if (isSponsorshipQuestion(norm(question.label))) {
+    return auth.sponsorship === null ? "" : yesNo(options, auth.sponsorship);
   }
-  const sponsorAwareOption = options.find((option) => /require sponsorship|sponsorship|do not have|no.*visa|not currently authorised|not authorized/i.test(option));
-  if (assumeSponsorNeeded && sponsorAwareOption) return sponsorAwareOption;
-  const positiveOption = options.find((option) => /citizen|permanent resident|current visa|have.*right|authori[sz]ed/i.test(option));
-  if (positive && positiveOption) return positiveOption;
-  if (options.some((option) => /^no\b/i.test(option.trim())) || options.some((option) => /^y(es)?\b/i.test(option.trim()))) {
-    return yesNo(options, positive && !needsSponsor) || "";
-  }
-  return assumeSponsorNeeded ? sponsorAwareOption || "" : positiveOption || "";
+  return auth.positive ? yesNo(options, true) : auth.denied ? yesNo(options, false) : "";
 }
 
 function workAuthorizationText(
   applicant: Applicant,
-  job: { title?: string; company?: string; description?: string; location?: string }
+  _job: { title?: string; company?: string; description?: string; location?: string }
 ) {
   const auth = authoritativeAuth(applicant);
-  if (auth.needsSponsor) return applicant.workAuthorization || applicant.visaStatus || "I require sponsorship for employment visa status.";
-  if (auth.positive) return applicant.workAuthorization || applicant.visaStatus || "Yes, I am legally authorized to work without sponsorship.";
-  if (hasAustraliaContext(applicant, job)) return "No - I require employer sponsorship to work in Australia.";
-  return "";
+  return auth.positive ? "Yes" : auth.denied ? "No" : "";
 }
 
 function canAiOverrideProtected(question: ApplicationQuestion, applicant: Applicant, value: string) {
   const label = norm(question.label);
+  if (requiresPersonalConfirmation(label) || isSponsorshipQuestion(label) || isWorkAuthorizationQuestion(label)) return false;
   if (isSalaryQuestion(label) && !applicant.expectedSalary) return looksLikeSalaryExpectation(value);
   if (isSalaryQuestion(label)) return looksLikeSalaryExpectation(value);
   if (isProtectedStructuredQuestion(question)) {
@@ -368,13 +356,15 @@ function deterministicAnswer(
 
   if (question.id === "__portal_action__" || question.id === "__portal_plan__" || /portal action planner|portal form planner/.test(label)) return "";
 
+  if (requiresPersonalConfirmation(label)) return "";
+
   if (isChoice) {
     if (isSalaryQuestion(label)) {
       const salary = salaryExpectationForQuestion(question, applicant, job);
       return matchOption(options, salary) || nonDisclosureOption(options) || choices[0] || "";
     }
     if (isNoticeQuestion(label)) return matchOption(options, noticeExpectation(applicant)) || matchOption(options, "30 days") || choices[0] || "";
-    if (isSponsorshipQuestion(label) || isWorkAuthorizationQuestion(label)) return workAuthorizationChoice(question, applicant, job) || choices[0] || "";
+    if (isSponsorshipQuestion(label) || isWorkAuthorizationQuestion(label)) return workAuthorizationChoice(question, applicant, job);
     if (isEducationQuestion(label)) return educationAnswer(question, applicant);
     if (isPriorEmployerQuestion(label)) return yesNo(options, hasWorkedForTarget(applicant, label, job)) || choices[0] || "";
     if (isCareerReturnerQuestion(label)) return yesNo(options, false) || matchOption(options, "no");
@@ -389,7 +379,7 @@ function deterministicAnswer(
     if (/gender|race|ethnic|veteran|disability|hispanic|nationality/.test(label)) {
       return nonDisclosureOption(options) || choices.at(-1) || options[0] || "";
     }
-    return yesNo(options, true) || choices[0] || options[0] || "";
+    return "";
   }
 
   if (/first name/.test(label)) return applicant.firstName;
@@ -402,7 +392,10 @@ function deterministicAnswer(
   if (/github/.test(label)) return applicant.githubUrl;
   if (/portfolio|website|personal site/.test(label)) return applicant.portfolioUrl || applicant.linkedinUrl;
   if (isSalaryQuestion(label)) return salaryExpectationForQuestion(question, applicant, job);
-  if (isSponsorshipQuestion(label)) return authoritativeAuth(applicant).needsSponsor || (!hasExplicitWorkAuthFact(applicant) && hasAustraliaContext(applicant, job)) ? "Yes" : "No";
+  if (isSponsorshipQuestion(label)) {
+    const sponsorship = authoritativeAuth(applicant).sponsorship;
+    return sponsorship === null ? "" : sponsorship ? "Yes" : "No";
+  }
   if (isWorkAuthorizationQuestion(label)) return workAuthorizationText(applicant, job);
   if (isNoticeQuestion(label)) return noticeExpectation(applicant);
   if (isEducationQuestion(label)) return educationAnswer(question, applicant);
@@ -474,7 +467,7 @@ async function aiAnswers(
     ],
     {
       temperature: 0.1,
-      timeoutMs: Number(process.env.OPENAI_ANSWER_TIMEOUT_MS ?? 9000),
+      timeoutMs: Number(process.env.OPENAI_ANSWER_TIMEOUT_MS ?? 20000),
       webSearch: needsMarketResearch && process.env.OPENAI_ANSWER_WEB_SEARCH !== "0"
     }
   );
@@ -520,7 +513,7 @@ export async function resolveApplicationAnswers(input: {
     const candidate = ai[question.id];
     if (candidate) {
       const valid = validateChoice(question, candidate);
-      if (valid && (!isProtectedStructuredQuestion(question) || canAiOverrideProtected(question, applicant, valid))) {
+      if (valid && !requiresPersonalConfirmation(norm(question.label)) && (!isProtectedStructuredQuestion(question) || canAiOverrideProtected(question, applicant, valid))) {
         merged[question.id] = valid;
         acceptedAi = true;
         continue;

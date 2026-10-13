@@ -1,3 +1,4 @@
+import { canonicalResumeContent } from "@/lib/resume";
 import Link from "next/link";
 import { ClientActionButton } from "@/components/client-action-button";
 import { CoverLetterPreview } from "@/components/cover-letter-preview";
@@ -70,7 +71,7 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           <CoverLetterPreview content={resume.cover_letter_json as unknown as CoverLetterContent} />
         </section>
       ) : null}
-      <ResumePreview content={resume.resume_content_json as unknown as ResumePreviewContent} score={resume.ats_score} />
+      <ResumePreview content={canonicalResumeContent(resume.resume_content_json) as ResumePreviewContent} score={resume.ats_score} />
     </div>
   );
 }

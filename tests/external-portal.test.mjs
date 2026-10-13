@@ -336,8 +336,8 @@ test("Workday application questions use structured answers instead of resume-sum
       employmentCompanies: ["PwC Singapore", "EY India"],
       education: [{ degree: "Bachelor of Engineering", school: "University of Mumbai", field: "Information Technology" }],
       highestEducation: "Bachelor of Engineering in Information Technology",
-      workAuthorization: "",
-      visaStatus: "",
+      workAuthorization: "Authorized to work",
+      visaStatus: "I do not require sponsorship",
       noticePeriod: "30 days negotiable",
       defaultMissingLegalYes: true
     },
@@ -355,6 +355,76 @@ test("Workday application questions use structured answers instead of resume-sum
   assert.equal(values.education, "Bachelor's Degree", JSON.stringify(values));
   assert.equal(values.pwc, "Yes", JSON.stringify(values));
   assert.equal(values.returner, "No", JSON.stringify(values));
+});
+
+test("Australia portal questions do not claim work authorization without a saved right-to-work fact", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.setContent(`
+    <style>body, form, label, input, button, fieldset { display:block; width:650px; min-height:24px; margin:8px; }</style>
+    <main>
+      <h1>Application Questions</h1>
+      <form>
+        <fieldset id="auth">
+          <legend>Are you legally authorized to work in Australia? *</legend>
+          <label><input type="radio" required name="auth" value="Yes">Yes</label>
+          <label><input type="radio" required name="auth" value="No">No</label>
+        </fieldset>
+        <fieldset id="sponsor">
+          <legend>Will you now or in the future require sponsorship for employment visa status? *</legend>
+          <label><input type="radio" required name="sponsor" value="Yes">Yes</label>
+          <label><input type="radio" required name="sponsor" value="No">No</label>
+        </fieldset>
+        <button id="continue" type="button">Save and Continue</button>
+      </form>
+    </main>
+  `);
+  await page.evaluate(() => {
+    globalThis.__submittedValues = null;
+    globalThis.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage(_message, callback) {
+          callback({ answers: {} });
+        }
+      }
+    };
+    document.getElementById("continue").addEventListener("click", () => {
+      globalThis.__submittedValues = {
+        auth: document.querySelector("input[name='auth']:checked")?.value || "",
+        sponsor: document.querySelector("input[name='sponsor']:checked")?.value || ""
+      };
+      document.querySelector("main").innerHTML = "<h1>Application submitted</h1><p>Thank you for applying.</p>";
+    });
+  });
+
+  const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+  const start = background.indexOf("async function runGenericPortalApply(job)");
+  const end = background.indexOf("\nasync function applyExternalPortal", start);
+  assert.ok(start >= 0 && end > start);
+  await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+
+  const result = await page.evaluate(() => globalThis.runGenericPortalApply({
+    title: "Technology Risk Manager",
+    company: "Example Australia",
+    location: "Sydney, Australia",
+    description: "Technology risk, IT audit, governance, controls, and information security risk management.",
+    applicant: {
+      fullName: "Siddhant Singh",
+      email: "candidate@example.com",
+      country: "Singapore",
+      location: "Singapore",
+      currentTitle: "Technology Risk Manager",
+      workAuthorization: "",
+      visaStatus: ""
+    },
+    unknownQuestionFallback: "*"
+  }));
+  const values = await page.evaluate(() => globalThis.__submittedValues);
+  await browser.close();
+
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(values, null);
 });
 
 test("employer portal adapter reinjects after multi-page navigation", async () => {
@@ -865,7 +935,6 @@ test("external portal adapter has a semantic planner for unknown pages", async (
   const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
   assert.match(background, /function portalAgentSnapshot\(\)/);
   assert.match(background, /async function dismissNonApplicationPrompts\(\)/);
-  assert.match(background, /portalStepSignature\(\) !== beforeSubmitSignature/);
   assert.match(background, /id: "__portal_action__"/);
   assert.match(background, /id: "__portal_plan__"/);
   assert.match(background, /applyPortalPlan\("after_fill"\)/);
@@ -1124,6 +1193,7 @@ test("Greenhouse passive reCAPTCHA footer does not pause as a security challenge
     title: "IT Auditor - SOC",
     company: "A-LIGN External",
     applicant: {
+      workAuthorization: "Authorized to work in India",
       firstName: "Siddhant",
       lastName: "Singh",
       email: "siddhantsingh@myyahoo.com"
@@ -1178,7 +1248,7 @@ test("visible CAPTCHA challenge pauses for user handoff without attempting bypas
   assert.equal(clicked, false);
 });
 
-test("Greenhouse uses explicit saved default Yes for missing legal attestations", { skip: !chromium }, async () => {
+test("Greenhouse does not infer work rights from a blanket default Yes preference", { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   await page.setContent(`
@@ -1234,14 +1304,8 @@ test("Greenhouse uses explicit saved default Yes for missing legal attestations"
   const values = await page.evaluate(() => globalThis.__submittedValues);
   await browser.close();
 
-  assert.equal(result.status, "submitted", JSON.stringify(result));
-  assert.deepEqual(values, {
-    first: "Siddhant",
-    last: "Singh",
-    email: "siddhantsingh@myyahoo.com",
-    auth: "Yes",
-    essential: "Yes"
-  });
+  assert.equal(result.status, "needs_user_info", JSON.stringify(result));
+  assert.equal(values, null);
 });
 
 test("Greenhouse ARIA comboboxes are selected as real options before submit", { skip: !chromium }, async () => {
@@ -1329,6 +1393,7 @@ test("Greenhouse ARIA comboboxes are selected as real options before submit", { 
     title: "IT Auditor - SOC",
     company: "A-LIGN External",
     applicant: {
+      workAuthorization: "Authorized to work in India",
       firstName: "Siddhant",
       lastName: "Singh",
       email: "siddhantsingh@myyahoo.com",

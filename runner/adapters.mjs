@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-const confirmationPattern = /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|we'll be in touch|we will be in touch|application sent|you applied|already applied/i;
+const confirmationPattern = /thank you for (?:applying|your application)|application (?:has been |was |successfully )?(?:submitted|received|sent)|received your application|your application has been sent|you (?:have )?applied|already applied/i;
 const validationPattern = /required|can't be blank|cannot be blank|must be filled|please fill|please complete|invalid|missing/i;
 const blockerPattern = /captcha|security check|verify|verification code|two[- ]?factor|one[- ]?time|authenticator|sso|single sign-on/i;
 const loginPattern = /sign in|log in|login|password/i;
-const sensitivePattern = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
+const sensitivePattern = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal|conflict.? of interest|relatives?|related to/i;
 const closedApplicationPattern = /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i;
 
 function clean(value) {
@@ -223,10 +223,34 @@ async function uploadResume(page, resumePath) {
         return `${id} ${name} ${accept} ${aria} ${label} ${parent}`.toLowerCase();
       })
       .catch(() => "");
+    if (/cover letter|coverletter|photo|transcript/.test(meta) && !/resume|\bcv\b/.test(meta)) continue;
     if (!/resume|cv|file|upload|attach|pdf/.test(meta)) continue;
-    await input.setInputFiles(resumePath).catch(() => null);
-    const count = await input.evaluate((element) => element.files?.length || 0).catch(() => 0);
-    if (count > 0) return { uploaded: true };
+    const fileName = path.basename(resumePath);
+    // The browser may return a new ElementHandle for the same DOM node.
+    const alreadyUploaded = await input.evaluate((element, name) => element.dataset.careerpilotResume === name, fileName).catch(() => false);
+    if (alreadyUploaded) return { uploaded: true };
+    try { await input.setInputFiles(resumePath); } catch { continue; }
+    const started = Date.now();
+    while (Date.now() - started < 20000) {
+      const state = await input.evaluate((element, name) => {
+        const scope = element.closest("section, fieldset, .form-field, .field") || document.body;
+        const visible = (el) => Boolean(el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
+        const error = Array.from(scope.querySelectorAll("[role='alert'], .error, [aria-invalid='true']"))
+          .filter(visible).map((el) => el.textContent || "").join(" ");
+        const busy = Array.from(scope.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(visible)
+          || /uploading|processing (?:your )?(?:resume|file)/i.test(scope.innerText || "");
+        return { error: /upload|resume|file|format|size/i.test(error) ? error : "", busy,
+          selected: element.isConnected && element.files?.[0]?.name === name,
+          receipt: (scope.innerText || "").includes(name) };
+      }, fileName).catch(() => null);
+      if (state?.error) return { uploaded: false, reason: clean(state.error) };
+      if (state && !state.busy && Date.now() - started >= 1200 && (state.selected || state.receipt)) {
+        await input.evaluate((element, name) => { element.dataset.careerpilotResume = name; }, fileName).catch(() => null);
+        return { uploaded: true };
+      }
+      await page.waitForTimeout(250);
+    }
+    return { uploaded: false, reason: "The resume upload did not finish processing." };
   }
   return { uploaded: false, reason: "Could not find a resume upload input on the form." };
 }
@@ -446,8 +470,13 @@ async function submitAndVerify(page) {
       page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => null),
       submitter.click({ timeout: 7000 }).catch(() => null)
     ]);
-    await page.waitForTimeout(2200);
-    const text = await bodyText(page);
+    let text = "";
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      text = await bodyText(page);
+      if (confirmationPattern.test(text) || validationPattern.test(text)) break;
+      await page.waitForTimeout(300);
+    }
     if (confirmationPattern.test(text)) {
       return {
         submitted: true,

@@ -3,7 +3,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.36";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.38";
 if (globalThis.__careerpilotLinkedInBridgeVersion === CAREERPILOT_LINKEDIN_BRIDGE_VERSION) return;
 globalThis.__careerpilotLinkedInBridgeVersion = CAREERPILOT_LINKEDIN_BRIDGE_VERSION;
 let careerPilotStopRequested = false;
@@ -47,7 +47,17 @@ function requestAiAnswers(job, questions) {
       if (settled) return;
       settled = true;
       clearTimeout(timeoutId);
-      resolve(answers);
+      const verified = { ...answers };
+      for (const question of questions) {
+        if (/conflict.? of interest|relatives?|related to/i.test(question.label)) delete verified[question.id];
+        if (/sponsor|employment visa|authori[sz]|legally.*work|eligible.*work|right to work|work permit/i.test(question.label)) {
+          const options = (question.options || ["Yes", "No"]).map((value) => ({ label: value, value }));
+          const choice = choiceForQuestion(question.label, options, job);
+          if (choice) verified[question.id] = choice.value;
+          else delete verified[question.id];
+        }
+      }
+      resolve(verified);
     };
     const timeoutId = setTimeout(() => finish({}), 8000);
     try {
@@ -940,7 +950,11 @@ function valueForLabel(label, job, input = null) {
   if (/github/.test(label)) return applicant.githubUrl || "";
   if (/salary|compensation|pay/.test(label)) return applicant.expectedSalary || specificFallback || (type === "number" ? "0" : "Negotiable");
   if (/notice|available.*start|start date/.test(label)) return applicant.noticePeriod || specificFallback || (type === "number" ? "2" : "Available upon request");
-  if (/authorization|work permit|visa|sponsor/.test(label)) return applicant.workAuthorization || applicant.visaStatus || specificFallback || "";
+  if (/conflict.? of interest|relatives?|related to/.test(label)) return "";
+  if (/authorization|work permit|visa|sponsor/.test(label)) {
+    const choice = choiceForQuestion(label, [{ label: "Yes", value: "Yes" }, { label: "No", value: "No" }], job);
+    return choice?.value || "";
+  }
   if (/current title|job title|headline/.test(label)) return applicant.currentTitle || "";
   if (/company/.test(label)) return job.company || "";
   if (/^name\b|\bname \*/.test(label)) return applicant.fullName || "";
@@ -996,17 +1010,14 @@ function choiceForQuestion(question, options, job) {
   };
   const yes = findOption(/^yes\b|^y$/i);
   const no = findOption(/^no\b|^n$/i);
-  const authText = `${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`;
-  const hasAuthFact = Boolean(clean(authText));
-  const positiveAuth = /citizen|permanent|green card|authorized|authorised|do not require|no sponsorship|without sponsorship|not require|pr\b/i.test(authText);
-  const needsSponsor = /need|require|sponsor|h-?1b|visa/i.test(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`) && !positiveAuth;
-  const australiaContext = /\baustralia\b|\bsydney\b|\bmelbourne\b|\bbrisbane\b|\bperth\b|\badelaide\b|\bcanberra\b|\bau\b/i.test(
-    clean([job.title, job.company, job.location, job.description, applicant.location].join(" "))
-  );
-  const assumeSponsorNeeded = !positiveAuth && (needsSponsor || (!hasAuthFact && australiaContext));
-
-  if (/sponsor|visa sponsorship|require.*sponsorship/.test(text)) return assumeSponsorNeeded ? yes || findOption(/sponsor/i) : no || findOption(/no/i);
-  if (/authorized|authorised|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth && !needsSponsor ? yes || findOption(/authorized|authorised|yes/i) : no || findOption(/no/i);
+  const authText = clean(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`).toLowerCase();
+  const noSponsor = /(?:do not|does not|will not|not|never) require (?:\w+ )*sponsorship|no sponsorship|without sponsorship/.test(authText);
+  const needsSponsor = !noSponsor && /(?:need|require)(?:s)? (?:\w+ )*sponsorship/.test(authText);
+  const denied = /not (?:legally )?authori[sz]ed|no (?:current )?(?:work rights|right to work)/.test(authText);
+  const positiveAuth = !denied && (/^yes$/i.test(clean(applicant.workAuthorization || "")) || /(?:legally )?authori[sz]ed|citizen|permanent resident|green card/.test(authText));
+  if (/conflict.? of interest|relatives?|related to/.test(text)) return null;
+  if (/sponsor|employment visa/.test(text)) return needsSponsor ? yes : noSponsor ? no : null;
+  if (/authorized|authorised|legally.*work|work.*authorization|eligible.*work/.test(text)) return positiveAuth ? yes : denied ? no : null;
   if (/phone country|country code/.test(text)) {
     const phonePrefix = clean(applicant.phone || "").match(/^\+\d{1,4}/)?.[0] || "";
     return (phonePrefix ? findTextOption(phonePrefix) || findOption(new RegExp(phonePrefix.replace("+", "\\+"))) : null) || options[0] || null;
@@ -1038,11 +1049,7 @@ function choiceForQuestion(question, options, job) {
   if (/gender|race|ethnic|veteran|disability|demographic|sexual orientation/.test(text)) {
     return findOption(/prefer not|decline|do not wish|don't wish|not disclose/i) || null;
   }
-  if (yes) return yes;
-  return options.find((option, index) => {
-    const hasValue = option.value !== undefined ? Boolean(option.value) : Boolean(optionTexts[index]);
-    return hasValue && !/select|choose|please select/i.test(optionTexts[index]);
-  }) || options[0] || null;
+  return null;
 }
 
 function setNativeValue(input, value) {
@@ -1137,8 +1144,7 @@ async function chooseTypeaheadValue(control, value, question, job) {
     }));
     const matchedElement = matchOptionElement(optionElements, value);
     const selected = (matchedElement ? options.find((option) => option.element === matchedElement) : null)
-      || choiceForQuestion(question, options, job)
-      || options[0];
+      || choiceForQuestion(question, options, job);
     if (selected?.element) {
       safeClick(selected.element);
       await delay(500);
@@ -1202,21 +1208,41 @@ async function fillCustomChoices(root, job) {
   return filled;
 }
 
+// Keep the upload stable when the same form is revisited or rerendered.
+const careerPilotResumeUploads = new WeakMap();
 async function attachResume(job) {
   if (!job.resume?.pdfBase64) return false;
   const root = activeApplicationRoot() || document;
-  const input = Array.from(root.querySelectorAll("input[type='file']")).find(visible) || root.querySelector("input[type='file']");
+  const inputs = Array.from(root.querySelectorAll("input[type='file']"));
+  const input = inputs.find((field) => /resume|\bcv\b/i.test(fieldLabel(field) + " " + field.name + " " + field.id))
+    || inputs.find((field) => !/cover|photo|picture|transcript/i.test(fieldLabel(field) + " " + field.name + " " + field.id));
   if (!input) return false;
+  const fileName = job.resume.fileName || "careerpilot-resume.pdf";
+  if (careerPilotResumeUploads.get(input) === job.resume.pdfBase64) return true;
   try {
     const binary = atob(job.resume.pdfBase64);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    const file = new File([bytes], job.resume.fileName || "careerpilot-resume.pdf", { type: job.resume.mimeType || "application/pdf" });
+    const file = new File([bytes], fileName, { type: job.resume.mimeType || "application/pdf" });
     const transfer = new DataTransfer();
     transfer.items.add(file);
     input.files = transfer.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    await delay(900);
+    const started = Date.now();
+    const result = await waitUntil(() => {
+      const current = activeApplicationRoot() || root;
+      const errors = validationMessages(current).filter((text) => /upload|resume|file|format|size/i.test(text));
+      if (errors.length) return { ok: false };
+      const busy = Array.from(current.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(visible)
+        || /uploading|processing (?:your )?(?:resume|file)/i.test(current.innerText || "");
+      if (busy || Date.now() - started < 1200) return null;
+      const selected = input.isConnected && input.files?.[0]?.name === fileName;
+      const receipt = (current.innerText || "").includes(fileName);
+      return selected || receipt ? { ok: true } : null;
+    }, 20000, 250);
+    if (!result?.ok) return false;
+    careerPilotResumeUploads.set(input, job.resume.pdfBase64);
     return true;
   } catch {
     return false;
@@ -1605,6 +1631,13 @@ async function completeLinkedInEasyApply(job) {
     const filled = await fillVisibleFields(job);
     if (careerPilotStopRequested) return cancellationResult();
     filledFields.push(...filled.filled);
+    if (job.resume?.pdfBase64 && root.querySelector("input[type='file']") && !filled.attachedResume) {
+      return {
+        status: "needs_user_info",
+        message: "LinkedIn has not accepted the tailored resume upload. Review the upload field before continuing.",
+        evidence: { portal: "linkedin", url: window.location.href, reason: "resume_upload_not_verified", attachedResume: false, filledFields, actionTrace }
+      };
+    }
     attachedResume = attachedResume || filled.attachedResume;
     await delay(500);
 

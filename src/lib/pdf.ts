@@ -1,3 +1,4 @@
+import { timesWidths } from "@/lib/pdf-font-metrics";
 import { escapePdfText } from "@/lib/text";
 
 export type PdfTextRun = {
@@ -38,23 +39,30 @@ export function normalizePdfText(value: string) {
     .trim();
 }
 
-export function approximateTextWidth(text: string, size: number) {
-  return normalizePdfText(text).length * size * 0.43;
+export function approximateTextWidth(text: string, size: number, font: "regular" | "bold" | "italic" = "regular") {
+  return [...normalizePdfText(text)].reduce((sum, char) => sum + (timesWidths[font][char.charCodeAt(0) - 32] ?? 500), 0) * size / 1000;
 }
 
-export function wrapText(text: string, maxWidth: number, size = 10) {
+export function wrapText(text: string, maxWidth: number, size = 10, font: "regular" | "bold" | "italic" = "regular") {
   const words = normalizePdfText(text).split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = "";
 
   for (const word of words) {
     const candidate = current ? `${current} ${word}` : word;
-    if (approximateTextWidth(candidate, size) <= maxWidth) {
+    if (approximateTextWidth(candidate, size, font) <= maxWidth) {
       current = candidate;
       continue;
     }
     if (current) lines.push(current);
-    current = word;
+    current = "";
+    for (const char of word) {
+      if (current && approximateTextWidth(current + char, size, font) > maxWidth) {
+        lines.push(current);
+        current = "";
+      }
+      current += char;
+    }
   }
 
   if (current) lines.push(current);
@@ -68,7 +76,7 @@ function textCommand(run: PdfTextRun) {
     return `BT /${font} ${size} Tf ${run.x.toFixed(2)} ${run.y.toFixed(2)} Td (\\267) Tj ET`;
   }
   const text = normalizePdfText(run.text);
-  const width = approximateTextWidth(text, size);
+  const width = approximateTextWidth(text, size, font === "F2" ? "bold" : font === "F3" ? "italic" : "regular");
   const x = run.align === "center" ? run.x - width / 2 : run.align === "right" ? run.x - width : run.x;
   return `BT /${font} ${size} Tf ${x.toFixed(2)} ${run.y.toFixed(2)} Td (${escapePdfText(text)}) Tj ET`;
 }

@@ -37,7 +37,7 @@ export async function callOpenAIJson(input: OpenAIMessage[], options: CallOpenAI
   if (!apiKey) return null;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 20000);
 
   try {
     const body: Record<string, unknown> = {

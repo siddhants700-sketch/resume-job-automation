@@ -38,7 +38,7 @@ function answer(question: ApplicationQuestion) {
   return __testing.deterministicAnswer(question, applicant, australiaJob);
 }
 
-test("Australia work authorization dropdown chooses sponsorship-needed option when profile has no right-to-work fact", () => {
+test("Unknown work authorization stays unanswered", () => {
   assert.equal(
     answer({
       id: "work-auth",
@@ -46,11 +46,11 @@ test("Australia work authorization dropdown chooses sponsorship-needed option wh
       type: "select",
       options: ["Select", "Yes - I have current work rights", "No - I require sponsorship"]
     }),
-    "No - I require sponsorship"
+    ""
   );
 });
 
-test("Australia sponsorship yes/no fields answer yes when the profile does not prove work rights", () => {
+test("Unknown sponsorship stays unanswered even for an Australia job", () => {
   assert.equal(
     answer({
       id: "sponsorship",
@@ -58,7 +58,7 @@ test("Australia sponsorship yes/no fields answer yes when the profile does not p
       type: "radio",
       options: ["Yes", "No"]
     }),
-    "Yes"
+    ""
   );
 });
 
@@ -103,4 +103,18 @@ test("prefer-not demographic options remain selectable answers", () => {
     }),
     "Prefer not to say"
   );
+});
+
+
+test("confirmed sponsorship is independent of current work authorization", () => {
+  const question: ApplicationQuestion = { id: "visa", label: "Will you require employment visa sponsorship?", type: "radio", options: ["No - I will not require sponsorship", "Yes - I will require sponsorship"] };
+  assert.equal(__testing.deterministicAnswer(question, { ...applicant, workAuthorization: "Yes", visaStatus: "I require employer sponsorship" }, australiaJob), question.options![1]);
+  assert.equal(__testing.deterministicAnswer(question, { ...applicant, visaStatus: "I do not require sponsorship" }, australiaJob), question.options![0]);
+  assert.equal(__testing.deterministicAnswer(question, { ...applicant, workAuthorization: "Yes", visaStatus: "Yes" }, australiaJob), "");
+});
+
+test("conflicts and unfamiliar yes/no questions do not default to favorable answers", () => {
+  for (const label of ["Do you or your relatives have any conflict of interests with Bitdeer?", "Have you met this requirement?"]) {
+    assert.equal(answer({ id: "unknown", label, type: "radio", options: ["Yes", "No"] }), "");
+  }
 });

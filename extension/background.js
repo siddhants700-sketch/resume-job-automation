@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.36";
+const EXTENSION_VERSION = "0.5.38";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -902,7 +902,7 @@ async function runGenericPortalApply(job) {
     }
     return "";
   };
-  const hasSubmittedSignal = () => /thank you|application submitted|application received|received your application|successfully submitted|your application has been sent|application sent|you applied|already applied/i.test(pageText());
+  const hasSubmittedSignal = () => /thank you for (?:applying|your application)|application (?:has been |was |successfully )?(?:submitted|received|sent)|received your application|your application has been sent|you (?:have )?applied|already applied/i.test(pageText());
   const hasClosedApplicationSignal = () => /no longer accepting|not accepting applications|applications are closed|posting has expired|job is no longer available|position has been filled|application deadline has passed|job posting is closed|this job has expired/i.test(pageText());
   const hasLoginFailure = () => /incorrect (?:email|username|password)|invalid (?:email|username|password|credentials)|password.*(?:incorrect|invalid)|unable to sign in|login failed|sign-in failed|we could not sign you in/i.test(pageText());
   const hasValidationError = () => {
@@ -913,8 +913,8 @@ async function runGenericPortalApply(job) {
     if (errorText) return /can't be blank|cannot be blank|must be filled|please fill|please complete|please correct|is required|invalid|missing/i.test(errorText);
     return /please correct (?:the )?(?:following )?errors|there (?:is|are) .*error|this field is required|missing required/i.test(pageText());
   };
-  const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal/i;
-  const guardedDecision = /sponsor|sponsorship|authorization|authorized|visa|work permit|right to work|citizen|citizenship|disability|veteran|gender|race|ethnic|background check|criminal|conviction/i;
+  const sensitive = /sponsor|authorization|authorized|visa|citizen|citizenship|disability|veteran|gender|race|ethnic|legal|terms|privacy|background check|criminal|conflict.? of interest|relatives?|related to/i;
+  const guardedDecision = /sponsor|sponsorship|authorization|authorized|visa|work permit|right to work|citizen|citizenship|disability|veteran|gender|race|ethnic|background check|criminal|conviction|conflict.? of interest|relatives?|related to/i;
   const safeConsent = /privacy notice|privacy policy|terms and conditions|collection.*use.*disclosure|data protection|personal data|agree|acknowledge|consent|accept/i;
   const sharedPortalPassword =
     (typeof job.portalAccountPassword === "string" && job.portalAccountPassword) ||
@@ -1251,12 +1251,17 @@ async function runGenericPortalApply(job) {
 
   function authDecision(applicant = {}) {
     const text = clean(`${applicant.workAuthorization || ""} ${applicant.visaStatus || ""}`).toLowerCase();
-    const positive = /citizen|permanent|green card|authorized|authorised|do not require|no sponsorship|without sponsorship|not require|pr\b/.test(text);
-    const needsSponsor = /need|require|sponsor|h-?1b|visa|work permit/.test(text) && !positive;
-    return {
-      needsSponsor,
-      authorized: positive || applicant.defaultMissingLegalYes === true || !needsSponsor
-    };
+    const noSponsor = /(?:do not|does not|will not|not|never) require (?:\w+ )*sponsorship|no sponsorship|without sponsorship/.test(text);
+    const needsSponsor = !noSponsor && /(?:need|require)(?:s)? (?:\w+ )*sponsorship/.test(text);
+    const denied = /not (?:legally )?authori[sz]ed|no (?:current )?(?:work rights|right to work)/.test(text);
+    const positive = !denied && (/^yes$/i.test(clean(applicant.workAuthorization || "")) || /(?:legally )?authori[sz]ed|citizen|permanent resident|green card/.test(text));
+    return { needsSponsor: noSponsor ? false : needsSponsor ? true : null, authorized: positive ? true : denied ? false : null };
+  }
+
+  function authAnswer(label, applicant) {
+    const decision = authDecision(applicant);
+    const value = /sponsor|employment visa/i.test(label) ? decision.needsSponsor : decision.authorized;
+    return value === null ? "" : value ? "Yes" : "No";
   }
 
   function highestEducationAnswer(applicant = {}) {
@@ -1324,8 +1329,8 @@ async function runGenericPortalApply(job) {
     if (/full name|legal name|your name|^name$|applicant.*name|candidate.*name/.test(label)) return applicant.fullName || "";
     if (/salary|compensation|pay|ctc/.test(label)) return marketSalaryExpectation(applicant);
     if (/notice/.test(label)) return noticeExpectation(applicant);
-    if (/sponsor|sponsorship|employment visa/.test(label)) return authDecision(applicant).needsSponsor ? "Yes" : "No";
-    if (/authori|legally.*work|eligible.*work|right to work|work permit/.test(label)) return authDecision(applicant).authorized ? "Yes" : "No";
+    if (/sponsor|sponsorship|employment visa/.test(label)) return authAnswer(label, applicant);
+    if (/authori|legally.*work|eligible.*work|right to work|work permit/.test(label)) return authAnswer(label, applicant);
     if (/highest.*education|education.*completed|highest.*degree|degree.*completed|education level/.test(label)) return highestEducationAnswer(applicant);
     if (/career returner|career break|break for 12 months|12 months plus/.test(label)) return "No";
     if (/previously employed|previous employee|former employee|worked.*(?:for|at)|current.*employee/.test(label)) return hasWorkedForLabel(applicant, label) ? "Yes" : "No";
@@ -1561,10 +1566,12 @@ async function runGenericPortalApply(job) {
     return hasClear;
   }
 
+  const completedResumeUploads = new WeakSet();
   async function attachResume() {
     if (!job.resume?.pdfBase64) return { uploaded: false, reason: "No generated resume was available." };
     const inputs = Array.from(document.querySelectorAll("input[type='file']"));
     for (const input of inputs) {
+      if (completedResumeUploads.has(input)) return { uploaded: true };
       const meta = clean([
         fieldLabel(input),
         input.id,
@@ -1573,6 +1580,7 @@ async function runGenericPortalApply(job) {
         input.parentElement?.innerText,
         input.closest("section, fieldset, [data-automation-id], .form-field, .field")?.innerText
       ].filter(Boolean).join(" ")).toLowerCase();
+      if (/cover letter|coverletter|photo|transcript/.test(meta) && !/resume|\bcv\b/.test(meta)) continue;
       if (meta && !/resume|cv|file|upload|attach|pdf/.test(meta)) continue;
       try {
         const binary = atob(job.resume.pdfBase64);
@@ -1584,8 +1592,23 @@ async function runGenericPortalApply(job) {
         input.files = transfer.files;
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
-        await delay(700);
-        if (input.files?.length) return { uploaded: true };
+        const uploadStarted = Date.now();
+        while (Date.now() - uploadStarted < 20000) {
+          const scope = input.closest("section, fieldset, .form-field, .field") || document.body;
+          const errors = Array.from(scope.querySelectorAll("[role='alert'], .error, [aria-invalid='true']"))
+            .filter(visible).map((element) => clean(element.innerText || element.getAttribute("aria-label"))).join(" ");
+          if (/upload|resume|file|format|size/i.test(errors)) return { uploaded: false, reason: errors, blocked: true };
+          const busy = Array.from(scope.querySelectorAll("[role='progressbar'], [aria-busy='true']")).some(visible)
+            || /uploading|processing (?:your )?(?:resume|file)/i.test(scope.innerText || "");
+          const selected = input.isConnected && input.files?.[0]?.name === file.name;
+          const receipt = (scope.innerText || "").includes(file.name);
+          if (!busy && Date.now() - uploadStarted >= 1200 && (selected || receipt)) {
+            completedResumeUploads.add(input);
+            return { uploaded: true };
+          }
+          await delay(250);
+        }
+        return { uploaded: false, reason: "The resume upload did not finish processing.", blocked: true };
       } catch {
         continue;
       }
@@ -1984,6 +2007,8 @@ async function runGenericPortalApply(job) {
   }
 
   function usableAIAnswer(label, answer) {
+    if (/conflict.? of interest|relatives?|related to/i.test(label)) return "";
+    if (/sponsor|employment visa|authori|legally.*work|eligible.*work|right to work|work permit/i.test(label)) return authAnswer(label, job.applicant || {});
     const text = clean(answer);
     if (!text) return "";
     if (/salary|compensation|pay|ctc/i.test(label) && !looksLikeSalaryAnswer(text)) return "";
@@ -1997,8 +2022,8 @@ async function runGenericPortalApply(job) {
     const applicant = job.applicant || {};
     if (/salary|compensation|pay|ctc/i.test(label)) return looksLikeSalaryAnswer(text) ? text : marketSalaryExpectation(applicant);
     if (/notice/i.test(label)) return text || noticeExpectation(applicant);
-    if (/sponsor|sponsorship|employment visa/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authDecision(applicant).needsSponsor ? "Yes" : "No";
-    if (/authori|legally.*work|eligible.*work|right to work|work permit/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authDecision(applicant).authorized ? "Yes" : "No";
+    if (/sponsor|sponsorship|employment visa/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authAnswer(label, applicant);
+    if (/authori|legally.*work|eligible.*work|right to work|work permit/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : authAnswer(label, applicant);
     if (/highest.*education|education.*completed|highest.*degree|degree.*completed|education level/i.test(label)) return text || highestEducationAnswer(applicant);
     if (/career returner|career break|break for 12 months|12 months plus/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : "No";
     if (/previously employed|previous employee|former employee|worked.*(?:for|at)|current.*employee/i.test(label)) return /^(yes|no)\\b/i.test(text) ? text : hasWorkedForLabel(applicant, label) ? "Yes" : "No";
@@ -2149,7 +2174,7 @@ async function runGenericPortalApply(job) {
     if (pending.length) {
       const answers = await askAI(pending.map(({ id, label, type, options }) => ({ id, label, type, options })));
       for (const item of pending) {
-        const applied = await item.apply(answers[item.id]);
+        const applied = await item.apply(usableAIAnswer(item.label, answers[item.id]));
         if (applied) filled.push({ field: item.label.slice(0, 80), value: applied });
       }
     }
@@ -2181,8 +2206,13 @@ async function runGenericPortalApply(job) {
       .map((input) => {
         const tag = input.tagName.toLowerCase();
         const type = (input.getAttribute("type") || "").toLowerCase();
-        const label = fieldLabel(input) || "required field";
-        if ((type === "checkbox" || type === "radio") && !input.checked) return label;
+        const label = clean(input.closest("fieldset")?.querySelector("legend")?.textContent) || fieldLabel(input) || "required field";
+        if (type === "radio") {
+          const group = Array.from(document.querySelectorAll("input[type='radio']")).filter((radio) => radio.name && radio.name === input.name && radio.form === input.form);
+          if (!(group.length ? group : [input]).some((radio) => radio.checked)) return label;
+          return "";
+        }
+        if (type === "checkbox" && !input.checked) return label;
         if (type === "file" && !input.files?.length) return label;
         if (isAriaCombobox(input) && comboboxHasSelection(input)) return "";
         if (tag === "select" && !input.value) return label;
@@ -2190,6 +2220,7 @@ async function runGenericPortalApply(job) {
         return "";
       })
       .filter(Boolean)
+      .filter((label, index, labels) => labels.indexOf(label) === index)
       .slice(0, 10);
   }
 
@@ -2336,6 +2367,11 @@ async function runGenericPortalApply(job) {
 
       filledFields.push(...(await fillFields()));
       const upload = await attachResume();
+      if (upload.blocked) return {
+        status: "needs_user_info",
+        message: upload.reason,
+        evidence: { portal, reachedUrl: window.location.href, reason: "resume_upload_not_verified", resumeUpload: upload, filledFields, companion: "chrome_extension" }
+      };
       if (upload.uploaded) resumeUpload = upload;
       const aiPlan = await applyPortalPlan("after_fill");
       if (aiPlan.filled.length) filledFields.push(...aiPlan.filled);
@@ -2462,6 +2498,15 @@ async function runGenericPortalApply(job) {
         return securityGateResult(afterFillPlan.securityGate || portalSecurityGate());
       }
 
+      const missingAnswers = requiredBlockers();
+      if (missingAnswers.length) {
+        return {
+          status: "needs_user_info",
+          message: `Please review the unanswered required fields: ${missingAnswers.join("; ")}.`,
+          evidence: { portal, reachedUrl: window.location.href, blockers: missingAnswers, filledFields, resumeUpload, companion: "chrome_extension", reason: "required_answers_missing" }
+        };
+      }
+
       const plannedContinue = aiPlan.nextAction === "continue_application" ? continueControlFromPlan(aiPlan) : null;
       if (plannedContinue) {
         activateControl(plannedContinue);
@@ -2486,9 +2531,14 @@ async function runGenericPortalApply(job) {
           };
         }
         submitAttempts += 1;
-        const beforeSubmitSignature = portalStepSignature();
         activateControl(submit);
-        await delay(2500);
+        // Submission can take several seconds. Never click again merely
+        // because the form changed or a short fixed delay elapsed.
+        const confirmationDeadline = Date.now() + 20000;
+        while (Date.now() < confirmationDeadline) {
+          if (hasSubmittedSignal() || hasValidationError() || hasSecurityBlock()) break;
+          await delay(300);
+        }
         if (hasSubmittedSignal()) {
           return {
             status: "submitted",
@@ -2498,7 +2548,7 @@ async function runGenericPortalApply(job) {
           };
         }
         if (hasValidationError() && submitAttempts < 2) continue;
-        if (portalStepSignature() !== beforeSubmitSignature && submitAttempts < 4) continue;
+        if (hasSecurityBlock()) return securityGateResult(portalSecurityGate());
         const remaining = requiredBlockers();
         if (remaining.length) {
           return {

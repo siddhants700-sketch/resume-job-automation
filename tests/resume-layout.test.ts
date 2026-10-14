@@ -64,10 +64,37 @@ test("resume without education still anchors its final content within one centim
 test("Core Skills uses at most four lines at the original 11pt size", () => {
   const fixture = layoutFixture(true);
   const content = canonicalResumeContent(fixture);
-  const lines = wrapText(content.coreSkills.join(", "), 554.4, 11);
+  const lines = wrapText(content.coreSkills.join(", "), 547.2, 11);
   assert.ok(lines.length >= 2 && lines.length <= 4);
   const pdf = renderResumePdfBuffer(fixture).toString("latin1");
   const skills = pdf.slice(pdf.indexOf("(Core Skills)"), pdf.indexOf("(Experience)"));
   assert.ok(skills.includes("/F1 11 Tf"));
   assert.ok(!/\/F1 (?:9|10)\b/.test(skills));
+});
+
+
+test("large education flows onto another page without dropping entries", () => {
+  const fixture = layoutFixture();
+  fixture.education = Array.from({ length: 22 }, (_, i) => ({ degree: `Degree ${i}`, school_name: `University ${i}`, field_of_study: "Information Technology", end_date: "2019" }));
+  const pdf = renderResumePdfBuffer(fixture).toString("latin1");
+  assert.match(pdf, /\/Count 2\b/);
+  assert.match(pdf, /University 21/);
+  const rows = [...pdf.matchAll(/BT \/F\d [\d.]+ Tf [\d.-]+ ([\d.-]+) Td/g)];
+  assert.ok(rows.every((row) => +row[1] >= 26));
+});
+
+test("short senior resume has no forced empty second page", () => {
+  const fixture = layoutFixture();
+  fixture.format.yearsOfExperience = 12;
+  assert.match(renderResumePdfBuffer(fixture).toString("latin1"), /\/Count 1\b/);
+});
+
+test("uploaded format metadata cannot replace the fixed template", () => {
+  const fixture = { ...layoutFixture(), format: { targetPages: 2, yearsOfExperience: 6, templateKey: "uploaded-two-column", fontSize: 7 } };
+  const canonical = canonicalResumeContent(fixture);
+  assert.equal(canonical.format.templateSource, "careerpilot_coded_renderer");
+  assert.notEqual(canonical.format.templateKey, "uploaded-two-column");
+  const pdf = renderResumePdfBuffer(fixture).toString("latin1");
+  assert.match(pdf, /32.4/);
+  assert.match(pdf, / \| /);
 });

@@ -7,7 +7,7 @@ export type ResumePreviewContent = {
   professionalSummary?: string;
   coreSkills?: string[];
   workExperience?: { company_name: string; job_title: string; dates?: string; location?: string | null; bullets: string[]; tools: string[] }[];
-  education?: { degree: string; school_name: string; field_of_study?: string | null; end_date?: string | null }[];
+  education?: { degree: string; school_name: string; field_of_study?: string | null; end_date?: string | null; details?: string[] }[];
   format?: { targetPages?: 1 | 2; reason?: string; generationMode?: string; templateKey?: string; templateSource?: string; warning?: string };
 };
 
@@ -29,11 +29,11 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
       </div>
       {content.format?.warning ? <p className="mt-3 rounded-md border border-saffron/30 bg-saffron/10 px-3 py-2 text-sm text-amber-800">{content.format.warning}</p> : null}
 
-      <article className="rounded-lg border border-line bg-white px-6 py-6 font-serif text-[11pt] leading-[1.34] text-black shadow-sm sm:px-10">
+      <article className="rounded-lg border border-line bg-white px-6 py-6 font-serif text-[11pt] leading-[1.18] text-black shadow-sm sm:px-10">
         <header className="text-center">
-          <h2 className="text-xl font-bold leading-tight">{content.contact?.name}</h2>
+          <h2 className="text-[16pt] font-bold leading-tight">{content.contact?.name}</h2>
           <p className="leading-tight">{content.headline ?? content.targetRole}</p>
-          <p className="text-xs leading-tight">{contactLine}</p>
+          <p className="text-[9.5pt] leading-tight">{contactLine}</p>
         </header>
 
         <section className="mt-3">
@@ -76,6 +76,7 @@ export function ResumePreview({ content, score }: { content: ResumePreviewConten
                   {education.end_date ? <p className="shrink-0 text-right">{education.end_date}</p> : null}
                 </div>
                 <p>{education.school_name}</p>
+                {education.details?.map((detail, index) => <p key={index}>{detail}</p>)}
               </div>
             ))}
           </div>

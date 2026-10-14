@@ -36,6 +36,7 @@ export type ResumeContent = {
     degree: string;
     field_of_study?: string | null;
     end_date?: string | null;
+    details?: string[];
   }[];
   certifications: {
     name: string;
@@ -124,7 +125,7 @@ const weakResumeKeywords = new Set([
 ]);
 
 export const CAREERPILOT_RESUME_TEMPLATE_KEY = "careerpilot-ats-v1" as const;
-const CONTACT_SEPARATOR = " - ";
+const CONTACT_SEPARATOR = " | ";
 
 function contactLine(content: ResumeContent) {
   return [
@@ -161,7 +162,7 @@ function formatReason(profile: ProfileBundle) {
 
 // The original template uses 11pt body text. Fit content, never shrink it.
 const resumeBodyFontSize = 11;
-const resumeContentWidth = 554.4;
+const resumeContentWidth = 547.2;
 function conciseCoreSkills(skills: string[]) {
   const seen = new Set<string>();
   const selected: string[] = [];
@@ -558,7 +559,7 @@ async function generateWithOpenAI(profile: ProfileBundle, job: AtsJob, fallback:
             targetPageCount: fallback.format.targetPages,
             pageRule: fallback.format.reason,
             strictFormatReference:
-              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using dash separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Fewer than 10 years must target 1 page; 10 or more years must target 2 pages. Use the one-page space evenly without inventing facts. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
+              "Follow the supplied Overleaf LaTeX resume template exactly: 11pt letter article, 0.45in margins, no page numbers, centered name in Large bold, centered headline, centered small contact line using pipe separators, sectionhead macro with bold large section title and horizontal rule, then Professional Summary, Core Skills, Experience, and Education only. Experience entries must be company/location on the left, dates right-aligned, title italic, then tight itemize bullets. Fewer than 10 years should target 1 page; longer careers may use 2 pages. Keep Education on the current page when it fits and let it flow to the next page when necessary; never force a blank page. Use the one-page space evenly without inventing facts. Do not add projects, extra sections, charts, tables, objective statements, or cover-letter text.",
             job,
             profile,
             fallbackResume: fallback,
@@ -636,7 +637,8 @@ export function canonicalResumeContent(content: unknown): ResumeContent {
         school_name: cleanString(item.school_name, cleanString(item.school)),
         degree: cleanString(item.degree),
         field_of_study: cleanString(item.field_of_study, cleanString(item.field)) || null,
-        end_date: cleanString(item.end_date, cleanString(item.graduation_date)) || null
+        end_date: cleanString(item.end_date, cleanString(item.graduation_date)) || null,
+        details: cleanStringArray(item.details)
       };
     })
     .filter((education) => education.school_name || education.degree);
@@ -726,8 +728,8 @@ type ResumePdfStyle = {
   experienceAfter: number;
 };
 
-const resumeLeft = 28.8;
-const resumeRight = 583.2;
+const resumeLeft = 32.4;
+const resumeRight = 579.6;
 
 const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePdfStyle> = {
   full: {
@@ -825,10 +827,11 @@ const resumeStyles: Record<"full" | "balanced" | "compact" | "twoPage", ResumePd
 };
 
 
-function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
+function composeResumeRuns(content: unknown, style: ResumePdfStyle, educationOverflow = false) {
   const canonical = canonicalResumeContent(content);
   const pages = canonical.format?.targetPages ?? 1;
-  const runsByPage: PdfRun[][] = Array.from({ length: pages }, () => []);
+  const runsByPage: PdfRun[][] = [[]];
+  let inEducation = false;
   let page = 0;
   let y = style.pageTop;
   let lowestY = style.pageTop;
@@ -843,8 +846,9 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
     }
   };
   const ensureSpace = (minimum = 36) => {
-    if (y < style.pageBottom + minimum && page < pages - 1) {
+    if (y < style.pageBottom + minimum && (page < pages - 1 || (educationOverflow && inEducation))) {
       page += 1;
+      runsByPage.push([]);
       y = style.pageTop;
     }
   };
@@ -912,6 +916,7 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
     y -= style.experienceAfter;
   });
 
+  inEducation = true;
   if (canonical.education.length) section("Education");
   canonical.education.forEach((education) => {
     ensureSpace(32);
@@ -924,6 +929,7 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle) {
     for (const school of wrapText(education.school_name, width, style.small)) {
       line(school, { size: style.small, gap: style.bodyGap });
     }
+    for (const detail of education.details ?? []) paragraph(detail);
   });
 
   return { runsByPage, endY: y, lowestY };
@@ -940,12 +946,15 @@ export function renderResumePdfBuffer(content: unknown) {
     let layout = styles.map((style) => composeResumeRuns(canonical, style))
       .find((candidate) => candidate.lowestY >= bottomBaseline);
     if (!layout) {
+      const overflow = composeResumeRuns(canonical, styles[0], true);
+      if (overflow.runsByPage.length > 1 && overflow.lowestY >= bottomBaseline) return renderPdf(overflow.runsByPage);
       const style = { ...styles[0], bodyGap: 12.5, bulletGap: 12.5, titleGap: 12.5 };
       // Skills and bullets are ordered by relevance during generation. Reduce
       // secondary material before considering an unreadably small font.
       const fitted = structuredClone(canonical);
       for (let attempt = 0; attempt < 200; attempt += 1) {
-        const candidate = composeResumeRuns(fitted, style);
+        const candidate = composeResumeRuns(fitted, style, true);
+        if (candidate.runsByPage.length > 1 && candidate.lowestY >= bottomBaseline) return renderPdf(candidate.runsByPage);
         if (candidate.lowestY >= bottomBaseline) { layout = candidate; break; }
         if (fitted.coreSkills.length > 12) { fitted.coreSkills.pop(); continue; }
         const role = [...fitted.workExperience].reverse().find((entry) => entry.bullets.length > 1);
@@ -959,6 +968,11 @@ export function renderResumePdfBuffer(content: unknown) {
       }
     }
     if (!layout) throw new Error("Unable to fit resume to one page.");
+    const educationLayout = composeResumeRuns(canonical, styles[0], true);
+    // Preserve education when it needs more room; do not force a blank second page.
+    if (educationLayout.runsByPage.length > 1 && educationLayout.lowestY >= bottomBaseline) {
+      return renderPdf(educationLayout.runsByPage);
+    }
     const top = resumeStyles.full.pageTop;
     const factor = (top - bottomBaseline) / Math.max(1, top - layout.lowestY);
     // Distribute unused space throughout the page; never add fabricated text.
@@ -969,7 +983,7 @@ export function renderResumePdfBuffer(content: unknown) {
     return renderPdf([runs]);
   }
 
-  return renderPdf(composeResumeRuns(canonical, { ...resumeStyles.twoPage, small: resumeBodyFontSize }).runsByPage);
+  return renderPdf(composeResumeRuns(canonical, { ...resumeStyles.full, small: resumeBodyFontSize, headerName: 16, headerTitle: 11, headerContact: 9.5, sectionSize: 12 }, true).runsByPage);
 }
 
 export function renderResumeWordBuffer(content: unknown) {
@@ -1017,7 +1031,7 @@ export function renderResumeWordBuffer(content: unknown) {
   ${canonical.education
     .map((education) => {
       const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
-      return `<div><div class="row"><strong>${escapeHtml(degree)}</strong><span>${escapeHtml(education.end_date ?? "")}</span></div><p>${escapeHtml(education.school_name)}</p></div>`;
+      return `<div><div class="row"><strong>${escapeHtml(degree)}</strong><span>${escapeHtml(education.end_date ?? "")}</span></div><p>${escapeHtml(education.school_name)}</p>${(education.details ?? []).map((detail) => `<p>${escapeHtml(detail)}</p>`).join("")}</div>`;
     })
     .join("")}
 </body>

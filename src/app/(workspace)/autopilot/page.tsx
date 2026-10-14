@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Moon, PauseCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, MonitorPlay, PauseCircle } from "lucide-react";
 import { AutopilotMissingInfoForm } from "@/components/autopilot-missing-info-form";
 import { AutopilotQueueRemoveButton } from "@/components/autopilot-queue-remove-button";
 import { AccountConnectionPanel, AutopilotAuthorizeForm, AutopilotSettingsForm } from "@/components/autopilot-controls";
@@ -30,7 +30,7 @@ export default async function AutopilotPage() {
         <div className="grid gap-6 p-5 lg:grid-cols-[1.1fr_0.9fr] lg:p-7">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">
-              <Moon aria-hidden="true" className="h-4 w-4" />
+              <MonitorPlay aria-hidden="true" className="h-4 w-4" />
               Chrome batch mode
             </div>
             <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply to your selected jobs with Chrome.</h1>
@@ -145,7 +145,7 @@ export default async function AutopilotPage() {
             </div>
           ) : (
             <div className="mt-5 rounded-lg border border-dashed border-line bg-field p-5 text-sm text-slate-600">
-              Select jobs first, then Autopilot can classify what it can attempt overnight.
+              Select jobs first, then Autopilot will show which applications it can attempt with Chrome.
             </div>
           )}
         </section>

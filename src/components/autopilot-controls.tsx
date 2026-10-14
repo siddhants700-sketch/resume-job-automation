@@ -69,7 +69,7 @@ function GlassSwitch({
   return (
     <label className="glass-pill flex cursor-pointer items-start gap-3 px-3 py-3 text-sm text-slate-700 transition hover:bg-white/82">
       <input name={name} type="checkbox" defaultChecked={defaultChecked} className="peer sr-only" />
-      <span className="glass-switch-track mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-white/70 bg-slate-300/70 p-0.5">
+      <span className="peer-focus-visible:ring-2 peer-focus-visible:ring-blue-600 peer-focus-visible:ring-offset-2 glass-switch-track mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-white/70 bg-slate-300/70 p-0.5">
         <span className="glass-switch-knob h-5 w-5 rounded-full bg-white shadow-sm" />
       </span>
       <span>
@@ -247,6 +247,13 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const enabledTypes = [
+    rules.allowEasyApply && "LinkedIn Easy Apply",
+    rules.allowGreenhouseLever && "Greenhouse / Lever",
+    rules.allowCompanyPortals && "Company career pages",
+    rules.allowWorkday && "Workday"
+  ].filter(Boolean);
+  const [noTypesSelected, setNoTypesSelected] = useState(enabledTypes.length === 0);
 
   useEffect(() => {
     if (window.localStorage.getItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY) === "true") setCollapsed(true);
@@ -296,15 +303,18 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
         className="glass-panel p-5"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2 saved</p>
-        <h2 className="mt-2 text-xl font-semibold text-ink">Automation settings are ready</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">Use Edit settings to change the batch limits.</p>
+        <h2 className="mt-2 text-xl font-semibold text-ink">{enabledTypes.length ? "Batch settings saved" : "All application types are off"}</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">{enabledTypes.length ? `Up to ${rules.maxJobsPerRun} jobs per batch · ${enabledTypes.join(" · ")}` : "No new applications can start. Enable at least one job type to resume."}</p>
         <button type="button" onClick={openSettingsForm} className="focus-ring glass-secondary mt-3 px-3 py-2">Edit settings</button>
       </section>
     );
   }
 
   return (
-    <form onSubmit={save} className="glass-panel p-5">
+    <form onSubmit={save} onChange={(event) => {
+      const form = new FormData(event.currentTarget);
+      setNoTypesSelected(!["allowEasyApply", "allowGreenhouseLever", "allowCompanyPortals", "allowWorkday"].some((name) => form.get(name) === "on"));
+    }} className="glass-panel p-5">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Choose your batch limits</h2>
@@ -330,6 +340,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
         <p className="text-sm leading-6 text-slate-600 md:col-span-2">Filters use the application type identified for each job. Keep Chrome open and your computer awake during a run. Missing answers, login, OTP, CAPTCHA, and consent steps pause the affected application; those pauses cannot be disabled.</p>
       </div>
 
+      {noTypesSelected ? <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">All job types are off. Saving will prevent new applications from starting. To stop a batch already in progress, use Stop batch.</p> : null}
       <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <button disabled={saving} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">{saving ? "Saving…" : "Save settings"}</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
@@ -364,7 +375,7 @@ export function AutopilotAuthorizeForm({
   const authorization =
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot may create employer career-site accounts with my email, generated portal password, and saved identity details, and may accept the career site's required privacy notice for account creation. CareerPilot should ask AI to answer application questions first, use saved fallback only when AI cannot answer, record issues in the dashboard, send email only for successful submissions, and pause for OTP, CAPTCHA, identity verification, legal consent that requires fresh approval, or missing identity/contact information.`;
-  const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "Select jobs first, then come back to approve the batch." : !approved ? "Check the approval box to start." : "";
+  const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "No eligible jobs in this batch. Check your selected jobs, enable their job types in Step 2, and resolve any setup issues." : !approved ? "Check the approval box to start." : "";
   const selectedJobIds = (searchParams.get("jobIds") ?? "")
     .split(",")
     .map((id) => id.trim())

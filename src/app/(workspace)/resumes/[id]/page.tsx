@@ -1,3 +1,4 @@
+import { ResumeViewSwitcher } from "@/components/resume-view-switcher";
 import { canonicalResumeContent } from "@/lib/resume";
 import Link from "next/link";
 import { ClientActionButton } from "@/components/client-action-button";
@@ -71,7 +72,9 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           <CoverLetterPreview content={resume.cover_letter_json as unknown as CoverLetterContent} />
         </section>
       ) : null}
+      <ResumeViewSwitcher pdfUrl={`/api/resume/${resume.id}/download?preview=1`}>
       <ResumePreview content={canonicalResumeContent(resume.resume_content_json) as ResumePreviewContent} score={resume.ats_score} />
+      </ResumeViewSwitcher>
     </div>
   );
 }

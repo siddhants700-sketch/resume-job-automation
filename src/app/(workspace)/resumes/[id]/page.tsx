@@ -33,6 +33,9 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           <Link href={`/api/resume/${resume.id}/download`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
             Download PDF
           </Link>
+          <details className="relative">
+            <summary className="focus-ring cursor-pointer rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink">More options</summary>
+            <div className="absolute right-0 z-10 mt-2 grid w-64 gap-2 rounded-lg border border-line bg-white p-3 shadow-lg">
           <Link href={`/api/resume/${resume.id}/download?format=word`} className="focus-ring rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field">
             Download Word
           </Link>
@@ -47,7 +50,9 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
             </>
           ) : null}
           <ClientActionButton endpoint={`/api/resume/${resume.id}/cover-letter/generate`} label={resume.cover_letter_json ? "Regenerate Cover Letter" : "Generate Cover Letter"} successMessage="Cover letter ready" className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
-          <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" successMessage="Resume updated" inferSuccessHref={false} />
+          <ClientActionButton endpoint={`/api/resume/${resume.id}/regenerate`} label="Regenerate" successMessage="Resume updated" inferSuccessHref={false} className="rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-field" />
+            </div>
+          </details>
           {hasReview ? (
             <Link href="/applications/review" className="focus-ring rounded-md bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-black">
               Open Final Review
@@ -57,24 +62,23 @@ export default async function ResumeDetailPage({ params }: { params: Promise<{ i
           )}
         </div>
       </div>
-      <section className="rounded-lg border border-line bg-white p-4 shadow-sm">
-        <h2 className="font-semibold text-ink">What happens next</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Prepare Final Review checks required fields and moves you to the final confirmation screen. The job is not recorded as applied until you confirm submission there.
-        </p>
-      </section>
+      <p className="text-sm text-slate-600">Check your resume below, then prepare it for final review before applying.</p>
+      <ResumeViewSwitcher pdfUrl={`/api/resume/${resume.id}/download?preview=1`}>
+      <ResumePreview content={canonicalResumeContent(resume.resume_content_json) as ResumePreviewContent} score={resume.ats_score} />
+      </ResumeViewSwitcher>
       {resume.cover_letter_json ? (
-        <section className="space-y-4">
+        <details className="rounded-lg border border-line bg-white p-4">
+          <summary className="focus-ring cursor-pointer font-semibold text-ink">Optional cover letter</summary>
+          <div className="mt-4 space-y-4">
           <div className="rounded-lg border border-line bg-white p-4 shadow-sm">
             <h2 className="font-semibold text-ink">Cover Letter Preview</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">Optional cover letter generated from this job description and the tailored resume.</p>
           </div>
           <CoverLetterPreview content={resume.cover_letter_json as unknown as CoverLetterContent} />
-        </section>
+        </div>
+        </details>
       ) : null}
-      <ResumeViewSwitcher pdfUrl={`/api/resume/${resume.id}/download?preview=1`}>
-      <ResumePreview content={canonicalResumeContent(resume.resume_content_json) as ResumePreviewContent} score={resume.ats_score} />
-      </ResumeViewSwitcher>
+
     </div>
   );
 }

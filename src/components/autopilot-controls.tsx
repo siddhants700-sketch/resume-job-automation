@@ -134,13 +134,13 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
   }
 
   return (
-    <section className="glass-panel p-5">
+    <section className="rounded-xl border border-line bg-white p-5">
       <div className="flex items-start gap-3">
         <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1d1d1f] text-white">
           <Link2 aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 1</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Connection setup</p>
           <h2 className="mt-1 text-xl font-semibold text-ink">Connect your accounts</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Review exactly what CareerPilot will access, then sign in through the provider consent screen. CareerPilot never asks for your provider password.
@@ -149,7 +149,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
       </div>
 
       <div className="mt-5 grid gap-3">
-        <article className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
+        <article className="rounded-lg border border-line bg-white p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex gap-3">
               <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#0071e3]">
@@ -191,7 +191,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
           const connected = account?.status === "connected";
           const Icon = card.icon;
           return (
-            <article key={card.provider} className="rounded-2xl border border-white/65 bg-white/62 p-4 shadow-sm backdrop-blur-xl">
+            <article key={card.provider} className="rounded-lg border border-line bg-white p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex gap-3">
                   <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-field text-[#0071e3]">
@@ -246,7 +246,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const enabledTypes = [
     rules.allowEasyApply && "LinkedIn Easy Apply",
     rules.allowGreenhouseLever && "Greenhouse / Lever",
@@ -256,11 +256,11 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const [noTypesSelected, setNoTypesSelected] = useState(enabledTypes.length === 0);
 
   useEffect(() => {
-    if (window.localStorage.getItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY) === "true") setCollapsed(true);
+    if (window.localStorage.getItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY) === "false") setCollapsed(false);
   }, []);
 
   function openSettingsForm() {
-    window.localStorage.removeItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY);
+    window.localStorage.setItem(AUTOPILOT_SETTINGS_COLLAPSED_KEY, "false");
     setCollapsed(false);
   }
 
@@ -300,9 +300,9 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     return (
       <section
         tabIndex={0}
-        className="glass-panel p-5"
+        className="rounded-xl border border-line bg-white p-5"
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2 saved</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Batch preferences</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">{enabledTypes.length ? "Batch settings saved" : "All application types are off"}</h2>
         <p className="mt-1 text-sm leading-6 text-slate-600">{enabledTypes.length ? `Up to ${rules.maxJobsPerRun} jobs per batch · ${enabledTypes.join(" · ")}` : "No new applications can start. Enable at least one job type to resume."}</p>
         <button type="button" onClick={openSettingsForm} className="focus-ring glass-secondary mt-3 px-3 py-2">Edit settings</button>
@@ -314,10 +314,10 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     <form onSubmit={save} onChange={(event) => {
       const form = new FormData(event.currentTarget);
       setNoTypesSelected(!["allowEasyApply", "allowGreenhouseLever", "allowCompanyPortals", "allowWorkday"].some((name) => form.get(name) === "on"));
-    }} className="glass-panel p-5">
+    }} className="rounded-xl border border-line bg-white p-5">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2</p>
-        <h2 className="mt-2 text-xl font-semibold text-ink">Choose your batch limits</h2>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Batch preferences</p>
+        <h2 className="mt-2 text-xl font-semibold text-ink">Batch limits</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">Choose the maximum number of jobs and the application types to include. These settings are checked when a batch starts and when Chrome picks up jobs.</p>
       </div>
 
@@ -326,7 +326,7 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
           <span className="text-sm font-semibold text-slate-700">Max jobs per batch</span>
           <input required name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
         </label>
-        <div className="grid gap-2 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl">
+        <div className="grid gap-2 rounded-lg border border-line bg-slate-50 p-3">
           <p className="text-sm font-semibold text-slate-700">Job types to include</p>
           {[
             ["allowEasyApply", "LinkedIn Easy Apply", rules.allowEasyApply],
@@ -375,7 +375,7 @@ export function AutopilotAuthorizeForm({
   const authorization =
     defaultAuthorization?.trim() ||
     `I approve CareerPilot to attempt this batch of ${attemptableJobs} eligible job application${attemptableJobs === 1 ? "" : "s"} using my connected accounts, saved resume, profile, and reusable answers. CareerPilot may create employer career-site accounts with my email, generated portal password, and saved identity details, and may accept the career site's required privacy notice for account creation. CareerPilot should ask AI to answer application questions first, use saved fallback only when AI cannot answer, record issues in the dashboard, send email only for successful submissions, and pause for OTP, CAPTCHA, identity verification, legal consent that requires fresh approval, or missing identity/contact information.`;
-  const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "No eligible jobs in this batch. Check your selected jobs, enable their job types in Step 2, and resolve any setup issues." : !approved ? "Check the approval box to start." : "";
+  const disabledReason = batchRunning ? "A batch is already running." : attemptableJobs === 0 ? "No eligible jobs in this batch. Check your selected jobs, enable their job types in Batch preferences, and resolve any setup issues." : !approved ? "Check the approval box to start." : "";
   const selectedJobIds = (searchParams.get("jobIds") ?? "")
     .split(",")
     .map((id) => id.trim())
@@ -434,7 +434,7 @@ export function AutopilotAuthorizeForm({
       if (waitingForCompanion) {
         setMessage("Batch approved. Starting the CareerPilot Chrome companion...");
         void startChromeCompanion(total, runId).catch((error) => {
-          setMessage(error instanceof Error ? error.message : "Install or reload the CareerPilot Chrome extension, then start the companion from Step 1.");
+          setMessage(error instanceof Error ? error.message : "Install or reload the CareerPilot Chrome extension, then open Accounts & Chrome setup.");
           publishBatchProgress({
             total,
             completed: 0,
@@ -462,15 +462,16 @@ export function AutopilotAuthorizeForm({
   }
 
   return (
-    <form id="approve-batch" onSubmit={authorize} className="glass-panel scroll-mt-40 p-5">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 3</p>
-      <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
+    <form id="approve-batch" onSubmit={authorize} className="rounded-xl border border-line bg-white scroll-mt-40 p-5">
+      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Run applications</p>
+      <h2 className="mt-2 text-xl font-semibold text-ink">Start your batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
-        This run uses Chrome on this computer. Keep Chrome open and your computer awake until it finishes. Closing CareerPilot does not move the run to the cloud. One approval covers the eligible jobs in this run. CareerPilot pauses when a site asks for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact details.
+        Keep Chrome open and your computer awake. Applications pause when a site needs your input.
       </p>
-      <div className="mt-4 grid gap-3 rounded-2xl border border-white/65 bg-white/52 p-4 text-sm text-slate-700 backdrop-blur-xl">
+      <details className="mt-3 text-sm text-slate-600"><summary className="focus-ring cursor-pointer">How approval works</summary><p className="mt-2 leading-6">One approval covers eligible jobs in this batch. This runs on your computer, not in the cloud. Login, OTP, CAPTCHA, missing identity details, and legal consent requiring fresh approval pause the affected application.</p></details>
+      <div className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 text-sm text-slate-700">
         <p><span className="font-semibold text-ink">{connectedAccountCount}</span> connected account{connectedAccountCount === 1 ? "" : "s"}.</p>
-        <p><span className="font-semibold text-ink">{attemptableJobs}</span> job{attemptableJobs === 1 ? "" : "s"} ready or attemptable.</p>
+        <p><span className="font-semibold text-ink">{attemptableJobs}</span> job{attemptableJobs === 1 ? "" : "s"} eligible for this batch.</p>
         {selectedJobIds.length ? (
           <p className="rounded-2xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 font-semibold text-emerald-900">
             This run is limited to {selectedJobIds.length} job{selectedJobIds.length === 1 ? "" : "s"} selected on the Selected Jobs page.
@@ -484,13 +485,13 @@ export function AutopilotAuthorizeForm({
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button disabled={batchRunning || !approved || attemptableJobs === 0} title={disabledReason} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">
-          {batchRunning ? "Batch running" : "Approve & Start"}
+          {batchRunning ? "Batch running" : "Start applications"}
         </button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
       {disabledReason ? <p className="mt-2 text-sm text-slate-500">{disabledReason}</p> : null}
       {visibleProgress ? (
-        <div className="mt-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-inner backdrop-blur-xl">
+        <div className="mt-4 rounded-lg border border-line bg-slate-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <p className="font-semibold text-ink">{visibleProgress.percent}% complete</p>
             <p className="text-slate-600">
@@ -498,7 +499,7 @@ export function AutopilotAuthorizeForm({
             </p>
           </div>
           <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-200/80">
-            <div className="h-full rounded-full bg-[linear-gradient(90deg,#0071e3,#8fd7c2)] transition-all" style={{ width: `${visibleProgress.percent}%` }} />
+            <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${visibleProgress.percent}%` }} />
           </div>
           <p className="mt-2 text-sm text-slate-600">{visibleProgress.message}</p>
           {batchRunning ? (

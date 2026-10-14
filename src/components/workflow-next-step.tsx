@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 
 type NextStep = {
@@ -108,39 +108,14 @@ export async function WorkflowNextStep({ userId }: { userId: string }) {
   }
 
   return (
-    <>
-      <section className="mb-6 overflow-hidden rounded-lg border border-emerald-900/10 bg-gradient-to-r from-[#1d1d1f] via-[#1e5148] to-[#e98049] p-[1px] shadow-sm">
-        <div className="flex flex-col gap-4 rounded-[7px] bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#1d1d1f] text-white">
-              <CheckCircle2 aria-hidden="true" className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#0071e3]">{step.label} - {step.eyebrow}</p>
-              <h2 className="mt-1 text-base font-semibold text-ink">{step.title}</h2>
-              <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">{step.description}</p>
-            </div>
-          </div>
-          <Link href={step.href} className="focus-ring glass-primary inline-flex shrink-0 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold hover:brightness-105">
-            {step.cta}
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        </div>
-      </section>
-      <div className="pointer-events-none fixed inset-x-3 bottom-3 z-30 sm:left-1/2 sm:right-auto sm:w-[360px] sm:-translate-x-1/2 lg:hidden">
-        <Link
-          href={step.href}
-          className="focus-ring pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-white/65 bg-white/88 px-4 py-3 text-sm font-semibold text-ink shadow-2xl shadow-emerald-950/15 backdrop-blur-2xl hover:bg-white"
-        >
-          <span className="min-w-0">
-            <span className="block text-[11px] uppercase tracking-[0.16em] text-[#0071e3]">{step.label} - {step.eyebrow}</span>
-            <span className="block truncate">{step.cta}</span>
-          </span>
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] text-white">
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </span>
-        </Link>
+    <aside className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4" aria-label="Suggested next step">
+      <div className="min-w-0">
+        <p className="text-xs text-slate-500">Suggested next step</p>
+        <p className="mt-1 text-sm font-medium text-ink">{step.title}</p>
       </div>
-    </>
+      <Link href={step.href} className="focus-ring inline-flex items-center gap-2 text-sm font-medium text-blue-700 hover:underline">
+        {step.cta}<ArrowRight aria-hidden="true" className="h-4 w-4" />
+      </Link>
+    </aside>
   );
 }

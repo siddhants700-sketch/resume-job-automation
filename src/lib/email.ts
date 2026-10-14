@@ -3,13 +3,14 @@ type TransactionalEmail = {
   subject: string;
   text: string;
   html: string;
+  idempotencyKey?: string;
 };
 
 export type EmailSendResult =
   | { status: "sent" }
   | { status: "skipped"; reason: string };
 
-export async function sendTransactionalEmail({ to, subject, text, html }: TransactionalEmail): Promise<EmailSendResult> {
+export async function sendTransactionalEmail({ to, subject, text, html, idempotencyKey }: TransactionalEmail): Promise<EmailSendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
 
@@ -22,7 +23,8 @@ export async function sendTransactionalEmail({ to, subject, text, html }: Transa
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {})
     },
     body: JSON.stringify({
       from,

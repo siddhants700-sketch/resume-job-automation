@@ -81,7 +81,8 @@ export default async function DraftsPage() {
                     />
                   );
                 }
-                return draft.status === "pending_user_input" && draft.missing_fields.length ? <DraftAnswerForm draftId={draft.id} missingFields={draft.missing_fields} /> : null;
+                if (draft.status === "completed") return <Link href={`/autopilot?jobIds=${encodeURIComponent(draft.job_listing_id)}#approve-batch`} className="mt-4 inline-block font-semibold text-brand">Continue this application in Autopilot</Link>;
+                return draft.status === "pending_user_input" && draft.missing_fields.length ? <DraftAnswerForm draftId={draft.id} missingFields={draft.missing_fields} questions={requiredQuestions(draft.required_questions)} /> : null;
               })()}
             </article>
           ))}

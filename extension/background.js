@@ -1,4 +1,4 @@
-const EXTENSION_VERSION = "0.5.38";
+const EXTENSION_VERSION = "0.5.40";
 const APP_URL_DEFAULT = "https://resumebuild.store";
 const LINKEDIN_HOME = "https://www.linkedin.com/feed/";
 const STORE_KEY = "careerpilotCompanion";
@@ -1695,7 +1695,7 @@ async function runGenericPortalApply(job) {
           {
             type: "RESOLVE_ANSWERS",
             payload: {
-              job: { title: job.title, company: job.company, description: job.description },
+              job: { id: job.id, title: job.title, company: job.company, description: job.description },
               questions
             }
           },
@@ -1704,6 +1704,7 @@ async function runGenericPortalApply(job) {
               resolve({});
               return;
             }
+            job.confirmedAnswers = { ...(job.confirmedAnswers || {}), ...(response.confirmedAnswers || {}) };
             resolve(response.answers && typeof response.answers === "object" ? response.answers : {});
           }
         );
@@ -2007,6 +2008,8 @@ async function runGenericPortalApply(job) {
   }
 
   function usableAIAnswer(label, answer) {
+    const confirmed = Object.entries(job.confirmedAnswers || {}).find(([key]) => clean(key).toLowerCase() === clean(label).toLowerCase());
+    if (confirmed && clean(confirmed[1]) === clean(answer)) return clean(answer);
     if (/conflict.? of interest|relatives?|related to/i.test(label)) return "";
     if (/sponsor|employment visa|authori|legally.*work|eligible.*work|right to work|work permit/i.test(label)) return authAnswer(label, job.applicant || {});
     const text = clean(answer);

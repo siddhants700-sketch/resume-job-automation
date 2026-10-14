@@ -1,11 +1,13 @@
 import { NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Prisma, type ApplicationMethod } from "@prisma/client";
 import { apiError, ok, parseJson } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { sendApplicationReceiptEmail } from "@/lib/application-receipt-email";
 import { friendlyRunnerMessage, isJobRequisitionClosedSignal, JOB_REQUISITION_CLOSED_TEXT } from "@/lib/application-status";
 import { logAudit } from "@/lib/audit";
+import { extractBlockedQuestions, isApplicationComplete } from "@/lib/draft-progress";
+import { sendTransactionalEmail } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -136,9 +138,10 @@ async function upsertRunnerDraft(application: { user_id: string; job_listing_id:
   const handoff = handoffFromEvidence(body.evidence);
   const missingField = handoff ? "login_handoff" : "application_review";
   const message = friendlyRunnerMessage(body.message);
+  const blocked = handoff ? [] : extractBlockedQuestions(body.evidence);
   const draftData = {
-    missing_fields: [missingField],
-    required_questions: [
+    missing_fields: blocked.length ? blocked.map((question) => question.field) : [missingField],
+    required_questions: (blocked.length ? blocked : [
       {
         field: missingField,
         prompt: handoff
@@ -146,7 +149,7 @@ async function upsertRunnerDraft(application: { user_id: string; job_listing_id:
           : message || "CareerPilot needs your review before it can continue this application.",
         evidence: body.evidence ?? null
       }
-    ] as Prisma.InputJsonValue,
+    ]) as Prisma.InputJsonValue,
     reason: handoff ? "Portal sign-in handoff needed." : message || "Application needs review.",
     status: "pending_user_input" as const
   };
@@ -160,9 +163,9 @@ async function upsertRunnerDraft(application: { user_id: string; job_listing_id:
   });
 
   if (existingDraft) {
-    await prisma.applicationDraft.update({ where: { id: existingDraft.id }, data: draftData });
+    return prisma.applicationDraft.update({ where: { id: existingDraft.id }, data: draftData });
   } else {
-    await prisma.applicationDraft.create({
+    return prisma.applicationDraft.create({
       data: {
         user_id: application.user_id,
         job_listing_id: application.job_listing_id,
@@ -191,6 +194,7 @@ export async function POST(request: NextRequest) {
     if (auth.companionUserId && application.user_id !== auth.companionUserId) {
       return apiError("Companion token cannot update another user's application.", 403);
     }
+    if (isApplicationComplete(application.application_status, application.job_listing.status)) return ok({ ignored: true, reason: "already_submitted" });
     if (body.runId && application.notes?.includes(`Batch stopped for run ${body.runId}.`)) {
       return ok({ ignored: true, reason: "batch_stopped" });
     }
@@ -248,8 +252,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (effectiveStatus === "needs_user_info") {
-      const emailDelivery = { status: "dashboard_only" as const };
-      await upsertRunnerDraft(application, body);
+      const draft = await upsertRunnerDraft(application, body);
+      let emailDelivery: unknown = { status: "skipped" };
       const updated = await prisma.application.update({
         where: { id: application.id },
         data: {
@@ -259,6 +263,20 @@ export async function POST(request: NextRequest) {
         }
       });
       await prisma.jobListing.update({ where: { id: application.job_listing_id }, data: { status: "draft" } });
+      try {
+        const origin = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://www.resumebuild.store").replace(/\/+$/, "");
+        const link = `${origin}/drafts#draft-${draft.id}`;
+        const fingerprint = createHash("sha256").update(JSON.stringify(draft.required_questions)).digest("hex").slice(0, 24);
+        emailDelivery = await sendTransactionalEmail({
+          to: application.user.email,
+          subject: "A CareerPilot application needs your input",
+          text: `Your application for ${application.job_listing.job_title} at ${application.job_listing.company_name} is paused. Sign in to review the question or portal step: ${link}\nOther applications can continue. For local runs, keep Chrome open and your computer awake.`,
+          html: `<p>An application is paused and needs your input.</p><p><a href="${link}">Sign in to CareerPilot to review it</a></p><p>Other applications can continue. For local runs, keep Chrome open and your computer awake.</p>`,
+          idempotencyKey: `draft-question/${draft.id}/${fingerprint}`
+        });
+      } catch {
+        emailDelivery = { status: "failed", reason: "Notification delivery failed; the question remains in Drafts." };
+      }
       await logAudit({
         userId: application.user_id,
         action: "autopilot.runner.needs_user_info",

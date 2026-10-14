@@ -487,7 +487,7 @@ export function AutopilotAuthorizeForm({
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 3</p>
       <h2 className="mt-2 text-xl font-semibold text-ink">Approve the batch</h2>
       <p className="mt-2 text-sm leading-6 text-slate-600">
-        One approval covers the eligible jobs in this run. CareerPilot pauses when a site asks for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact details.
+        This run uses Chrome on this computer. Keep Chrome open and your computer awake until it finishes. Closing CareerPilot does not move the run to the cloud. One approval covers the eligible jobs in this run. CareerPilot pauses when a site asks for login, OTP, CAPTCHA, legal consent that requires fresh approval, or missing identity/contact details.
       </p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-white/65 bg-white/52 p-4 text-sm text-slate-700 backdrop-blur-xl">
         <p><span className="font-semibold text-ink">{connectedAccountCount}</span> connected account{connectedAccountCount === 1 ? "" : "s"}.</p>

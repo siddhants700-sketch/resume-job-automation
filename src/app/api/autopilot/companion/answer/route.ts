@@ -2,12 +2,13 @@ import { NextRequest } from "next/server";
 import { apiError, ok, parseJson } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { type ApplicationQuestion, resolveApplicationAnswers } from "@/lib/autopilot-answers";
+import { confirmedDraftAnswer } from "@/lib/draft-progress";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
 type AnswerRequest = {
-  job?: { title?: unknown; company?: unknown; description?: unknown };
+  job?: { id?: unknown; title?: unknown; company?: unknown; description?: unknown };
   questions?: unknown;
 };
 
@@ -53,17 +54,34 @@ export async function POST(request: NextRequest) {
     const questions = sanitizeQuestions(body.questions);
     if (!questions.length) return ok({ answers: {}, source: "none" });
 
-    const result = await resolveApplicationAnswers({
+    const savedById: Record<string, string> = {};
+    const confirmedAnswers: Record<string, string> = {};
+    const confirmedAnswerIds: string[] = [];
+    const jobId = asString(body.job?.id, 100);
+    if (jobId) {
+      const drafts = await prisma.applicationDraft.findMany({
+        where: { user_id: user.id, job_listing_id: jobId, status: "completed" },
+        orderBy: { updated_at: "desc" },
+        take: 20
+      });
+      const savedAnswers = Object.assign({}, ...drafts.reverse().map((draft) => draft.user_answers && typeof draft.user_answers === "object" && !Array.isArray(draft.user_answers) ? draft.user_answers : {}));
+      for (const question of questions) {
+        if (question.id.startsWith("__")) continue;
+        const answer = confirmedDraftAnswer(question.label, question.options, savedAnswers);
+        if (answer !== null) {
+          savedById[question.id] = answer;
+          confirmedAnswers[question.label] = answer;
+          confirmedAnswerIds.push(question.id);
+        }
+      }
+    }
+    const unanswered = questions.filter((question) => !confirmedAnswerIds.includes(question.id));
+    const result = unanswered.length ? await resolveApplicationAnswers({
       userId: user.id,
-      job: {
-        title: asString(body.job?.title, 200),
-        company: asString(body.job?.company, 200),
-        description: asString(body.job?.description, 1500)
-      },
-      questions
-    });
-
-    return ok(result);
+      job: { title: asString(body.job?.title, 200), company: asString(body.job?.company, 200), description: asString(body.job?.description, 1500) },
+      questions: unanswered
+    }) : { answers: {}, source: "confirmed" };
+    return ok({ ...result, answers: { ...result.answers, ...savedById }, confirmedAnswers, confirmedAnswerIds });
   } catch (error) {
     console.error("companion_answer.failed", error instanceof Error ? error.message : error);
     return apiError("Could not resolve application answers.", 400, error instanceof Error ? error.message : error);

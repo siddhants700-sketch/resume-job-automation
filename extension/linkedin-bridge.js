@@ -3,7 +3,7 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.38";
+const CAREERPILOT_LINKEDIN_BRIDGE_VERSION = "0.5.40";
 if (globalThis.__careerpilotLinkedInBridgeVersion === CAREERPILOT_LINKEDIN_BRIDGE_VERSION) return;
 globalThis.__careerpilotLinkedInBridgeVersion = CAREERPILOT_LINKEDIN_BRIDGE_VERSION;
 let careerPilotStopRequested = false;
@@ -43,12 +43,13 @@ function requestAiAnswers(job, questions) {
       return;
     }
     let settled = false;
-    const finish = (answers = {}) => {
+    const finish = (answers = {}, confirmedAnswerIds = []) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeoutId);
       const verified = { ...answers };
       for (const question of questions) {
+        if (confirmedAnswerIds.includes(question.id)) continue;
         if (/conflict.? of interest|relatives?|related to/i.test(question.label)) delete verified[question.id];
         if (/sponsor|employment visa|authori[sz]|legally.*work|eligible.*work|right to work|work permit/i.test(question.label)) {
           const options = (question.options || ["Yes", "No"]).map((value) => ({ label: value, value }));
@@ -65,7 +66,7 @@ function requestAiAnswers(job, questions) {
         {
           type: "RESOLVE_ANSWERS",
           payload: {
-            job: { title: job.title, company: job.company, description: job.description },
+            job: { id: job.id, title: job.title, company: job.company, description: job.description },
             questions
           }
         },
@@ -74,7 +75,7 @@ function requestAiAnswers(job, questions) {
             finish({});
             return;
           }
-          finish(response.answers && typeof response.answers === "object" ? response.answers : {});
+          finish(response.answers && typeof response.answers === "object" ? response.answers : {}, Array.isArray(response.confirmedAnswerIds) ? response.confirmedAnswerIds : []);
         }
       );
     } catch {

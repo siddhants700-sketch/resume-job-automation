@@ -4,6 +4,7 @@ import { canMutateUserResource, canReadUserResource } from "@/lib/access-control
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { draftUpdateSchema } from "@/lib/validators";
+import { mergeDraftAnswers } from "@/lib/draft-progress";
 import { logAudit } from "@/lib/audit";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -28,14 +29,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const body = draftUpdateSchema.parse(await parseJson(request));
-    const answeredFields = Object.keys(body.user_answers);
-    const remaining = draft.missing_fields.filter((field) => !answeredFields.includes(field));
-    const nextStatus = body.status ?? (remaining.length ? "pending_user_input" : "completed");
+    const { answers, accepted, remaining } = mergeDraftAnswers(draft.user_answers, body.user_answers, draft.missing_fields);
+    if (body.status === "completed" && remaining.length) return apiError("Answer the remaining questions before completing this draft.", 422);
+    const nextStatus = body.status === "abandoned" ? "abandoned" : remaining.length ? "pending_user_input" : "completed";
 
     const updated = await prisma.applicationDraft.update({
       where: { id },
       data: {
-        user_answers: body.user_answers as Prisma.InputJsonValue,
+        user_answers: answers as Prisma.InputJsonValue,
         missing_fields: remaining,
         status: nextStatus
       }
@@ -45,7 +46,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const profile = await prisma.userProfile.findUnique({ where: { user_id: draft.user_id } });
       const reusableAnswers = {
         ...((profile?.reusable_answers as Record<string, unknown> | null) ?? {}),
-        ...body.user_answers
+        ...accepted
       } as Prisma.InputJsonValue;
 
       await prisma.userProfile.upsert({

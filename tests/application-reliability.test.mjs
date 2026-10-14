@@ -119,3 +119,19 @@ test("LinkedIn sponsorship choices require explicit evidence even if AI guesses 
   assert.deepEqual(await page.evaluate(async ({job, question}) => resolveAnswers(job, [question]), {job, question}), {});
   assert.deepEqual(await page.evaluate(async ({job, question}) => resolveAnswers(job, [question]), {job: {...job, applicant: {...job.applicant, visaStatus: "I require employer sponsorship"}}, question}), {visa: "Yes"});
 });
+
+
+test("explicit job-scoped conflict answer is used while AI-only guesses remain blocked", async (t) => {
+  const page = await portalPage(t, `<h1>Application</h1><fieldset><legend>Do you have a conflict of interest?</legend><label><input type="radio" name="conflict" required value="Yes">Yes</label><label><input type="radio" name="conflict" required value="No">No</label></fieldset><button id="submit">Submit application</button>`);
+  await page.evaluate(() => {
+    globalThis.chrome.runtime.sendMessage = (message, callback) => {
+      const question = message.payload.questions.find((q) => /conflict/i.test(q.label) && !q.id.startsWith("__"));
+      callback(question ? { answers: { [question.id]: "No" }, confirmedAnswers: { [question.label]: "No" } } : { answers: {} });
+    };
+    document.getElementById("submit").onclick = () => {
+      if (document.querySelector('input[value="No"]').checked) document.querySelector("main").innerHTML = '<h1>Application submitted</h1>';
+    };
+  });
+  const result = await page.evaluate((job) => globalThis.runGenericPortalApply(job), job);
+  assert.equal(result.status, "submitted", JSON.stringify(result));
+});

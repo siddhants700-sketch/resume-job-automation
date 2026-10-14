@@ -919,7 +919,7 @@ function composeResumeRuns(content: unknown, style: ResumePdfStyle, educationOve
   inEducation = true;
   if (canonical.education.length) section("Education");
   canonical.education.forEach((education) => {
-    ensureSpace(32);
+    ensureSpace(64);
     const degree = [education.degree, education.field_of_study].filter(Boolean).join(" in ");
     const degreeWidth = Math.max(100, width - approximateTextWidth(education.end_date || "", style.small) - 16);
     wrapText(degree, degreeWidth, style.small, "bold").forEach((degreeLine, index) => {

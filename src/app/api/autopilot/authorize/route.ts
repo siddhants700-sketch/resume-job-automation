@@ -5,6 +5,7 @@ import { sendAutopilotBatchToRunner } from "@/lib/autopilot-runner";
 import { getAutopilotPlan } from "@/lib/autopilot";
 import { ensureJobListingColumns } from "@/lib/schema-guard";
 import { logAudit } from "@/lib/audit";
+import { selectBatchItems } from "@/lib/autopilot-policy";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(request: NextRequest) {
@@ -17,10 +18,10 @@ export async function POST(request: NextRequest) {
     const authorization = body.authorization?.trim() ?? "";
     if (authorization.length < 20) return apiError("Type a clear batch authorization before starting autopilot.", 400);
 
-    const plan = await getAutopilotPlan(auth.user.id);
-    const requestedJobIds = Array.isArray(body.jobIds) ? new Set(body.jobIds.filter((id) => typeof id === "string")) : null;
-    const attemptable = requestedJobIds ? plan.items.filter((item) => requestedJobIds.has(item.id)) : plan.items;
-    if (!attemptable.length) return apiError("No jobs are selected for this batch yet.", 422);
+    const requestedJobIds = Array.isArray(body.jobIds) ? body.jobIds.filter((id) => typeof id === "string") : undefined;
+    const plan = await getAutopilotPlan(auth.user.id, requestedJobIds);
+    const attemptable = selectBatchItems(plan.items, plan.rules, requestedJobIds);
+    if (!attemptable.length) return apiError("No selected jobs match your saved job-type filters and required profile details. Review Step 2 and your profile.", 422);
     const localCompanionRunId = body.runnerMode === "local_companion" ? `companion-${randomUUID()}` : undefined;
 
     const attemptableIds = attemptable.map((item) => item.id);

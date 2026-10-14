@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { apiError, ok, parseJson, requireRouteUser } from "@/lib/api";
-import { defaultAutopilotRules, mergeAutopilotRules, type AutopilotRules } from "@/lib/autopilot";
+import { storedRules, mergeAutopilotRules, type AutopilotRules } from "@/lib/autopilot";
 import { prisma } from "@/lib/prisma";
 
 function booleanValue(value: unknown, fallback: boolean) {
@@ -21,24 +21,13 @@ export async function POST(request: NextRequest) {
   try {
     const body = await parseJson<Record<string, unknown>>(request);
     const existing = await prisma.userProfile.findUnique({ where: { user_id: auth.user.id } });
+    const current = storedRules(existing?.reusable_answers);
     const updates: Partial<AutopilotRules> = {
-      enabled: booleanValue(body.enabled, defaultAutopilotRules.enabled),
-      maxJobsPerRun: numberValue(body.maxJobsPerRun, defaultAutopilotRules.maxJobsPerRun, 1, 50),
-      minAtsScore: numberValue(body.minAtsScore, defaultAutopilotRules.minAtsScore, 0, 100),
-      allowEasyApply: booleanValue(body.allowEasyApply, defaultAutopilotRules.allowEasyApply),
-      allowCompanyPortals: booleanValue(body.allowCompanyPortals, defaultAutopilotRules.allowCompanyPortals),
-      allowGreenhouseLever: booleanValue(body.allowGreenhouseLever, defaultAutopilotRules.allowGreenhouseLever),
-      allowWorkday: booleanValue(body.allowWorkday, defaultAutopilotRules.allowWorkday),
-      wakeForUnknownQuestions: booleanValue(body.wakeForUnknownQuestions, defaultAutopilotRules.wakeForUnknownQuestions),
-      wakeForLegalAttestations: booleanValue(body.wakeForLegalAttestations, defaultAutopilotRules.wakeForLegalAttestations),
-      wakeForLoginOrCaptcha: booleanValue(body.wakeForLoginOrCaptcha, defaultAutopilotRules.wakeForLoginOrCaptcha),
-      useFallbackForNonSensitiveUnknowns: booleanValue(body.useFallbackForNonSensitiveUnknowns, defaultAutopilotRules.useFallbackForNonSensitiveUnknowns),
-      nonSensitiveFallbackValue: typeof body.nonSensitiveFallbackValue === "string" ? body.nonSensitiveFallbackValue.trim().slice(0, 12) || "*" : defaultAutopilotRules.nonSensitiveFallbackValue,
-      linkedInAccessConfirmed: booleanValue(body.linkedInAccessConfirmed, defaultAutopilotRules.linkedInAccessConfirmed),
-      workdayApprovalConfirmed: booleanValue(body.workdayApprovalConfirmed, defaultAutopilotRules.workdayApprovalConfirmed),
-      requirePerJobPermissionForOtherPortals: booleanValue(body.requirePerJobPermissionForOtherPortals, defaultAutopilotRules.requirePerJobPermissionForOtherPortals),
-      localBrowserPort: numberValue(body.localBrowserPort, defaultAutopilotRules.localBrowserPort, 1024, 65535),
-      batchAuthorizationText: typeof body.batchAuthorizationText === "string" ? body.batchAuthorizationText.trim().slice(0, 1000) : ""
+      maxJobsPerRun: numberValue(body.maxJobsPerRun, current.maxJobsPerRun, 1, 50),
+      allowEasyApply: booleanValue(body.allowEasyApply, current.allowEasyApply),
+      allowCompanyPortals: booleanValue(body.allowCompanyPortals, current.allowCompanyPortals),
+      allowGreenhouseLever: booleanValue(body.allowGreenhouseLever, current.allowGreenhouseLever),
+      allowWorkday: booleanValue(body.allowWorkday, current.allowWorkday)
     };
 
     const reusableAnswers = mergeAutopilotRules(existing?.reusable_answers, updates) as Prisma.InputJsonObject;

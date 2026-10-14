@@ -245,6 +245,7 @@ export function AccountConnectionPanel({ rules }: { rules: AutopilotRules }) {
 export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -263,25 +264,17 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setMessage("");
+    try {
     const form = new FormData(event.currentTarget);
     const payload = {
-      enabled: form.get("enabled") === "on",
       maxJobsPerRun: Number(form.get("maxJobsPerRun")),
-      minAtsScore: 0,
       allowEasyApply: form.get("allowEasyApply") === "on",
       allowCompanyPortals: form.get("allowCompanyPortals") === "on",
       allowGreenhouseLever: form.get("allowGreenhouseLever") === "on",
-      allowWorkday: form.get("allowWorkday") === "on",
-      wakeForUnknownQuestions: form.get("wakeForUnknownQuestions") === "on",
-      wakeForLegalAttestations: form.get("wakeForLegalAttestations") === "on",
-      wakeForLoginOrCaptcha: form.get("wakeForLoginOrCaptcha") === "on",
-      useFallbackForNonSensitiveUnknowns: form.get("useFallbackForNonSensitiveUnknowns") === "on",
-      nonSensitiveFallbackValue: String(form.get("nonSensitiveFallbackValue") ?? "*"),
-      linkedInAccessConfirmed: rules.linkedInAccessConfirmed,
-      workdayApprovalConfirmed: true,
-      requirePerJobPermissionForOtherPortals: false,
-      localBrowserPort: rules.localBrowserPort,
-      batchAuthorizationText: String(form.get("batchAuthorizationText") ?? "")
+      allowWorkday: form.get("allowWorkday") === "on"
     };
     const response = await fetch("/api/autopilot/settings", {
       method: "POST",
@@ -292,19 +285,20 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     setMessage(response.ok ? "Autopilot rules saved" : data.error ?? "Save failed");
     if (response.ok) collapseSettingsForm();
     router.refresh();
+    } catch { setMessage("Could not save settings. Check your connection and try again."); }
+    finally { setSaving(false); }
   }
 
   if (collapsed) {
     return (
       <section
         tabIndex={0}
-        onMouseEnter={openSettingsForm}
-        onFocus={openSettingsForm}
         className="glass-panel p-5"
       >
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2 saved</p>
         <h2 className="mt-2 text-xl font-semibold text-ink">Automation settings are ready</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">Hover here to edit the limits again.</p>
+        <p className="mt-1 text-sm leading-6 text-slate-600">Use Edit settings to change the batch limits.</p>
+        <button type="button" onClick={openSettingsForm} className="focus-ring glass-secondary mt-3 px-3 py-2">Edit settings</button>
       </section>
     );
   }
@@ -313,57 +307,31 @@ export function AutopilotSettingsForm({ rules }: { rules: AutopilotRules }) {
     <form onSubmit={save} className="glass-panel p-5">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">Step 2</p>
-        <h2 className="mt-2 text-xl font-semibold text-ink">Choose what CareerPilot can do</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">Set simple limits once. CareerPilot can work through the approved batch, ask AI to answer application questions, and fall back only when AI cannot produce a usable answer.</p>
+        <h2 className="mt-2 text-xl font-semibold text-ink">Choose your batch limits</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">Choose the maximum number of jobs and the application types to include. These settings are checked when a batch starts and when Chrome picks up jobs.</p>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <GlassSwitch name="enabled" defaultChecked={rules.enabled} label="Turn on overnight batch mode" description="Allows approved batches to run through the external runner." />
         <label className="block">
-          <span className="text-sm font-semibold text-slate-700">Max jobs per overnight run</span>
-          <input name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
+          <span className="text-sm font-semibold text-slate-700">Max jobs per batch</span>
+          <input required name="maxJobsPerRun" type="number" min="1" max="50" defaultValue={rules.maxJobsPerRun} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
         </label>
         <div className="grid gap-2 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl">
-          <p className="text-sm font-semibold text-slate-700">Where to apply</p>
+          <p className="text-sm font-semibold text-slate-700">Job types to include</p>
           {[
-            ["allowEasyApply", "LinkedIn jobs", rules.allowEasyApply],
+            ["allowEasyApply", "LinkedIn Easy Apply", rules.allowEasyApply],
             ["allowGreenhouseLever", "Greenhouse / Lever forms", rules.allowGreenhouseLever],
-            ["allowCompanyPortals", "Company career pages", rules.allowCompanyPortals],
+            ["allowCompanyPortals", "Other company career pages", rules.allowCompanyPortals],
             ["allowWorkday", "Workday forms", rules.allowWorkday]
           ].map(([name, label, checked]) => (
             <GlassSwitch key={String(name)} name={String(name)} label={String(label)} defaultChecked={Boolean(checked)} />
           ))}
         </div>
-        <div className="grid gap-2 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl md:col-span-2">
-          <p className="text-sm font-semibold text-slate-700">Wake me only for</p>
-          {[
-            ["wakeForUnknownQuestions", "A question not covered by saved answers", rules.wakeForUnknownQuestions],
-            ["wakeForLegalAttestations", "Legal/EEO/disability/veteran attestations that need fresh consent", rules.wakeForLegalAttestations],
-            ["wakeForLoginOrCaptcha", "Login, OTP, CAPTCHA, or blocked portal session", rules.wakeForLoginOrCaptcha]
-          ].map(([name, label, checked]) => (
-            <GlassSwitch key={String(name)} name={String(name)} label={String(label)} defaultChecked={Boolean(checked)} />
-          ))}
-        </div>
-        <div className="grid gap-3 rounded-2xl border border-white/65 bg-white/50 p-3 backdrop-blur-xl md:col-span-2">
-          <GlassSwitch
-            name="useFallbackForNonSensitiveUnknowns"
-            defaultChecked={rules.useFallbackForNonSensitiveUnknowns}
-            label="Use fallback only after AI"
-            description="CareerPilot asks AI first for application questions, including salary, work authorization, sponsorship, notice period, education, and employer-history fields. The saved fallback is only used when AI cannot answer."
-          />
-          <label className="block max-w-xs">
-            <span className="text-sm font-semibold text-slate-700">Fallback value</span>
-            <input name="nonSensitiveFallbackValue" defaultValue={rules.nonSensitiveFallbackValue || "*"} maxLength={12} className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
-          </label>
-        </div>
-        <label className="block md:col-span-2">
-          <span className="text-sm font-semibold text-slate-700">Reusable batch authorization text</span>
-          <textarea name="batchAuthorizationText" rows={3} defaultValue={rules.batchAuthorizationText ?? ""} placeholder="I authorize CareerPilot to attempt eligible applications using my saved resume, profile, and reusable answers, and to stop on unknown/legal/login/CAPTCHA issues." className="focus-ring glass-field mt-1 w-full px-3 py-2 text-ink" />
-        </label>
+        <p className="text-sm leading-6 text-slate-600 md:col-span-2">Filters use the application type identified for each job. Keep Chrome open and your computer awake during a run. Missing answers, login, OTP, CAPTCHA, and consent steps pause the affected application; those pauses cannot be disabled.</p>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        <button className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105">Save settings</button>
+        <button disabled={saving} className="focus-ring glass-primary px-4 py-2.5 text-sm font-semibold hover:brightness-105 disabled:opacity-50">{saving ? "Saving…" : "Save settings"}</button>
         {message ? <p className="text-sm text-slate-600">{message}</p> : null}
       </div>
     </form>

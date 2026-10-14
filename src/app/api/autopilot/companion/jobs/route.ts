@@ -5,6 +5,9 @@ import { apiError, ok } from "@/lib/api";
 import { bearerToken, readCompanionToken } from "@/lib/autopilot-companion";
 import { buildRunnerJobsFromApplications } from "@/lib/autopilot-runner";
 import { ensureJobListingColumns } from "@/lib/schema-guard";
+import { storedRules } from "@/lib/autopilot";
+import { batchLimit, classifiedMethod, methodAllowed } from "@/lib/autopilot-policy";
+import { resolveApplicationMethod } from "@/lib/application";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -31,10 +34,12 @@ export async function GET(request: NextRequest) {
     });
     if (!user?.is_active) return apiError("Companion user is inactive.", 401);
 
-    const limit = Math.min(50, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 5)));
+    const profile = await prisma.userProfile.findUnique({ where: { user_id: user.id }, select: { reusable_answers: true } });
+    const rules = storedRules(profile?.reusable_answers);
+    const limit = Math.min(rules.maxJobsPerRun, batchLimit(request.nextUrl.searchParams.get("limit"), rules.maxJobsPerRun));
     const requestedRunId = request.nextUrl.searchParams.get("runId")?.trim() ?? "";
     const runId = requestedRunId || `local-${randomUUID()}`;
-    const applications = await prisma.application.findMany({
+    const candidates = await prisma.application.findMany({
       where: {
         user_id: user.id,
         application_status: "ready_for_review",
@@ -44,11 +49,12 @@ export async function GET(request: NextRequest) {
         }
       },
       orderBy: [{ updated_at: "asc" }],
-      take: limit,
+      take: 500,
       include: {
         job_listing: {
           select: {
             id: true,
+            source: true,
             job_title: true,
             company_name: true,
             location: true,
@@ -60,6 +66,8 @@ export async function GET(request: NextRequest) {
         }
       }
     });
+
+    const applications = candidates.filter((application) => methodAllowed(classifiedMethod(resolveApplicationMethod(application.application_method, application.job_listing.source, application.job_listing.job_url), application.job_listing.external_apply_url), rules)).slice(0, limit);
 
     if (!applications.length) {
       return ok({

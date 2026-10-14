@@ -1,6 +1,7 @@
 import { type ApplicationMethod } from "@prisma/client";
 import { applicationSupportMessage, findMissingApplicationFields, resolveApplicationMethod } from "@/lib/application";
 import { getProfileBundle } from "@/lib/profile";
+import { batchLimit, classifiedMethod, methodAllowed, selectBatchItems } from "@/lib/autopilot-policy";
 import { prisma } from "@/lib/prisma";
 
 export type ConnectedAccountProvider = "linkedin" | "google";
@@ -65,21 +66,13 @@ type StoredReusableAnswers = {
   autopilot?: Partial<AutopilotRules>;
 };
 
-function storedRules(value: unknown): AutopilotRules {
+export function storedRules(value: unknown): AutopilotRules {
   const reusable = typeof value === "object" && value ? (value as StoredReusableAnswers) : {};
   const rules = { ...defaultAutopilotRules, ...(reusable.autopilot ?? {}) };
   const connectedAccounts = Object.fromEntries(
     Object.entries(rules.connectedAccounts ?? {}).filter(([provider]) => provider === "linkedin" || provider === "google")
   ) as Partial<Record<ConnectedAccountProvider, ConnectedAccount>>;
-  return { ...rules, connectedAccounts };
-}
-
-function methodAllowed(method: ApplicationMethod, rules: AutopilotRules) {
-  if (method === "easy_apply") return rules.allowEasyApply;
-  if (method === "greenhouse" || method === "lever") return rules.allowGreenhouseLever;
-  if (method === "workday") return rules.allowWorkday;
-  if (method === "company_portal" || method === "manual") return rules.allowCompanyPortals;
-  return false;
+  return { ...rules, maxJobsPerRun: batchLimit(rules.maxJobsPerRun), connectedAccounts };
 }
 
 function portalCautions(method: ApplicationMethod) {
@@ -125,11 +118,11 @@ function bestGuessValue(field: string, profile: Awaited<ReturnType<typeof getPro
   return fallback;
 }
 
-export async function getAutopilotPlan(userId: string) {
+export async function getAutopilotPlan(userId: string, requestedIds?: string[]) {
   const [profile, jobs] = await Promise.all([
     getProfileBundle(userId),
     prisma.jobListing.findMany({
-      where: { user_id: userId, status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] } },
+      where: { user_id: userId, ...(requestedIds ? { id: { in: requestedIds } } : {}), status: { in: ["selected", "resume_generated", "ready_for_review", "draft", "failed"] } },
       orderBy: [{ estimated_match_score: "desc" }, { updated_at: "desc" }],
       include: {
         generated_resumes: { orderBy: { created_at: "desc" }, take: 1 },
@@ -140,7 +133,7 @@ export async function getAutopilotPlan(userId: string) {
 
   const rules = storedRules(profile?.profile?.reusable_answers);
   const items = jobs.map((job) => {
-    const method = resolveApplicationMethod(job.application_method, job.source, job.job_url);
+    const method = classifiedMethod(resolveApplicationMethod(job.application_method, job.source, job.job_url), job.external_apply_url) as ApplicationMethod;
     const latestResume = job.generated_resumes[0];
     const missingFields = profile ? findMissingApplicationFields(profile, method) : ["profile"];
     const fallbackFields = missingFields.filter((field) => fallbackAllowed(field, rules));
@@ -183,7 +176,7 @@ export async function getAutopilotPlan(userId: string) {
     };
   });
 
-  const cappedItems = items.slice(0, rules.maxJobsPerRun);
+  const cappedItems = selectBatchItems(items, rules);
   return {
     rules,
     runner: {
@@ -202,9 +195,9 @@ export async function getAutopilotPlan(userId: string) {
       inRunLimit: cappedItems.length,
       ready: cappedItems.filter((item) => item.status === "ready_for_overnight").length,
       attemptable: cappedItems.filter((item) => item.status === "attempt_with_pause_rules").length,
-      needsSetup: cappedItems.filter((item) => item.status === "needs_setup").length
+      needsSetup: items.filter((item) => item.status === "needs_setup").length
     },
-    items: cappedItems
+    items
   };
 }
 

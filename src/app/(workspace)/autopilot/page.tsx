@@ -31,9 +31,9 @@ export default async function AutopilotPage() {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#0071e3]">
               <Moon aria-hidden="true" className="h-4 w-4" />
-              Sleep mode
+              Chrome batch mode
             </div>
-            <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply while the user sleeps, wake only for exceptions.</h1>
+            <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-normal">Apply to your selected jobs with Chrome.</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
               Connect the job accounts once, approve the batch, and CareerPilot works through matching jobs with your saved resume, profile, and reusable answers. It pauses when a site needs you.
             </p>
@@ -70,7 +70,7 @@ export default async function AutopilotPage() {
         <section className="glass-panel p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-xl font-semibold text-ink">Tonight's Queue</h2>
+              <h2 className="text-xl font-semibold text-ink">Application Queue</h2>
               <p className="mt-1 text-sm leading-6 text-slate-600">
                 Selected jobs are capped at {plan.rules.maxJobsPerRun} per run. Open a job to read the description, fix missing information, or generate its resume.
               </p>
@@ -98,7 +98,7 @@ export default async function AutopilotPage() {
                         </div>
                         <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
                           <StatusIcon status={item.status} />
-                          {item.status.replace(/_/g, " ")}
+                          {item.status === "ready_for_overnight" ? "ready" : item.status.replace(/_/g, " ")}
                         </span>
                       </div>
                     </summary>

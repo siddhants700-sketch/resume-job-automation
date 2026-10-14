@@ -1865,3 +1865,27 @@ test("SuccessFactors application fills profile fields, uploads the generated res
     resumeCount: 1
   });
 });
+
+
+test("Breezy Apply To Position opens the application before filling and submitting", { skip: !chromium }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<main><h1>IT Audit Manager</h1><a href="#" id="entry">Apply To Position</a></main>`);
+    await page.evaluate(() => {
+      globalThis.chrome = { runtime: { lastError: null, sendMessage(_message, callback) { callback({ answers: {} }); } } };
+      document.getElementById("entry").onclick = () => {
+        document.querySelector("main").innerHTML = '<label>Full Name<input name="fullName" required></label><button id="submit">Submit Application</button>';
+        document.getElementById("submit").onclick = () => {
+          if (document.querySelector("input").value === "Test Candidate") document.querySelector("main").innerHTML = '<h1>Application submitted</h1>';
+        };
+      };
+    });
+    const background = await readFile(new URL("../extension/background.js", import.meta.url), "utf8");
+    const start = background.indexOf("async function runGenericPortalApply(job)");
+    const end = background.indexOf("\nasync function applyExternalPortal", start);
+    await page.addScriptTag({ content: `${background.slice(start, end)}\nglobalThis.runGenericPortalApply = runGenericPortalApply;` });
+    const result = await page.evaluate(() => globalThis.runGenericPortalApply({ title: "IT Audit Manager", company: "Example", applicant: { fullName: "Test Candidate" } }));
+    assert.equal(result.status, "submitted", JSON.stringify(result));
+  } finally { await browser.close(); }
+});

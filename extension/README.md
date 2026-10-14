@@ -2,7 +2,7 @@
 
 CareerPilot Chrome Companion connects `resumebuild.store` to a user-approved Chrome session.
 
-Version: 0.5.38
+Version: 0.5.39
 
 Normal user flow:
 
@@ -23,10 +23,12 @@ Developer install before Chrome Web Store approval:
 5. Click Load unpacked and select the unzipped folder containing `manifest.json`.
 6. Reload CareerPilot.
 
-## Reliability checks in 0.5.38
+## Reliability checks in 0.5.39
 
 Resume uploads wait for visible processing to finish, avoid replacing a successfully attached file on a repeated step, and pause on upload errors. Employer confirmation detection requires application-specific language; a generic thank-you or account-created page is not submission evidence. Final submission waits up to 20 seconds for a confirmation and does not retry solely because the page changed.
 
 Sponsorship and work authorization use explicit candidate facts independently. Missing facts are not inferred from location or a blanket default-Yes preference. Unknown conflict-of-interest declarations remain unanswered, and required fields are grouped into one review before continuing.
 
 Run browser regressions with `node --test tests/*.test.mjs` from the repository root after installing `runner` dependencies and Playwright Chromium. These tests use local fixture forms, not real job submissions. Real employer flows still need testing in a signed-in Chrome session.
+
+Breezy portal entry links labelled “Apply To Position” are recognized before form filling.

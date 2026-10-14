@@ -1059,14 +1059,14 @@ async function runGenericPortalApply(job) {
 
   function findApplicationEntryControl(includeGenericApply = false) {
     const controls = findControls(includeGenericApply
-      ? /apply manually|start application|continue application|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i
+      ? /apply manually|start application|continue application|apply to (?:this )?position|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i
       : /apply manually|start application|continue application/i)
       .filter((control) => !/submit/i.test(controlText(control)));
     return (
       controls.find((control) => /apply manually/i.test(controlText(control))) ||
       controls.find((control) => /start application|continue application/i.test(controlText(control))) ||
       controls.find((control) => /from device|upload (?:cv|resume)|submit your resume/i.test(controlText(control))) ||
-      controls.find((control) => /^apply now\b|^apply$/i.test(controlText(control))) ||
+      controls.find((control) => /^apply to (?:this )?position$|^apply now\b|^apply$/i.test(controlText(control))) ||
       null
     );
   }
@@ -1081,7 +1081,7 @@ async function runGenericPortalApply(job) {
       || hrefAttr === "#"
     );
     const applicationEntryAnchor = control instanceof HTMLAnchorElement
-      && /apply manually|start application|continue application|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i.test(label);
+      && /apply manually|start application|continue application|apply to (?:this )?position|apply now|^apply$|from device|upload (?:cv|resume)|submit your resume/i.test(label);
     if (href && !buttonLikeAnchor && !applicationEntryAnchor && !/^javascript:/i.test(href)) {
       window.location.assign(href);
       return true;

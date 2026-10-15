@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
+import { createHmac, timingSafeEqual, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
@@ -74,7 +74,25 @@ export function createApp({db,config,compare=bcrypt.compare}){
         }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}return json({ok:true});
       }
       if(p.startsWith('/api/')){
-        const owner=await admin(req);if(req.method!=='GET')throw fault(405,'Method not allowed.');
+        const owner=await admin(req);
+        const deletion=p.match(/^\/api\/users\/([^/]+)\/delete$/);
+        if(req.method==='POST'&&deletion){
+          const id=decodeURIComponent(deletion[1]),input=await body(req);
+          if(id===owner.id)throw fault(403,'You cannot delete your own admin account.');
+          const client=await db.connect();
+          try{
+            await client.query('BEGIN');
+            const target=(await client.query('SELECT id,email,role FROM "User" WHERE id=$1 FOR UPDATE',[id])).rows[0];
+            if(!target)throw fault(404,'User not found.');
+            if(target.email.toLowerCase()===allowedEmail||target.role==='master_admin')throw fault(403,'Admin accounts cannot be deleted here.');
+            if(input.confirmEmail!==target.email)throw fault(400,'Enter the exact user email to confirm deletion.');
+            await client.query('DELETE FROM "User" WHERE id=$1',[id]);
+            await client.query('INSERT INTO "AuditLog" (id,user_id,action,entity_type,entity_id,metadata,created_at) VALUES ($1,$2,$3,$4,$5,$6::jsonb,now())',[randomUUID(),owner.id,'admin.user_deleted','User',id,JSON.stringify({source:'private_admin'})]);
+            await client.query('COMMIT');
+          }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+          return json({ok:true});
+        }
+        if(req.method!=='GET')throw fault(405,'Method not allowed.');
         if(p==='/api/me')return json({email:owner.email});
         if(p==='/api/users'){
           const search=(url.searchParams.get('q')||'').slice(0,200);const page=Math.max(0,Math.min(100000,Number.parseInt(url.searchParams.get('page')||'0')||0));

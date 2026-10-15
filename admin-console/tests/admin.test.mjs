@@ -9,3 +9,20 @@ test('inactive and unverified owner cannot sign in',async t=>{const f=await fixt
 test('cross-origin login and unsigned ingestion are rejected',async t=>{const f=await fixture(t);const r=await fetch(f.base+'/api/login',{method:'POST',headers:{origin:'https://unrelated.example','Content-Type':'application/json'},body:'{}'});assert.equal(r.status,403);assert.equal((await f.request('/api/ingest',{})).status,401);});
 test('failed logins are rate limited',async t=>{const f=await fixture(t);for(let i=0;i<10;i++)assert.equal((await f.request('/api/login',{email:config.email,password:'wrong'})).status,401);assert.equal((await f.login()).status,429);});
 test('ingestion validation rejects raw keys, negative tokens, and malformed metadata',()=>{const e={eventId:'req1',userId:'owner',provider:'openai',model:'example',inputTokens:12,outputTokens:4};assert.deepEqual(validateEvent(e),e);assert.throws(()=>validateEvent({...e,apiKey:'secret'}));assert.throws(()=>validateEvent({...e,inputTokens:-1}));assert.throws(()=>validateEvent({...e,key:{fingerprint:'not-hash',lastFour:'1234'}}));assert.throws(()=>validateEvent({...e,costUsd:-1}));});
+test('deletion requires owner session, exact confirmation, protects admins and rolls back audit failure',async t=>{
+ const owner={id:'owner',email:config.email,password_hash:'hash',is_active:true,email_verified_at:new Date(),signup_completed_at:new Date()};
+ let target={id:'victim',email:'victim@example.com',role:'user'},deleted=false,committed=false,failAudit=false;const statements=[];
+ const client={async query(sql,params){statements.push(sql);if(sql==='BEGIN'){deleted=false;committed=false;}if(sql.includes('FOR UPDATE'))return {rows:target?[target]:[]};if(sql.startsWith('DELETE'))deleted=true;if(sql.startsWith('INSERT')&&failAudit)throw Error('audit failed');if(sql==='ROLLBACK')deleted=false;if(sql==='COMMIT')committed=true;return {rows:[]};},release(){}};
+ const db={async query(){return {rows:[owner]};},async connect(){return client;}};
+ const app=createApp({db,config,compare:async()=>true});await new Promise(r=>app.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>app.close(r)));const base=`http://127.0.0.1:${app.address().port}`;
+ const post=(path,body,cookie,site=origin)=>fetch(base+path,{method:'POST',headers:{origin:site,'Content-Type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+ const cookie=(await post('/api/login',{email:config.email,password:'fixture'})).headers.get('set-cookie').split(';')[0];
+ assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email})).status,401);
+ assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email},cookie,'https://evil.example')).status,403);
+ assert.equal((await post('/api/users/owner/delete',{confirmEmail:owner.email},cookie)).status,403);
+ assert.equal((await post('/api/users/victim/delete',{confirmEmail:'wrong'},cookie)).status,400);assert.equal(deleted,false);
+ target.role='master_admin';assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email},cookie)).status,403);target.role='user';
+ failAudit=true;assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email},cookie)).status,503);assert.equal(deleted,false);
+ failAudit=false;assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email},cookie)).status,200);assert.equal(deleted,true);assert.equal(committed,true);assert.ok(statements.some(s=>s.includes('AuditLog')));
+ target=null;assert.equal((await post('/api/users/victim/delete',{confirmEmail:'victim@example.com'},cookie)).status,404);
+});

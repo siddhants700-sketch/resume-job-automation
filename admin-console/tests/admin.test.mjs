@@ -26,3 +26,20 @@ test('deletion requires owner session, exact confirmation, protects admins and r
  failAudit=false;assert.equal((await post('/api/users/victim/delete',{confirmEmail:target.email},cookie)).status,200);assert.equal(deleted,true);assert.equal(committed,true);assert.ok(statements.some(s=>s.includes('AuditLog')));
  target=null;assert.equal((await post('/api/users/victim/delete',{confirmEmail:'victim@example.com'},cookie)).status,404);
 });
+test('account controls enforce authorization, protection and reset recipient; activity stays scoped',async t=>{
+ const owner={id:'owner',email:config.email,password_hash:'hash',is_active:true,email_verified_at:new Date(),signup_completed_at:new Date()};const user={id:'candidate',email:'candidate@example.com',role:'user',is_active:true};let sent=0;const calls=[];
+ const query=async(sql,params)=>{calls.push({sql,params});if(sql.includes('password_hash'))return {rows:[owner]};if(sql.includes('FROM "User"'))return {rows:[user]};if(sql.startsWith('UPDATE'))user.is_active=params[1];return {rows:[]};};
+ const app=createApp({db:{query,async connect(){return {query,release(){}};}},config,compare:async()=>true,sendReset:async email=>{assert.equal(email,user.email);sent++;}});await new Promise(r=>app.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>app.close(r)));const base=`http://127.0.0.1:${app.address().port}`;
+ const request=(path,body,cookie)=>fetch(base+path,{method:body?'POST':'GET',headers:{origin,'Content-Type':'application/json',...(cookie?{cookie}:{})},body:body?JSON.stringify(body):undefined});const cookie=(await request('/api/login',{email:config.email,password:'fixture'})).headers.get('set-cookie').split(';')[0];
+ assert.equal((await request('/api/users/candidate/status',{active:false})).status,401);
+ assert.equal((await request('/api/users/owner/status',{active:false},cookie)).status,403);
+ assert.equal((await request('/api/users/candidate/status',{active:'false'},cookie)).status,400);
+ assert.equal((await request('/api/users/candidate/status',{active:false},cookie)).status,200);assert.equal(user.is_active,false);
+ assert.equal((await request('/api/users/candidate/reset-email',{confirmEmail:user.email},cookie)).status,400);
+ assert.equal((await request('/api/users/candidate/status',{active:true},cookie)).status,200);assert.equal(user.is_active,true);
+ assert.equal((await request('/api/users/candidate/reset-email',{confirmEmail:'other@example.com'},cookie)).status,400);
+ assert.equal((await request('/api/users/candidate/reset-email',{confirmEmail:user.email},cookie)).status,200);assert.equal(sent,1);
+ assert.equal((await request('/api/users/candidate/reset-email',{confirmEmail:user.email},cookie)).status,429);
+ assert.equal((await request('/api/users/candidate/activity')).status,401);
+ const result=await request('/api/users/candidate/activity',null,cookie);assert.equal(result.status,200);assert.deepEqual(await result.json(),{applications:[],drafts:[],audit:[]});assert.ok(calls.filter(c=>c.sql.includes('LIMIT 50')).every(c=>c.params[0]==='candidate'));
+});

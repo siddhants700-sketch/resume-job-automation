@@ -1,6 +1,6 @@
-# CareerPilot Admin — separate, unpublished app
+# CareerPilot Admin — separate Render service
 
-This sibling project is NOT merged into the resume-job-automation repository and is NOT deployed to resumebuild.store. It has a separate server, cookie, session secret, assets and login. Default address: http://127.0.0.1:4310.
+Deployed at https://careerpilot-private-admin.onrender.com from the separate codex/separate-admin-console branch, under admin-console/. It is not merged into the public website. It has a separate server, cookie, session secret, assets and login. Default address: http://127.0.0.1:4310.
 
 ## What works
 - Sign in as `siddhants700@gmail.com` using the existing CareerPilot password, verified against the shared database's bcrypt hash. The account must already exist, be active, and have completed email verification.
@@ -24,7 +24,7 @@ An initial private `.env` may already exist with generated secrets. Add the SAME
 
 `ADMIN_SESSION_SECRET` must be at least 32 random characters and must differ from the public app's session secret. `ADMIN_EMAIL` defaults to the requested owner. No default password or new admin account is created. Missing configuration shows a setup notice and disables sign-in.
 
-The current repository does not establish the production database provider or connection. Real-account sign-in cannot be verified until that connection is configured.
+The deployed service connects to the existing Neon careerpilot production database.
 
 ## Token and key history
 The current main application's schema has no per-user token ledger or API-key registry. Its OpenAI integration uses a shared server-side API key. This console cannot reconstruct past token use or list keys that were never recorded. It says **not collected**, not zero, when the telemetry tables are absent. A user with no events is labelled **no recorded requests**, not zero historical consumption. Provider billing may differ from the recorded cost subtotal.
@@ -60,3 +60,10 @@ This local app uses a per-process login limiter and no forwarded-IP trust. Befor
 `Dockerfile` and `render.yaml` are ready for a **separate** Render web service on the free plan. Source branch: `codex/separate-admin-console`, root directory `admin-console`, blueprint path `admin-console/render.yaml`. This does not replace `careerpilot-runner` or change the public website.
 
 Supply the real existing database connection, and set `ADMIN_ORIGIN` to the exact HTTPS URL assigned to the new service. Leave the existing production DATABASE_URL unchanged. If the password needs resetting, use the existing account's password-recovery flow; this app does not silently change the website password or create an unverified owner account.
+
+## Account operations
+- Suspend/reactivate ordinary users; owner and master-admin accounts are protected. The website checks is_active on authenticated requests; already-running external submissions are not cancelled.
+- Send password-reset emails through the existing website endpoint, with recipient confirmation, a per-process cooldown and delivery-status checking. No reset secrets are returned to the admin browser.
+- View the latest 50 application records, draft reasons/missing fields and audit events for each user. No automatic retry or external portal action is performed.
+- Delete ordinary users with exact-email confirmation. Database foreign keys cascade linked records; files and external submissions are not erased. Status changes and deletion use transactions with audit records.
+- Spending caps remain pending: the main app must first record usage and enforce limits before provider requests.

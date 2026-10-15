@@ -20,12 +20,12 @@ export function validateEvent(body){
   if(body.key&&(!/^[a-f0-9]{64}$/.test(body.key.fingerprint)||typeof body.key.lastFour!=='string'||body.key.lastFour.length!==4||Object.keys(body.key).some(k=>!['fingerprint','lastFour'].includes(k))))throw fault(400,'Only a fingerprint and last four characters are accepted.');
   return body;
 }
-export function createApp({db,config,compare=bcrypt.compare}){
+export function createApp({db,config,compare=bcrypt.compare,sendReset=async email=>{const r=await fetch('https://www.resumebuild.store/api/auth/forgot-password',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});if(!r.ok)throw fault(502,'Password reset service failed.');const result=await r.json();if(result.resetDelivery!=='sent')throw fault(502,'Reset email was not sent. Check the website email configuration.');}}){
   const origin=new URL(config.origin).origin;
   const secure=origin.startsWith('https:');
   const allowedEmail=(config.email||'siddhants700@gmail.com').toLowerCase();
   const secret=config.secret;
-  const attempts=new Map();
+  const attempts=new Map();const resetAttempts=new Map();
   const configured=Boolean(db&&secret&&secret.length>=32);
   const stamp=u=>createHmac('sha256',secret).update(u.password_hash).digest('hex');
   const sign=data=>createHmac('sha256',secret).update(data).digest('base64url');
@@ -75,6 +75,44 @@ export function createApp({db,config,compare=bcrypt.compare}){
       }
       if(p.startsWith('/api/')){
         const owner=await admin(req);
+        const operation=p.match(/^\/api\/users\/([^/]+)\/(status|reset-email|activity)$/);
+        if(operation){
+          const id=decodeURIComponent(operation[1]),action=operation[2];
+          if(action==='activity'&&req.method==='GET'){
+            const applications=(await db.query('SELECT a.id,a.application_status,a.application_method,a.notes,a.created_at,a.submitted_at,j.company_name,j.job_title FROM "Application" a JOIN "JobListing" j ON j.id=a.job_listing_id WHERE a.user_id=$1 ORDER BY a.created_at DESC LIMIT 50',[id])).rows;
+            const drafts=(await db.query('SELECT id,status,reason,missing_fields,created_at FROM "ApplicationDraft" WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50',[id])).rows;
+            const audit=(await db.query('SELECT action,entity_type,entity_id,created_at FROM "AuditLog" WHERE user_id=$1 OR (entity_type IN ($2,$3) AND entity_id=$1) ORDER BY created_at DESC LIMIT 50',[id,'User','user'])).rows;
+            return json({applications,drafts,audit});
+          }
+          if(req.method!=='POST')throw fault(405,'Method not allowed.');
+          const input=await body(req);
+          if(action==='reset-email'){
+            const target=(await db.query('SELECT id,email,is_active FROM "User" WHERE id=$1',[id])).rows[0];
+            if(!target)throw fault(404,'User not found.');
+            if(!target.is_active)throw fault(400,'Reactivate the account before sending a reset email.');
+            if(input.confirmEmail!==target.email)throw fault(400,'Confirm the recipient email.');
+            const now=Date.now();for(const[k,until]of resetAttempts)if(until<=now)resetAttempts.delete(k);
+            if(resetAttempts.has(id))throw fault(429,'Wait one minute before requesting another reset email.');
+            resetAttempts.set(id,now+60000);await sendReset(target.email);
+            await db.query('INSERT INTO "AuditLog" (id,user_id,action,entity_type,entity_id,metadata,created_at) VALUES ($1,$2,$3,$4,$5,$6::jsonb,now())',[randomUUID(),owner.id,'admin.reset_email_sent','User',id,'{}']);
+            return json({ok:true,message:'Password-reset email sent to the user.'});
+          }
+          if(action==='status'){
+            if(typeof input.active!=='boolean')throw fault(400,'Choose an active status.');
+            if(id===owner.id)throw fault(403,'Your admin account is protected.');
+            const client=await db.connect();try{
+              await client.query('BEGIN');
+              const target=(await client.query('SELECT id,email,role FROM "User" WHERE id=$1 FOR UPDATE',[id])).rows[0];
+              if(!target)throw fault(404,'User not found.');
+              if(target.email.toLowerCase()===allowedEmail||target.role==='master_admin')throw fault(403,'Admin accounts are protected.');
+              await client.query('UPDATE "User" SET is_active=$2,updated_at=now() WHERE id=$1',[id,input.active]);
+              await client.query('INSERT INTO "AuditLog" (id,user_id,action,entity_type,entity_id,metadata,created_at) VALUES ($1,$2,$3,$4,$5,$6::jsonb,now())',[randomUUID(),owner.id,input.active?'admin.user_reactivated':'admin.user_suspended','User',id,'{}']);
+              await client.query('COMMIT');
+            }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+            return json({ok:true});
+          }
+          throw fault(405,'Method not allowed.');
+        }
         const deletion=p.match(/^\/api\/users\/([^/]+)\/delete$/);
         if(req.method==='POST'&&deletion){
           const id=decodeURIComponent(deletion[1]),input=await body(req);

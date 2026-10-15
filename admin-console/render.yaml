@@ -1,0 +1,24 @@
+# Import this blueprint from the codex/separate-admin-console branch.
+# Blueprint path: admin-console/render.yaml
+# Existing website and runner services are not changed.
+services:
+  - type: web
+    name: careerpilot-private-admin
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: codex/separate-admin-console
+    rootDir: admin-console
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/setup
+    envVars:
+      - key: ADMIN_EMAIL
+        value: siddhants700@gmail.com
+      - key: ADMIN_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_INGEST_SECRET
+        generateValue: true
